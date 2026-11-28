@@ -5,6 +5,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 @Mapper
+/** 系统/空间查询：以 MyBatis 注解方式执行 PostGIS 相关只读查询。 */
 public interface SystemMapper {
 
   @Select("SELECT postgis_version()")

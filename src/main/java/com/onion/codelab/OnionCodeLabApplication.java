@@ -4,6 +4,7 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
+/** 应用启动入口：启用 Spring Boot 自动配置并扫描 MyBatis Mapper。 */
 @SpringBootApplication
 @MapperScan("com.onion.codelab")
 public class OnionCodeLabApplication {

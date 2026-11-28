@@ -8,6 +8,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+/** 全局异常处理：将业务异常、参数校验失败与未知异常统一转换为标准响应。 */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 

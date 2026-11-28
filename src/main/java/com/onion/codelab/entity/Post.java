@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
 @TableName("posts")
+/** 文章实体：映射 posts 表，供 MyBatis-Plus 做增删改查。 */
 public class Post {
 
   @TableId(type = IdType.AUTO)

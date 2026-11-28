@@ -1,5 +1,6 @@
 package com.onion.codelab.common;
 
+/** 业务异常：携带错误码，由全局异常处理器统一转换为标准响应。 */
 public class BizException extends RuntimeException {
 
   private final ErrorCode errorCode;

@@ -1,5 +1,6 @@
 package com.onion.codelab.common;
 
+/** 业务错误码：code 为业务码，httpStatus 为对应 HTTP 状态，message 为默认中文提示。 */
 public enum ErrorCode {
   SUCCESS(0, 200, "ok"),
   VALIDATION(40001, 400, "参数校验失败"),

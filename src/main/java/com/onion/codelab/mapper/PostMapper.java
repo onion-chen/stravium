@@ -5,4 +5,5 @@ import com.onion.codelab.entity.Post;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
+/** 文章数据访问：基于 MyBatis-Plus BaseMapper 提供通用 CRUD。 */
 public interface PostMapper extends BaseMapper<Post> {}

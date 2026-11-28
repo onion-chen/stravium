@@ -14,6 +14,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
+/** 链路标识过滤器：为每个请求生成或透传 X-Trace-Id，写入 MDC 并回填响应头。 */
 public class TraceIdFilter extends OncePerRequestFilter {
 
   public static final String HEADER = "X-Trace-Id";
