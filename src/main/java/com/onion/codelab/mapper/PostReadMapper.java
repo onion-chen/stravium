@@ -1,8 +1,8 @@
 package com.onion.codelab.mapper;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.onion.codelab.dto.PostDetail;
-import com.onion.codelab.dto.PostListItem;
+import com.onion.codelab.entity.vo.PostDetail;
+import com.onion.codelab.entity.vo.PostListItem;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 

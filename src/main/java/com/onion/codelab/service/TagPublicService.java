@@ -1,6 +1,6 @@
 package com.onion.codelab.service;
 
-import com.onion.codelab.dto.TagCount;
+import com.onion.codelab.entity.vo.TagCount;
 import com.onion.codelab.mapper.TagReadMapper;
 import java.util.List;
 import org.springframework.stereotype.Service;

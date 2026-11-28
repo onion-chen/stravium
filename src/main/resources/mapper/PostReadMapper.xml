@@ -5,7 +5,7 @@
 <mapper namespace="com.onion.codelab.mapper.PostReadMapper">
 
   <!-- 分页查询：分页插件会基于本语句自动生成 count 语句并追加 limit/offset -->
-  <select id="selectPublishedPage" resultType="com.onion.codelab.dto.PostListItem">
+  <select id="selectPublishedPage" resultType="com.onion.codelab.entity.vo.PostListItem">
     SELECT
       p.id,
       p.slug,
@@ -39,7 +39,7 @@
   </select>
 
   <!-- 详情查询：仅 published，附带足迹点地名与经纬度 -->
-  <select id="selectPublishedBySlug" resultType="com.onion.codelab.dto.PostDetail">
+  <select id="selectPublishedBySlug" resultType="com.onion.codelab.entity.vo.PostDetail">
     SELECT
       p.id,
       p.slug,

@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 足迹点视图：管理端写入后的回显。 */
 public class LocationView {

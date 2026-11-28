@@ -2,8 +2,8 @@ package com.onion.codelab.service;
 
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
-import com.onion.codelab.dto.Bbox;
-import com.onion.codelab.dto.LocationItem;
+import com.onion.codelab.entity.dto.Bbox;
+import com.onion.codelab.entity.vo.LocationItem;
 import com.onion.codelab.mapper.LocationReadMapper;
 import java.util.List;
 import org.springframework.stereotype.Service;

@@ -1,8 +1,8 @@
 package com.onion.codelab.web;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.dto.ProjectDetail;
-import com.onion.codelab.dto.ProjectItem;
+import com.onion.codelab.entity.vo.ProjectDetail;
+import com.onion.codelab.entity.vo.ProjectItem;
 import com.onion.codelab.service.ProjectPublicService;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;

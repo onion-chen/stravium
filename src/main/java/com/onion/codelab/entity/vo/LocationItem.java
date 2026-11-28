@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 import java.time.OffsetDateTime;
 

@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 当前登录管理员信息，仅暴露用户名。 */
 public class MeResponse {

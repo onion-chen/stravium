@@ -1,8 +1,8 @@
 package com.onion.codelab.web;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.dto.TagAdminView;
-import com.onion.codelab.dto.TagSaveRequest;
+import com.onion.codelab.entity.dto.TagSaveRequest;
+import com.onion.codelab.entity.vo.TagAdminView;
 import com.onion.codelab.service.TagAdminService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;

@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 上传结果：url 为可直接访问的相对地址 /uploads/&lt;uuid&gt;.&lt;ext&gt;。 */
 public class UploadResult {

@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 标签统计：返回标签基本信息与已发布文章数量。 */
 public class TagCount {

@@ -1,19 +1,31 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 import java.time.OffsetDateTime;
 
-/** 管理端文章列表项：含全部状态与后台关注的元信息。 */
-public class PostAdminItem {
+/** 文章详情：在列表项字段基础上增加 Markdown 正文与足迹点经纬度。 */
+public class PostDetail {
 
   private Long id;
   private String slug;
   private String title;
   private String summary;
-  private String status;
+  private String contentMd;
+  private String coverUrl;
+
+  /** 发布时间（时间戳带时区）。 */
   private OffsetDateTime publishedAt;
+
   private Integer readingMinutes;
   private Long viewCount;
-  private OffsetDateTime updatedAt;
+
+  /** 足迹点地名，无足迹点时为 null。 */
+  private String locationName;
+
+  /** 足迹点经度，无足迹点时为 null。 */
+  private Double lng;
+
+  /** 足迹点纬度，无足迹点时为 null。 */
+  private Double lat;
 
   public Long getId() {
     return id;
@@ -47,12 +59,20 @@ public class PostAdminItem {
     this.summary = summary;
   }
 
-  public String getStatus() {
-    return status;
+  public String getContentMd() {
+    return contentMd;
   }
 
-  public void setStatus(String status) {
-    this.status = status;
+  public void setContentMd(String contentMd) {
+    this.contentMd = contentMd;
+  }
+
+  public String getCoverUrl() {
+    return coverUrl;
+  }
+
+  public void setCoverUrl(String coverUrl) {
+    this.coverUrl = coverUrl;
   }
 
   public OffsetDateTime getPublishedAt() {
@@ -79,11 +99,27 @@ public class PostAdminItem {
     this.viewCount = viewCount;
   }
 
-  public OffsetDateTime getUpdatedAt() {
-    return updatedAt;
+  public String getLocationName() {
+    return locationName;
   }
 
-  public void setUpdatedAt(OffsetDateTime updatedAt) {
-    this.updatedAt = updatedAt;
+  public void setLocationName(String locationName) {
+    this.locationName = locationName;
+  }
+
+  public Double getLng() {
+    return lng;
+  }
+
+  public void setLng(Double lng) {
+    this.lng = lng;
+  }
+
+  public Double getLat() {
+    return lat;
+  }
+
+  public void setLat(Double lat) {
+    this.lat = lat;
   }
 }

@@ -2,7 +2,7 @@ package com.onion.codelab.service;
 
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
-import com.onion.codelab.dto.UploadResult;
+import com.onion.codelab.entity.vo.UploadResult;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;

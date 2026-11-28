@@ -1,6 +1,6 @@
 package com.onion.codelab.mapper;
 
-import com.onion.codelab.dto.TagCount;
+import com.onion.codelab.entity.vo.TagCount;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 

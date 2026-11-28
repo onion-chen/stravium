@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 管理端标签视图。 */
 public class TagAdminView {

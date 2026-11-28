@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 项目详情：在列表项字段基础上增加 Markdown 描述正文。 */
 public class ProjectDetail extends ProjectItem {

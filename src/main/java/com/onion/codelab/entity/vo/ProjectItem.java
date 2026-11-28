@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 项目列表项：不含 Markdown 描述，供列表展示。 */
 public class ProjectItem {

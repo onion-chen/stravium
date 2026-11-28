@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.vo;
 
 /** 登录结果：accessToken 为 Bearer 令牌，expiresIn 为有效期秒数。 */
 public class LoginResponse {

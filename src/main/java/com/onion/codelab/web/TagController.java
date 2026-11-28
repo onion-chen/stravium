@@ -1,7 +1,7 @@
 package com.onion.codelab.web;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.dto.TagCount;
+import com.onion.codelab.entity.vo.TagCount;
 import com.onion.codelab.service.TagPublicService;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;

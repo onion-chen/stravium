@@ -1,4 +1,4 @@
-package com.onion.codelab.dto;
+package com.onion.codelab.entity.dto;
 
 import jakarta.validation.constraints.NotBlank;
 
