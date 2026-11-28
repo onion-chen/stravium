@@ -8,7 +8,7 @@ import com.onion.codelab.common.page.PageUtils;
 import com.onion.codelab.entity.vo.PageResult;
 import com.onion.codelab.entity.vo.PostDetail;
 import com.onion.codelab.entity.vo.PostListItem;
-import com.onion.codelab.mapper.PostReadMapper;
+import com.onion.codelab.mapper.read.PostReadMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

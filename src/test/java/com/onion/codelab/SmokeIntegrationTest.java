@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.onion.codelab.entity.Post;
 import com.onion.codelab.entity.PostLocation;
-import com.onion.codelab.mapper.PostLocationMapper;
-import com.onion.codelab.mapper.PostMapper;
-import com.onion.codelab.mapper.SystemMapper;
+import com.onion.codelab.mapper.base.PostLocationMapper;
+import com.onion.codelab.mapper.base.PostMapper;
+import com.onion.codelab.mapper.read.SystemMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

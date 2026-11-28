@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <!-- 公开文章读模型：仅暴露 published 状态，涉及 join 足迹点、标签过滤、trgm 子串搜索与分页 -->
-<mapper namespace="com.onion.codelab.mapper.PostReadMapper">
+<mapper namespace="com.onion.codelab.mapper.read.PostReadMapper">
 
   <!-- 分页查询：分页插件会基于本语句自动生成 count 语句并追加 limit/offset -->
   <select id="selectPublishedPage" resultType="com.onion.codelab.entity.vo.PostListItem">

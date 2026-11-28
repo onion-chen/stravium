@@ -6,7 +6,7 @@ import com.onion.codelab.common.ErrorCode;
 import com.onion.codelab.entity.Project;
 import com.onion.codelab.entity.dto.ProjectSaveRequest;
 import com.onion.codelab.entity.vo.ProjectAdminView;
-import com.onion.codelab.mapper.ProjectMapper;
+import com.onion.codelab.mapper.base.ProjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;

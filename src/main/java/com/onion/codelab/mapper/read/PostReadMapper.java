@@ -1,4 +1,4 @@
-package com.onion.codelab.mapper;
+package com.onion.codelab.mapper.read;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.onion.codelab.entity.vo.PostDetail;

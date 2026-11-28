@@ -4,7 +4,7 @@ import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
 import com.onion.codelab.entity.dto.Bbox;
 import com.onion.codelab.entity.vo.LocationItem;
-import com.onion.codelab.mapper.LocationReadMapper;
+import com.onion.codelab.mapper.read.LocationReadMapper;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

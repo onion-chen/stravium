@@ -1,4 +1,4 @@
-package com.onion.codelab.mapper;
+package com.onion.codelab.mapper.read;
 
 import com.onion.codelab.entity.vo.ProjectDetail;
 import com.onion.codelab.entity.vo.ProjectItem;

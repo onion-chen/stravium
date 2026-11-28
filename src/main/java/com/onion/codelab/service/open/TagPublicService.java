@@ -1,7 +1,7 @@
 package com.onion.codelab.service.open;
 
 import com.onion.codelab.entity.vo.TagCount;
-import com.onion.codelab.mapper.TagReadMapper;
+import com.onion.codelab.mapper.read.TagReadMapper;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

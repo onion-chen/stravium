@@ -1,4 +1,4 @@
-package com.onion.codelab.mapper;
+package com.onion.codelab.mapper.base;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.onion.codelab.entity.PostTag;

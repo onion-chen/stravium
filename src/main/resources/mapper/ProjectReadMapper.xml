@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <!-- 项目读模型：tech_stack 为 text[]，通过自定义类型处理器映射为 String[] -->
-<mapper namespace="com.onion.codelab.mapper.ProjectReadMapper">
+<mapper namespace="com.onion.codelab.mapper.read.ProjectReadMapper">
 
   <resultMap id="projectItemMap" type="com.onion.codelab.entity.vo.ProjectItem">
     <id column="id" property="id"/>
