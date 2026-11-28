@@ -6,7 +6,7 @@ import com.onion.codelab.common.ErrorCode;
 import com.onion.codelab.entity.Tag;
 import com.onion.codelab.entity.dto.TagSaveRequest;
 import com.onion.codelab.entity.vo.TagAdminView;
-import com.onion.codelab.mapper.base.TagMapper;
+import com.onion.codelab.mapper.admin.TagMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <!-- 标签读模型：统计每个标签关联的已发布文章数，草稿不计入 -->
-<mapper namespace="com.onion.codelab.mapper.read.TagReadMapper">
+<mapper namespace="com.onion.codelab.mapper.open.TagReadMapper">
 
   <select id="selectTagCounts" resultType="com.onion.codelab.entity.vo.TagCount">
     SELECT

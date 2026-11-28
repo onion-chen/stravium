@@ -1,7 +1,7 @@
 package com.onion.codelab.service.auth;
 
 import com.onion.codelab.entity.User;
-import com.onion.codelab.mapper.base.UserMapper;
+import com.onion.codelab.mapper.auth.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;

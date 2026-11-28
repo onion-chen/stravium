@@ -4,7 +4,7 @@ import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
 import com.onion.codelab.entity.vo.ProjectDetail;
 import com.onion.codelab.entity.vo.ProjectItem;
-import com.onion.codelab.mapper.read.ProjectReadMapper;
+import com.onion.codelab.mapper.open.ProjectReadMapper;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

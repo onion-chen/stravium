@@ -1,4 +1,4 @@
-package com.onion.codelab.mapper.base;
+package com.onion.codelab.mapper.auth;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.onion.codelab.entity.User;

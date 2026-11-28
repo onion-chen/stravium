@@ -6,7 +6,7 @@ import com.onion.codelab.common.ErrorCode;
 import com.onion.codelab.entity.User;
 import com.onion.codelab.entity.vo.LoginResponse;
 import com.onion.codelab.entity.vo.MeResponse;
-import com.onion.codelab.mapper.base.UserMapper;
+import com.onion.codelab.mapper.auth.UserMapper;
 import com.onion.codelab.security.JwtService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;

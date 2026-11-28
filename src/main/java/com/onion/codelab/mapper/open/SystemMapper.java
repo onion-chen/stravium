@@ -1,4 +1,4 @@
-package com.onion.codelab.mapper.read;
+package com.onion.codelab.mapper.open;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
