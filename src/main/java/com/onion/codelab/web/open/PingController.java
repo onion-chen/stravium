@@ -1,4 +1,4 @@
-package com.onion.codelab.web;
+package com.onion.codelab.web.open;
 
 import com.onion.codelab.common.ApiResponse;
 import java.util.Map;

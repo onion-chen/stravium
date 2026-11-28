@@ -1,4 +1,4 @@
-package com.onion.codelab.web;
+package com.onion.codelab.web.admin;
 
 import com.onion.codelab.common.ApiResponse;
 import com.onion.codelab.entity.dto.LocationSaveRequest;
@@ -7,7 +7,7 @@ import com.onion.codelab.entity.vo.LocationView;
 import com.onion.codelab.entity.vo.PageResult;
 import com.onion.codelab.entity.vo.PostAdminDetail;
 import com.onion.codelab.entity.vo.PostAdminItem;
-import com.onion.codelab.service.PostAdminService;
+import com.onion.codelab.service.admin.PostAdminService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;

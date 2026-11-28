@@ -1,10 +1,10 @@
-package com.onion.codelab.web;
+package com.onion.codelab.web.auth;
 
 import com.onion.codelab.common.ApiResponse;
 import com.onion.codelab.entity.dto.LoginRequest;
 import com.onion.codelab.entity.vo.LoginResponse;
 import com.onion.codelab.entity.vo.MeResponse;
-import com.onion.codelab.service.AuthService;
+import com.onion.codelab.service.auth.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;

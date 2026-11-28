@@ -1,4 +1,4 @@
-package com.onion.codelab.service;
+package com.onion.codelab.service.admin;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;

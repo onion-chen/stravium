@@ -1,8 +1,8 @@
-package com.onion.codelab.web;
+package com.onion.codelab.web.admin;
 
 import com.onion.codelab.common.ApiResponse;
 import com.onion.codelab.entity.vo.UploadResult;
-import com.onion.codelab.service.UploadService;
+import com.onion.codelab.service.admin.UploadService;
 import java.io.IOException;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;

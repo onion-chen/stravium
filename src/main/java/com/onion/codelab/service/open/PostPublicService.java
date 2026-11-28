@@ -1,4 +1,4 @@
-package com.onion.codelab.service;
+package com.onion.codelab.service.open;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.onion.codelab.common.BizException;

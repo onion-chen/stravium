@@ -1,9 +1,9 @@
-package com.onion.codelab.web;
+package com.onion.codelab.web.open;
 
 import com.onion.codelab.common.ApiResponse;
 import com.onion.codelab.entity.vo.ProjectDetail;
 import com.onion.codelab.entity.vo.ProjectItem;
-import com.onion.codelab.service.ProjectPublicService;
+import com.onion.codelab.service.open.ProjectPublicService;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

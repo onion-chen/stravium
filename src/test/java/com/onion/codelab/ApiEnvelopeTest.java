@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.onion.codelab.common.GlobalExceptionHandler;
 import com.onion.codelab.common.TraceIdFilter;
-import com.onion.codelab.web.PingController;
+import com.onion.codelab.web.open.PingController;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;

@@ -1,4 +1,4 @@
-package com.onion.codelab.service;
+package com.onion.codelab.service.auth;
 
 import com.onion.codelab.entity.User;
 import com.onion.codelab.mapper.UserMapper;

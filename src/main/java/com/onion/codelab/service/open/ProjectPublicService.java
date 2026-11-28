@@ -1,4 +1,4 @@
-package com.onion.codelab.service;
+package com.onion.codelab.service.open;
 
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
