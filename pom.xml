@@ -21,6 +21,10 @@
     <java.version>25</java.version>
     <mybatis-plus.version>3.5.18</mybatis-plus.version>
     <springdoc.version>3.2.1</springdoc.version>
+    <!-- JWT 签发/校验库：api 编译期可见，impl/jackson 运行期加载 -->
+    <jjwt.version>0.13.0</jjwt.version>
+    <!-- 登录限流：Bucket4j 8.x（设计文档 §2 选型） -->
+    <bucket4j.version>8.10.1</bucket4j.version>
   </properties>
 
   <dependencies>
@@ -35,6 +39,35 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+    <!-- 安全：Boot 4.2.0 仍提供 spring-boot-starter-security，传递 Spring Security 7.1.2 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security</artifactId>
+    </dependency>
+    <!-- JWT：HS256 签名与解析 -->
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-api</artifactId>
+      <version>${jjwt.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-impl</artifactId>
+      <version>${jjwt.version}</version>
+      <scope>runtime</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.jsonwebtoken</groupId>
+      <artifactId>jjwt-jackson</artifactId>
+      <version>${jjwt.version}</version>
+      <scope>runtime</scope>
+    </dependency>
+    <!-- 限流：内存令牌桶，单实例部署足够 -->
+    <dependency>
+      <groupId>com.bucket4j</groupId>
+      <artifactId>bucket4j-core</artifactId>
+      <version>${bucket4j.version}</version>
     </dependency>
     <dependency>
       <groupId>com.baomidou</groupId>

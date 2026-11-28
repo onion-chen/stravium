@@ -9,6 +9,27 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      # 容器层放宽到 6MB，业务层再按 5MB 白名单校验并返回 41301
+      max-file-size: 6MB
+      max-request-size: 6MB
+
+# 业务配置：密钥/口令类参数一律经环境变量注入，仓库内不留真实值
+app:
+  jwt:
+    # HS256 密钥，要求 ≥32 字节；缺失时应用启动失败
+    secret: ${JWT_SECRET:}
+    # 令牌有效期 2 小时，无刷新令牌
+    ttl: 2h
+  upload:
+    # 图片落盘目录，容器内建议挂载 /data/uploads
+    dir: ${UPLOAD_DIR:./uploads}
+    max-size: 5MB
+  admin:
+    # 首次启动种子管理员，users 表非空时忽略
+    init-username: ${ADMIN_INIT_USERNAME:}
+    init-password: ${ADMIN_INIT_PASSWORD:}
 
 management:
   endpoints:

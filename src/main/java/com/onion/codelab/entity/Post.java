@@ -28,6 +28,12 @@ public class Post {
   /** 预计阅读分钟数：由写作端按 max(1, ceil(正文字符数 / 400)) 计算后落库。 */
   private Integer readingMinutes;
 
+  /** 创建时间：由数据库默认值填充，业务代码不写。 */
+  private OffsetDateTime createdAt;
+
+  /** 更新时间：管理端每次写操作显式刷新，便于前台缓存失效判断。 */
+  private OffsetDateTime updatedAt;
+
   public Long getId() {
     return id;
   }
@@ -106,5 +112,21 @@ public class Post {
 
   public void setReadingMinutes(Integer readingMinutes) {
     this.readingMinutes = readingMinutes;
+  }
+
+  public OffsetDateTime getCreatedAt() {
+    return createdAt;
+  }
+
+  public void setCreatedAt(OffsetDateTime createdAt) {
+    this.createdAt = createdAt;
+  }
+
+  public OffsetDateTime getUpdatedAt() {
+    return updatedAt;
+  }
+
+  public void setUpdatedAt(OffsetDateTime updatedAt) {
+    this.updatedAt = updatedAt;
   }
 }
