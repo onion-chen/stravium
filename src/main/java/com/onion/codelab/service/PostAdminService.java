@@ -2,9 +2,11 @@ package com.onion.codelab.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
+import com.onion.codelab.common.page.PageQuery;
+import com.onion.codelab.common.page.PageUtils;
 import com.onion.codelab.dto.LocationSaveRequest;
 import com.onion.codelab.dto.LocationView;
 import com.onion.codelab.dto.PageResult;
@@ -45,9 +47,6 @@ public class PostAdminService {
   /** 阅读速度：每分钟约 400 字。 */
   private static final int CHARS_PER_MINUTE = 400;
 
-  /** 单页最大条数，与分页插件上限保持一致。 */
-  private static final int MAX_PAGE_SIZE = 100;
-
   private static final String STATUS_DRAFT = "draft";
   private static final String STATUS_PUBLISHED = "published";
 
@@ -76,8 +75,8 @@ public class PostAdminService {
    */
   @Transactional(readOnly = true)
   public PageResult<PostAdminItem> list(int page, int size, String status, String q, String tag) {
-    int safePage = Math.max(page, 1);
-    int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+    // 公共分页：PageQuery 统一兜底页码/页大小
+    PageQuery query = PageQuery.of(page, size);
     String safeStatus = trimToNull(status);
     if (safeStatus != null) {
       requireValidStatus(safeStatus);
@@ -106,10 +105,8 @@ public class PostAdminService {
     }
     wrapper.orderByDesc(Post::getUpdatedAt).orderByDesc(Post::getId);
 
-    Page<Post> result = postMapper.selectPage(new Page<>(safePage, safeSize), wrapper);
-    List<PostAdminItem> records =
-        result.getRecords().stream().map(PostAdminService::toItem).toList();
-    return new PageResult<>(records, result.getTotal(), safePage, safeSize);
+    IPage<Post> result = postMapper.selectPage(query.toPage(), wrapper);
+    return PageUtils.of(result, PostAdminService::toItem);
   }
 
   /** 新建文章：默认草稿，状态与发布时间保持一致。 */
