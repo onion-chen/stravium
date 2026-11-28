@@ -1,4 +1,4 @@
-package com.onion.codelab.service.auth;
+package com.onion.codelab.service.auth.impl;
 
 import io.github.bucket4j.Bandwidth;
 import io.github.bucket4j.Bucket;

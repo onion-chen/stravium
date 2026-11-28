@@ -1,41 +1,25 @@
 package com.onion.codelab.service.open;
 
-import com.onion.codelab.common.BizException;
-import com.onion.codelab.common.ErrorCode;
 import com.onion.codelab.entity.vo.ProjectDetail;
 import com.onion.codelab.entity.vo.ProjectItem;
-import com.onion.codelab.mapper.open.ProjectReadMapper;
 import java.util.List;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-/** 公开项目业务：列表（可选精选过滤）与详情查询。 */
-@Service
-public class ProjectPublicService {
-
-  private final ProjectReadMapper projectReadMapper;
-
-  public ProjectPublicService(ProjectReadMapper projectReadMapper) {
-    this.projectReadMapper = projectReadMapper;
-  }
+/** 公开项目业务接口：列表（可选精选过滤）与详情查询。 */
+public interface ProjectPublicService {
 
   /**
    * 查询项目列表。
    *
    * @param featured 为 true 时仅返回精选项目；false 或 null 视为不过滤
+   * @return 项目列表
    */
-  @Transactional(readOnly = true)
-  public List<ProjectItem> list(Boolean featured) {
-    return projectReadMapper.selectProjects(Boolean.TRUE.equals(featured));
-  }
+  List<ProjectItem> list(Boolean featured);
 
-  /** 按 slug 查询项目详情，不存在时抛出 404 业务异常。 */
-  @Transactional(readOnly = true)
-  public ProjectDetail getBySlug(String slug) {
-    ProjectDetail detail = projectReadMapper.selectBySlug(slug);
-    if (detail == null) {
-      throw new BizException(ErrorCode.NOT_FOUND);
-    }
-    return detail;
-  }
+  /**
+   * 按 slug 查询项目详情，不存在时抛出 404 业务异常。
+   *
+   * @param slug 项目 slug
+   * @return 项目详情
+   */
+  ProjectDetail getBySlug(String slug);
 }
