@@ -1,11 +1,11 @@
 package com.onion.codelab.service.admin;
 
-import com.onion.codelab.entity.dto.LocationSaveRequest;
-import com.onion.codelab.entity.dto.PostSaveRequest;
-import com.onion.codelab.entity.vo.LocationView;
-import com.onion.codelab.entity.vo.PageResult;
-import com.onion.codelab.entity.vo.PostAdminDetail;
-import com.onion.codelab.entity.vo.PostAdminItem;
+import com.onion.codelab.entity.admin.dto.LocationSaveRequest;
+import com.onion.codelab.entity.admin.dto.PostSaveRequest;
+import com.onion.codelab.entity.admin.vo.LocationView;
+import com.onion.codelab.entity.admin.vo.PostAdminDetail;
+import com.onion.codelab.entity.admin.vo.PostAdminItem;
+import com.onion.codelab.entity.common.vo.PageResult;
 
 /**
  * 管理端文章业务接口：全状态分页、草稿写入、发布/下线、删除、标签重建与足迹点 upsert。

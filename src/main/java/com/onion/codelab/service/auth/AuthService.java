@@ -1,7 +1,7 @@
 package com.onion.codelab.service.auth;
 
-import com.onion.codelab.entity.vo.LoginResponse;
-import com.onion.codelab.entity.vo.MeResponse;
+import com.onion.codelab.entity.auth.vo.LoginResponse;
+import com.onion.codelab.entity.auth.vo.MeResponse;
 
 /** 鉴权业务接口：账号口令校验、令牌签发与当前管理员查询。 */
 public interface AuthService {

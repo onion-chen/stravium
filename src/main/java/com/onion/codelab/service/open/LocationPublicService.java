@@ -1,6 +1,6 @@
 package com.onion.codelab.service.open;
 
-import com.onion.codelab.entity.vo.LocationItem;
+import com.onion.codelab.entity.open.vo.LocationItem;
 import java.util.List;
 
 /** 公开足迹点业务接口：解析并校验 bbox，转交空间查询。 */

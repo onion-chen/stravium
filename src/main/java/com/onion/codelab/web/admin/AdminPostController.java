@@ -1,12 +1,12 @@
 package com.onion.codelab.web.admin;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.entity.dto.LocationSaveRequest;
-import com.onion.codelab.entity.dto.PostSaveRequest;
-import com.onion.codelab.entity.vo.LocationView;
-import com.onion.codelab.entity.vo.PageResult;
-import com.onion.codelab.entity.vo.PostAdminDetail;
-import com.onion.codelab.entity.vo.PostAdminItem;
+import com.onion.codelab.entity.admin.dto.LocationSaveRequest;
+import com.onion.codelab.entity.admin.dto.PostSaveRequest;
+import com.onion.codelab.entity.admin.vo.LocationView;
+import com.onion.codelab.entity.admin.vo.PostAdminDetail;
+import com.onion.codelab.entity.admin.vo.PostAdminItem;
+import com.onion.codelab.entity.common.vo.PageResult;
 import com.onion.codelab.service.admin.PostAdminService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;

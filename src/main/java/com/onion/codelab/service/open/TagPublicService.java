@@ -1,6 +1,6 @@
 package com.onion.codelab.service.open;
 
-import com.onion.codelab.entity.vo.TagCount;
+import com.onion.codelab.entity.open.vo.TagCount;
 import java.util.List;
 
 /** 公开标签业务接口：返回标签及其已发布文章计数。 */

@@ -1,7 +1,7 @@
 package com.onion.codelab.service.admin;
 
-import com.onion.codelab.entity.dto.ProjectSaveRequest;
-import com.onion.codelab.entity.vo.ProjectAdminView;
+import com.onion.codelab.entity.admin.dto.ProjectSaveRequest;
+import com.onion.codelab.entity.admin.vo.ProjectAdminView;
 
 /** 管理端项目业务接口：tech_stack 以字符串数组读写（PostgreSQL text[]）。 */
 public interface ProjectAdminService {

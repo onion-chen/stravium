@@ -2,8 +2,8 @@ package com.onion.codelab.service.open.impl;
 
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
-import com.onion.codelab.entity.vo.ProjectDetail;
-import com.onion.codelab.entity.vo.ProjectItem;
+import com.onion.codelab.entity.open.vo.ProjectDetail;
+import com.onion.codelab.entity.open.vo.ProjectItem;
 import com.onion.codelab.mapper.open.ProjectReadMapper;
 import com.onion.codelab.service.open.ProjectPublicService;
 import java.util.List;

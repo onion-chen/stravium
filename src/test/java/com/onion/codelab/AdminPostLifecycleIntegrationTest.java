@@ -11,8 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.onion.codelab.common.TraceIdFilter;
-import com.onion.codelab.entity.Post;
-import com.onion.codelab.entity.User;
+import com.onion.codelab.entity.admin.Post;
+import com.onion.codelab.entity.auth.User;
 import com.onion.codelab.mapper.admin.PostMapper;
 import com.onion.codelab.mapper.auth.UserMapper;
 import jakarta.servlet.Filter;

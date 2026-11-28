@@ -4,7 +4,7 @@
 <!-- 足迹点读模型：按 bbox 传参时使用 ST_MakeEnvelope + ST_Intersects 做空间过滤，命中 gist 索引 -->
 <mapper namespace="com.onion.codelab.mapper.open.LocationReadMapper">
 
-  <select id="selectPublishedLocations" resultType="com.onion.codelab.entity.vo.LocationItem">
+  <select id="selectPublishedLocations" resultType="com.onion.codelab.entity.open.vo.LocationItem">
     SELECT
       p.id AS post_id,
       p.slug,

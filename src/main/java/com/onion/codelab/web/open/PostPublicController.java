@@ -1,9 +1,9 @@
 package com.onion.codelab.web.open;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.entity.vo.PageResult;
-import com.onion.codelab.entity.vo.PostDetail;
-import com.onion.codelab.entity.vo.PostListItem;
+import com.onion.codelab.entity.common.vo.PageResult;
+import com.onion.codelab.entity.open.vo.PostDetail;
+import com.onion.codelab.entity.open.vo.PostListItem;
 import com.onion.codelab.service.open.PostPublicService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

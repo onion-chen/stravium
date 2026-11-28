@@ -2,8 +2,8 @@ package com.onion.codelab.service.open.impl;
 
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
-import com.onion.codelab.entity.dto.Bbox;
-import com.onion.codelab.entity.vo.LocationItem;
+import com.onion.codelab.entity.open.dto.Bbox;
+import com.onion.codelab.entity.open.vo.LocationItem;
 import com.onion.codelab.mapper.open.LocationReadMapper;
 import com.onion.codelab.service.open.LocationPublicService;
 import java.util.List;

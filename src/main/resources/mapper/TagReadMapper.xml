@@ -4,7 +4,7 @@
 <!-- 标签读模型：统计每个标签关联的已发布文章数，草稿不计入 -->
 <mapper namespace="com.onion.codelab.mapper.open.TagReadMapper">
 
-  <select id="selectTagCounts" resultType="com.onion.codelab.entity.vo.TagCount">
+  <select id="selectTagCounts" resultType="com.onion.codelab.entity.open.vo.TagCount">
     SELECT
       t.id,
       t.name,

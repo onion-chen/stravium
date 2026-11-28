@@ -1,6 +1,6 @@
 package com.onion.codelab.service.open.impl;
 
-import com.onion.codelab.entity.vo.TagCount;
+import com.onion.codelab.entity.open.vo.TagCount;
 import com.onion.codelab.mapper.open.TagReadMapper;
 import com.onion.codelab.service.open.TagPublicService;
 import java.util.List;

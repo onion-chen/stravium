@@ -1,8 +1,8 @@
 package com.onion.codelab.service.open;
 
-import com.onion.codelab.entity.vo.PageResult;
-import com.onion.codelab.entity.vo.PostDetail;
-import com.onion.codelab.entity.vo.PostListItem;
+import com.onion.codelab.entity.common.vo.PageResult;
+import com.onion.codelab.entity.open.vo.PostDetail;
+import com.onion.codelab.entity.open.vo.PostListItem;
 
 /** 公开文章业务接口：只暴露已发布文章。 */
 public interface PostPublicService {

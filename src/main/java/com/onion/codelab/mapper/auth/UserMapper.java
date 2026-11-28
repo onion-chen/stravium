@@ -1,7 +1,7 @@
 package com.onion.codelab.mapper.auth;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.onion.codelab.entity.User;
+import com.onion.codelab.entity.auth.User;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper

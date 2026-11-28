@@ -1,8 +1,8 @@
 package com.onion.codelab.web.admin;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.entity.dto.ProjectSaveRequest;
-import com.onion.codelab.entity.vo.ProjectAdminView;
+import com.onion.codelab.entity.admin.dto.ProjectSaveRequest;
+import com.onion.codelab.entity.admin.vo.ProjectAdminView;
 import com.onion.codelab.service.admin.ProjectAdminService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;

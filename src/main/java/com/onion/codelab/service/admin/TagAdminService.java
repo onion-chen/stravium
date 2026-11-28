@@ -1,7 +1,7 @@
 package com.onion.codelab.service.admin;
 
-import com.onion.codelab.entity.dto.TagSaveRequest;
-import com.onion.codelab.entity.vo.TagAdminView;
+import com.onion.codelab.entity.admin.dto.TagSaveRequest;
+import com.onion.codelab.entity.admin.vo.TagAdminView;
 
 /** 管理端标签业务接口：名称与 slug 均需全局唯一，删除依赖外键级联清理 post_tags。 */
 public interface TagAdminService {

@@ -1,7 +1,7 @@
 package com.onion.codelab.common.page;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.onion.codelab.entity.vo.PageResult;
+import com.onion.codelab.entity.common.vo.PageResult;
 import java.util.List;
 import java.util.function.Function;
 

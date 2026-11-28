@@ -1,7 +1,7 @@
 package com.onion.codelab.mapper.admin;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.onion.codelab.entity.Project;
+import com.onion.codelab.entity.admin.Project;
 import org.apache.ibatis.annotations.Mapper;
 
 @Mapper

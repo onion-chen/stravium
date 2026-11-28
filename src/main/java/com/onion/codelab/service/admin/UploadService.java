@@ -1,6 +1,6 @@
 package com.onion.codelab.service.admin;
 
-import com.onion.codelab.entity.vo.UploadResult;
+import com.onion.codelab.entity.admin.vo.UploadResult;
 import java.io.IOException;
 import org.springframework.web.multipart.MultipartFile;
 

@@ -2,8 +2,8 @@ package com.onion.codelab;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.onion.codelab.entity.Post;
-import com.onion.codelab.entity.PostLocation;
+import com.onion.codelab.entity.admin.Post;
+import com.onion.codelab.entity.admin.PostLocation;
 import com.onion.codelab.mapper.admin.PostLocationMapper;
 import com.onion.codelab.mapper.admin.PostMapper;
 import com.onion.codelab.mapper.open.SystemMapper;

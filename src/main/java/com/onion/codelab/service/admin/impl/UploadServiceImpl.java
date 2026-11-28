@@ -2,7 +2,7 @@ package com.onion.codelab.service.admin.impl;
 
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
-import com.onion.codelab.entity.vo.UploadResult;
+import com.onion.codelab.entity.admin.vo.UploadResult;
 import com.onion.codelab.service.admin.UploadService;
 import java.io.IOException;
 import java.io.InputStream;

@@ -1,9 +1,9 @@
 package com.onion.codelab.web.auth;
 
 import com.onion.codelab.common.ApiResponse;
-import com.onion.codelab.entity.dto.LoginRequest;
-import com.onion.codelab.entity.vo.LoginResponse;
-import com.onion.codelab.entity.vo.MeResponse;
+import com.onion.codelab.entity.auth.dto.LoginRequest;
+import com.onion.codelab.entity.auth.vo.LoginResponse;
+import com.onion.codelab.entity.auth.vo.MeResponse;
 import com.onion.codelab.service.auth.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;

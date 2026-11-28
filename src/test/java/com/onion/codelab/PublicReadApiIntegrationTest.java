@@ -7,11 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.onion.codelab.common.TraceIdFilter;
-import com.onion.codelab.entity.Post;
-import com.onion.codelab.entity.PostLocation;
-import com.onion.codelab.entity.PostTag;
-import com.onion.codelab.entity.Project;
-import com.onion.codelab.entity.Tag;
+import com.onion.codelab.entity.admin.Post;
+import com.onion.codelab.entity.admin.PostLocation;
+import com.onion.codelab.entity.admin.PostTag;
+import com.onion.codelab.entity.admin.Project;
+import com.onion.codelab.entity.admin.Tag;
 import com.onion.codelab.mapper.admin.PostLocationMapper;
 import com.onion.codelab.mapper.admin.PostMapper;
 import com.onion.codelab.mapper.admin.PostTagMapper;

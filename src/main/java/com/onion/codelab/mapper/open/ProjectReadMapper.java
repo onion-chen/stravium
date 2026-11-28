@@ -1,7 +1,7 @@
 package com.onion.codelab.mapper.open;
 
-import com.onion.codelab.entity.vo.ProjectDetail;
-import com.onion.codelab.entity.vo.ProjectItem;
+import com.onion.codelab.entity.open.vo.ProjectDetail;
+import com.onion.codelab.entity.open.vo.ProjectItem;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

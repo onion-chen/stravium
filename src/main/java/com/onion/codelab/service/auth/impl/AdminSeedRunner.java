@@ -1,6 +1,6 @@
 package com.onion.codelab.service.auth.impl;
 
-import com.onion.codelab.entity.User;
+import com.onion.codelab.entity.auth.User;
 import com.onion.codelab.mapper.auth.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

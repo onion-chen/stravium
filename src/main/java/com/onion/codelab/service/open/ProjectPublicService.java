@@ -1,7 +1,7 @@
 package com.onion.codelab.service.open;
 
-import com.onion.codelab.entity.vo.ProjectDetail;
-import com.onion.codelab.entity.vo.ProjectItem;
+import com.onion.codelab.entity.open.vo.ProjectDetail;
+import com.onion.codelab.entity.open.vo.ProjectItem;
 import java.util.List;
 
 /** 公开项目业务接口：列表（可选精选过滤）与详情查询。 */

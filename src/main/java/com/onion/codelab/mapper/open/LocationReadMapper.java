@@ -1,6 +1,6 @@
 package com.onion.codelab.mapper.open;
 
-import com.onion.codelab.entity.vo.LocationItem;
+import com.onion.codelab.entity.open.vo.LocationItem;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
