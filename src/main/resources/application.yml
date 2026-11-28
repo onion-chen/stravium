@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: onion-code-lab-server
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:192.168.150.128}:${DB_PORT:5432}/${DB_NAME:onion_code_lab}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
