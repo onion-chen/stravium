@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 足迹点读模型：按 bbox 传参时使用 ST_MakeEnvelope + ST_Intersects 做空间过滤，命中 gist 索引 -->
+<mapper namespace="com.onion.codelab.mapper.LocationReadMapper">
+
+  <select id="selectPublishedLocations" resultType="com.onion.codelab.dto.LocationItem">
+    SELECT
+      p.id AS post_id,
+      p.slug,
+      p.title,
+      l.place_name,
+      l.lng,
+      l.lat,
+      p.published_at
+    FROM post_locations l
+    JOIN posts p ON p.id = l.post_id
+    <where>
+      AND p.status = 'published'
+      <!-- bbox 四个参数由服务层统一校验后一并传入，任一为空则不加空间条件 -->
+      <if test="minLng != null and minLat != null and maxLng != null and maxLat != null">
+        AND ST_Intersects(
+          l.geom,
+          ST_MakeEnvelope(#{minLng}, #{minLat}, #{maxLng}, #{maxLat}, 4326)::geography
+        )
+      </if>
+    </where>
+    ORDER BY p.published_at DESC, p.id DESC
+  </select>
+
+</mapper>

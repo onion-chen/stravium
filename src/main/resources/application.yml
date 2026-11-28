@@ -17,5 +17,7 @@ management:
         include: health,info
 
 mybatis-plus:
+  # 复杂查询（join/空间/聚合/分页）统一放在 Mapper.xml 中
+  mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true

@@ -3,6 +3,7 @@ package com.onion.codelab.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import java.time.OffsetDateTime;
 
 @TableName("posts")
 /** 文章实体：映射 posts 表，供 MyBatis-Plus 做增删改查。 */
@@ -15,7 +16,17 @@ public class Post {
   private String title;
   private String summary;
   private String contentMd;
+  private String coverUrl;
   private String status;
+
+  /** 发布时间：仅 published 状态有值，列表按此字段倒序。 */
+  private OffsetDateTime publishedAt;
+
+  /** 浏览量：详情接口命中后自增。 */
+  private Long viewCount;
+
+  /** 预计阅读分钟数：由写作端按 max(1, ceil(正文字符数 / 400)) 计算后落库。 */
+  private Integer readingMinutes;
 
   public Long getId() {
     return id;
@@ -57,11 +68,43 @@ public class Post {
     this.contentMd = contentMd;
   }
 
+  public String getCoverUrl() {
+    return coverUrl;
+  }
+
+  public void setCoverUrl(String coverUrl) {
+    this.coverUrl = coverUrl;
+  }
+
   public String getStatus() {
     return status;
   }
 
   public void setStatus(String status) {
     this.status = status;
+  }
+
+  public OffsetDateTime getPublishedAt() {
+    return publishedAt;
+  }
+
+  public void setPublishedAt(OffsetDateTime publishedAt) {
+    this.publishedAt = publishedAt;
+  }
+
+  public Long getViewCount() {
+    return viewCount;
+  }
+
+  public void setViewCount(Long viewCount) {
+    this.viewCount = viewCount;
+  }
+
+  public Integer getReadingMinutes() {
+    return readingMinutes;
+  }
+
+  public void setReadingMinutes(Integer readingMinutes) {
+    this.readingMinutes = readingMinutes;
   }
 }

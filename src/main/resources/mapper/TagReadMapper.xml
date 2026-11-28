@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 标签读模型：统计每个标签关联的已发布文章数，草稿不计入 -->
+<mapper namespace="com.onion.codelab.mapper.TagReadMapper">
+
+  <select id="selectTagCounts" resultType="com.onion.codelab.dto.TagCount">
+    SELECT
+      t.id,
+      t.name,
+      t.slug,
+      COUNT(p.id) AS "count"
+    FROM tags t
+    LEFT JOIN post_tags pt ON pt.tag_id = t.id
+    <!-- 仅统计已发布文章：把状态条件放在 join 条件上，避免已发布数为 0 的标签被过滤掉 -->
+    LEFT JOIN posts p ON p.id = pt.post_id AND p.status = 'published'
+    GROUP BY t.id, t.name, t.slug
+    ORDER BY "count" DESC, t.name ASC, t.id ASC
+  </select>
+
+</mapper>
