@@ -35,7 +35,7 @@ public class SecurityConfig {
     this.restSecurityErrorWriter = restSecurityErrorWriter;
   }
 
-  /** 口令编码器：设计文档要求 BCrypt 强度 10。 */
+  /** 口令编码器：server/docs/03-详细设计说明书.md §5.2 要求 BCrypt 强度 10。 */
   @Bean
   public PasswordEncoder passwordEncoder() {
     return new BCryptPasswordEncoder(10);

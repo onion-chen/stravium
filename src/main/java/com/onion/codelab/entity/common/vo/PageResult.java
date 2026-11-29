@@ -2,7 +2,7 @@ package com.onion.codelab.entity.common.vo;
 
 import java.util.List;
 
-/** 统一分页对象：对应设计文档 {list,total,page,size} 结构。 */
+/** 统一分页对象：对应 server/docs/05-接口设计文档.md §1.3 的 {list,total,page,size} 结构。 */
 public class PageResult<T> {
 
   /** 当前页数据。 */
