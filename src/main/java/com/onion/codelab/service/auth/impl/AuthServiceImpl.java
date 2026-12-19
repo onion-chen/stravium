@@ -9,6 +9,7 @@ import com.onion.codelab.entity.auth.vo.MeResponse;
 import com.onion.codelab.mapper.auth.UserMapper;
 import com.onion.codelab.security.JwtService;
 import com.onion.codelab.service.auth.AuthService;
+import com.onion.codelab.service.auth.LoginRateLimiter;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

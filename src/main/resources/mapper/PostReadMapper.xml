@@ -30,9 +30,9 @@
           WHERE pt.post_id = p.id AND t.slug = #{tag}
         )
       </if>
-      <!-- q 参数使用 server/docs/03-详细设计说明书.md §7.2 约定的三段式 ILIKE 子串匹配，可命中 idx_posts_trgm -->
+      <!-- q 参数使用 docs/03-详细设计说明书.md §7.2 约定的三段式 ILIKE 子串匹配，可命中 idx_posts_trgm；关键词已在 service 层转义 % _ \ -->
       <if test="q != null and q != ''">
-        AND (p.title || ' ' || p.summary || ' ' || p.content_md) ILIKE '%' || #{q} || '%'
+        AND (p.title || ' ' || p.summary || ' ' || p.content_md) ILIKE '%' || #{q} || '%' ESCAPE '\'
       </if>
     </where>
     ORDER BY p.published_at DESC, p.id DESC

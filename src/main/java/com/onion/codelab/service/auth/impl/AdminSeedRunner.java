@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +52,12 @@ public class AdminSeedRunner implements ApplicationRunner {
     User user = new User();
     user.setUsername(initUsername.trim());
     user.setPasswordHash(passwordEncoder.encode(initPassword));
-    userMapper.insert(user);
-    log.info("已初始化管理员账号：{}", user.getUsername());
+    try {
+      userMapper.insert(user);
+      log.info("已初始化管理员账号：{}", user.getUsername());
+    } catch (DuplicateKeyException ex) {
+      // 多副本并发启动时唯一键兜底，幂等跳过
+      log.info("管理员账号已由其他实例初始化：{}", user.getUsername());
+    }
   }
 }

@@ -3,6 +3,7 @@ package com.onion.codelab.service.open.impl;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
+import com.onion.codelab.common.SqlLikeUtils;
 import com.onion.codelab.common.page.PageQuery;
 import com.onion.codelab.common.page.PageUtils;
 import com.onion.codelab.entity.common.vo.PageResult;
@@ -37,7 +38,8 @@ public class PostPublicServiceImpl implements PostPublicService {
     // 公共分页：PageQuery 统一兜底页码/页大小，PageUtils 统一转 PageResult
     PageQuery query = PageQuery.of(page, size);
     IPage<PostListItem> result =
-        postReadMapper.selectPublishedPage(query.toPage(), trimToNull(tag), trimToNull(q));
+        postReadMapper.selectPublishedPage(
+            query.toPage(), trimToNull(tag), SqlLikeUtils.escape(trimToNull(q)));
     return PageUtils.of(result);
   }
 

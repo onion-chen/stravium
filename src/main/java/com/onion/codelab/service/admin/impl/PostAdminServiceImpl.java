@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.onion.codelab.common.BizException;
 import com.onion.codelab.common.ErrorCode;
+import com.onion.codelab.common.SqlLikeUtils;
 import com.onion.codelab.common.page.PageQuery;
 import com.onion.codelab.common.page.PageUtils;
 import com.onion.codelab.entity.admin.Post;
@@ -88,15 +89,11 @@ public class PostAdminServiceImpl implements PostAdminService {
 
     LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<>();
     wrapper.eq(safeStatus != null, Post::getStatus, safeStatus);
-    // 关键词同时匹配标题、摘要与正文，与公开端检索口径保持一致
+    // 与公开端相同的拼接 ILIKE 口径，可命中 trgm 索引，并转义通配符
     if (safeQ != null) {
-      wrapper.and(condition ->
-          condition
-              .like(Post::getTitle, safeQ)
-              .or()
-              .like(Post::getSummary, safeQ)
-              .or()
-              .like(Post::getContentMd, safeQ));
+      wrapper.apply(
+          "(title || ' ' || summary || ' ' || content_md) ILIKE {0} ESCAPE '\\'",
+          "%" + SqlLikeUtils.escape(safeQ) + "%");
     }
     if (safeTag != null) {
       // 标签过滤用 EXISTS 子查询，参数以 {0} 占位由 MyBatis 预编译绑定，避免注入
