@@ -1,0 +1,23 @@
+# 仅暴露内部指标端口。gis-processor 没有业务 HTTP API，也没有公网入口。
+# Service 选择两个池的全部 Pod（app.kubernetes.io/name: gis-processor），
+# Prometheus 抓取时 endpoints 会列出每个就绪 Pod 的 9090 端口。
+# 需要按池抓取时可复制为两个 Service，并在 selector 增加 app.kubernetes.io/component。
+apiVersion: v1
+kind: Service
+metadata:
+  name: gis-processor-metrics
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/component: metrics
+    app.kubernetes.io/part-of: gis-platform
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gis-processor
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP

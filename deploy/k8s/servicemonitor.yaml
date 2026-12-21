@@ -1,0 +1,36 @@
+# 可选：Prometheus Operator 的 ServiceMonitor。本文件不在 kustomization.yaml 中，
+# 因为未安装 monitoring.coreos.com/v1 CRD 时 kubectl apply 会失败。
+#
+# 安装 Prometheus Operator 后再执行（按集群实际修改 release 标签）：
+#   kubectl apply -f deploy/k8s/servicemonitor.yaml
+#
+# 若使用本文件，请移除 Deployment Pod 模板上的 prometheus.io/* 注解（或确认
+# Prometheus 未启用基于注解的抓取），避免重复抓取。
+# ServiceMonitor 默认只选择同命名空间的 Service；跨命名空间需配置
+# spec.namespaceSelector 与 Prometheus 的 RBAC。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: gis-processor
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/part-of: gis-platform
+    # kube-prometheus-stack 常见约定：Prometheus 只选择带匹配 release 标签的
+    # ServiceMonitor。请改成与集群 Prometheus 的 serviceMonitorSelector 一致；
+    # 不使用该约定时可删除本行。
+    release: prometheus
+spec:
+  namespaceSelector:
+    matchNames:
+      - gis-system
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gis-processor
+      app.kubernetes.io/component: metrics
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

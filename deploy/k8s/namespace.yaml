@@ -1,0 +1,15 @@
+# gis-processor 所在命名空间。
+# 仅启用 Pod Security Admission 的 warn/audit（restricted），刻意不启用 enforce：
+# 本清单的 Worker 已满足 restricted，但 PostgreSQL / RustFS / RabbitMQ 等依赖组件
+# 可能被部署在同一命名空间，强制 restricted 可能拦截它们。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gis-system
+  labels:
+    app.kubernetes.io/name: gis-system
+    app.kubernetes.io/part-of: gis-platform
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest

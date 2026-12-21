@@ -1,0 +1,135 @@
+# 重型池：消费 heavy 队列（build_cog、ingest_vector 以及控制面路由到 heavy 的其他算子）。
+# 每个 Pod 仅 1 个消费者线程（WORKER_CONCURRENCY=1），优先通过增加副本而不是提高单 Pod 并发来扩容。
+# 默认 1 副本；hpa.yaml 可在 1~3 之间自动伸缩。滚动更新采用 maxUnavailable=1 / maxSurge=0，
+# 避免 2 个重型 Pod 同时占用 4Gi 内存；被终止任务由优雅停机释放回 pending 后由新 Pod 重跑。
+# 单任务在 /app/work 下可能同时存在原始文件、解压内容、warp 中间件与 COG 成品，
+# 因此 work emptyDir 给到 20Gi（MAX_EXTRACT_BYTES 默认 1GiB 仅是 ZIP 解压上限，不是磁盘总配额）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gis-processor-heavy
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/component: worker-heavy
+    app.kubernetes.io/part-of: gis-platform
+    gis.example.com/pool: heavy
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gis-processor
+      app.kubernetes.io/component: worker-heavy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gis-processor
+        app.kubernetes.io/instance: gis-processor
+        app.kubernetes.io/component: worker-heavy
+        app.kubernetes.io/part-of: gis-platform
+        gis.example.com/pool: heavy
+      annotations:
+        # 使用 servicemonitor.yaml 时，请移除这两个注解（或确认 Prometheus 未启用注解抓取），
+        # 否则同一 Pod 的 /metrics 可能被重复抓取两次。
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gis-processor
+          image: ghcr.io/your-registry/gis-processor:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: gis-processor-config
+            - secretRef:
+                name: gis-processor-secrets
+          env:
+            - name: WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: WORKER_QUEUES
+              value: "heavy"
+            - name: WORKER_CONCURRENCY
+              value: "1"
+            - name: METRICS_HOST
+              value: "0.0.0.0"
+            - name: METRICS_PORT
+              value: "9090"
+            - name: WORK_DIR
+              value: "/app/work"
+            - name: GDAL_NUM_THREADS
+              value: "2"
+            - name: GDAL_CACHE_MAX_MB
+              value: "1024"
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: work
+              mountPath: /app/work
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir:
+            sizeLimit: 20Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi

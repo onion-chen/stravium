@@ -1,0 +1,145 @@
+# 轻量池：消费 light 队列（当前控制面仅把 probe 路由到 light）。
+# 每个 Pod 内 2 个消费者线程；CPU/内存占用低，可多副本。
+# 注意：
+# - terminationGracePeriodSeconds 90s 必须大于 GRACEFUL_SHUTDOWN_SECONDS(60s) + 收尾余量；
+#   进程需要该时间等待在途任务完成、终止 GDAL 子进程并释放租约。不要添加 preStop sleep，
+#   否则会挤占宽限期（本服务没有需要排空的业务 HTTP 流量）。
+# - 只读根文件系统，/app/work 与 /tmp 使用 emptyDir；任务结束会清理 job_{id} 子目录。
+# - 注入 WORKER_ID=POD 名称，便于日志与数据库 worker_id 关联（长度远小于 120）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gis-processor-light
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/component: worker-light
+    app.kubernetes.io/part-of: gis-platform
+    gis.example.com/pool: light
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gis-processor
+      app.kubernetes.io/component: worker-light
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gis-processor
+        app.kubernetes.io/instance: gis-processor
+        app.kubernetes.io/component: worker-light
+        app.kubernetes.io/part-of: gis-platform
+        gis.example.com/pool: light
+      annotations:
+        # 使用 servicemonitor.yaml 时，请移除这两个注解（或确认 Prometheus 未启用注解抓取），
+        # 否则同一 Pod 的 /metrics 可能被重复抓取两次。
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gis-processor
+          image: ghcr.io/your-registry/gis-processor:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: gis-processor-config
+            - secretRef:
+                name: gis-processor-secrets
+          env:
+            - name: WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: WORKER_QUEUES
+              value: "light"
+            - name: WORKER_CONCURRENCY
+              value: "2"
+            - name: METRICS_HOST
+              value: "0.0.0.0"
+            - name: METRICS_PORT
+              value: "9090"
+            - name: WORK_DIR
+              value: "/app/work"
+            - name: GDAL_NUM_THREADS
+              value: "1"
+            - name: GDAL_CACHE_MAX_MB
+              value: "128"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+            successThreshold: 1
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: work
+              mountPath: /app/work
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: gis-processor
+              app.kubernetes.io/component: worker-light

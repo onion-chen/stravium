@@ -1,0 +1,155 @@
+# 本地单机联调：PostGIS 18 + PostGIS 3.7、RustFS（S3）、RabbitMQ（Quorum + DLQ）与 Worker。
+#
+# 使用：
+#   cp .env.example .env        # 必须填写 DB_PASSWORD / S3_ACCESS_KEY / S3_SECRET_KEY / RABBITMQ_*（.env 不提交）
+#   docker compose up -d --build
+#   curl -fsS http://127.0.0.1:9090/readyz
+#
+# 该 Compose 为独立单机环境：首次启动时 PostGIS 会执行 deploy/postgres/init.sql 建立任务书契约表结构。
+# 若改为对接已有 gis-console-server 数据库（gis_console），请移除 postgres 服务或不要挂载 init.sql，
+# 并将 DB_HOST/DB_NAME/DB_USER/DB_PASSWORD 指向既有实例；Worker 会自动兼容 category/artifact_key 布局。
+
+name: gis-processor
+
+services:
+  postgres:
+    image: postgis/postgis:18-3.7
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-gis_console}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/10-gis-processor-schema.sql:ro
+    ports:
+      # 仅绑定本机回环，避免把数据库暴露到局域网。
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-gis_console}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  rustfs:
+    # RustFS 1.1.0（本地已拉取的镜像摘要固定；避免 latest 漂移）。
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:?请在 .env 中设置 S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:?请在 .env 中设置 S3_SECRET_KEY}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_VOLUMES: /data
+    volumes:
+      - rustfs-data:/data
+      - rustfs-logs:/logs
+    ports:
+      - "127.0.0.1:${RUSTFS_HOST_PORT:-9000}:9000"     # S3 API
+      - "127.0.0.1:${RUSTFS_CONSOLE_HOST_PORT:-9001}:9001" # 管理控制台
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?请在 .env 中设置 RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?请在 .env 中设置 RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_HOST_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  worker:
+    build:
+      context: .
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: gis-processor:0.1.0
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # 容器内统一使用 Compose 服务名访问依赖；覆盖 .env 中的 127.0.0.1。
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-gis_console}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?请在 .env 中设置 S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?请在 .env 中设置 S3_SECRET_KEY}
+      S3_RAW_BUCKET: ${S3_RAW_BUCKET:-gis-raw}
+      S3_COG_BUCKET: ${S3_COG_BUCKET:-gis-cog}
+      S3_TERRAIN_BUCKET: ${S3_TERRAIN_BUCKET:-gis-terrain}
+      S3_MODELS_BUCKET: ${S3_MODELS_BUCKET:-gis-models}
+      S3_UPLOAD_CONCURRENCY: ${S3_UPLOAD_CONCURRENCY:-4}
+      S3_PATH_STYLE: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:?请在 .env 中设置 RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?请在 .env 中设置 RABBITMQ_PASSWORD}
+      # 单机 Compose 默认启用 RabbitMQ（企业集群模式同构）；设为 postgres 可验证轮询降级模式。
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-rabbitmq}
+      WORKER_QUEUES: ${WORKER_QUEUES:-light,heavy}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      WORK_DIR: /app/work
+      METRICS_HOST: 0.0.0.0
+      METRICS_PORT: "9090"
+      GRACEFUL_SHUTDOWN_SECONDS: ${GRACEFUL_SHUTDOWN_SECONDS:-60}
+      MAX_TERRAIN_ZOOM: ${MAX_TERRAIN_ZOOM:-12}
+      MAX_TERRAIN_TILES: ${MAX_TERRAIN_TILES:-1024}
+      # 容器内 GDAL 工具位于 /usr/bin；显式清空，避免本地 .env 中的 Windows GDAL_BIN_DIR 被带入容器。
+      GDAL_BIN_DIR: ""
+    ports:
+      # 仅本机可访问内部探针与指标；没有任何公网业务入口。
+      - "127.0.0.1:${WORKER_METRICS_HOST_PORT:-9090}:9090"
+    read_only: true
+    tmpfs:
+      - /app/work:size=${WORK_TMPFS_SIZE:-2g},uid=10001,gid=10001
+      - /tmp:size=256m,uid=10001,gid=10001
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: ${WORKER_STOP_GRACE_PERIOD:-90s}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python3 -c "import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:9090/readyz', timeout=2)"
+          >/dev/null 2>&1 || exit 1
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  postgres-data:
+  rustfs-data:
+  rustfs-logs:
+  rabbitmq-data:

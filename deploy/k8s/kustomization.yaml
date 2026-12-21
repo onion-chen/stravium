@@ -1,0 +1,24 @@
+# 用法（先确保已创建 Secret gis-processor-secrets，见 README 的 K8s 部署章节）：
+#   kubectl kustomize deploy/k8s          # 仅本地渲染预览
+#   kubectl apply -k deploy/k8s           # 部署到集群
+#
+# 刻意不包含以下两个文件：
+#   - secret.example.yaml：含占位值；直接 apply 会用占位 Secret 覆盖真实 Secret。
+#     请用 kubectl create secret 或自行复制为 secret.yaml 并 apply。
+#   - servicemonitor.yaml：需要先安装 Prometheus Operator 的 CRD。
+#     安装后可以 kubectl apply -f deploy/k8s/servicemonitor.yaml 单独应用，或
+#     确认 CRD 已存在后再加入下方 resources。
+#
+# 本目录不部署 PostgreSQL / RustFS / RabbitMQ，也不执行数据库迁移：
+# 部署前需由控制面 gis-console-server 完成 Flyway 迁移，并保证依赖可被本命名空间访问。
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment-light.yaml
+  - deployment-heavy.yaml
+  - service.yaml
+  - pdb.yaml
+  - hpa.yaml
+  - networkpolicy.yaml

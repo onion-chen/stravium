@@ -1,0 +1,17 @@
+.env
+deploy/k8s/secret.yaml
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+work/
+data/
+.idea/
+.vscode/
+*.log
