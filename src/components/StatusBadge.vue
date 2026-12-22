@@ -53,6 +53,7 @@ const config = computed<{
       if (val === 'terrain') return { label: '栅格地形', type: 'success' }
       if (val === 'model_3d') return { label: '三维模型', type: 'info' }
       if (val === 'gravity_field') return { label: '重力数据', type: 'warning' }
+      if (val === 'geology') return { label: '地质模型', type: 'info' }
       return { label: String(val), type: 'default' }
 
     case 'serviceType':
@@ -63,7 +64,8 @@ const config = computed<{
         val === 'terrain' ||
         val === '3dtiles' ||
         val === 'three_model' ||
-        val === 'gravity_field'
+        val === 'gravity_field' ||
+        val === 'geology_model'
       ) {
         return {
           label: formatServiceVersionLabel(val, props.serviceVersion),
@@ -78,7 +80,9 @@ const config = computed<{
                     ? 'success'
                     : val === 'three_model'
                       ? 'info'
-                      : 'warning',
+                      : val === 'geology_model'
+                        ? 'info'
+                        : 'warning',
         }
       }
       return { label: String(val), type: 'default' }

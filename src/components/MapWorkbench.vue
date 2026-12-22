@@ -49,6 +49,10 @@ export interface WorkbenchLayerItem {
   category?: AssetCategory | null
   serviceUrl?: string | null
   styleVersion: number
+  /** 图层样式 JSON（地质模型渲染读取 schemeId/displayMode/overrides；公开视图可选） */
+  styleJson?: string | null
+  /** 服务类型兼容引擎（控制面下发，优先于本地矩阵） */
+  supportedEngines?: import('@/types/domain').PreviewEngine[]
   visible?: boolean
   opacity?: number
   minZoom?: number
@@ -92,6 +96,9 @@ const BBOX_COLORS_DARK: Record<ServiceType, string> = {
   mvt: '#a78bfa',
   terrain: '#10b981',
   '3dtiles': '#f59e0b',
+  three_model: '#818cf8',
+  gravity_field: '#fb7185',
+  geology_model: '#fb923c',
 }
 
 const BBOX_COLORS_LIGHT: Record<ServiceType, string> = {
@@ -100,6 +107,9 @@ const BBOX_COLORS_LIGHT: Record<ServiceType, string> = {
   mvt: '#7c3aed',
   terrain: '#059669',
   '3dtiles': '#d97706',
+  three_model: '#4f46e5',
+  gravity_field: '#be123c',
+  geology_model: '#c2410c',
 }
 
 const WORLD_BBOX: BboxTuple = [-180, -90, 180, 90]
@@ -439,7 +449,8 @@ function createWmsOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
     transition: 0,
   })
   source.setTileLoadFunction((tile, src) => {
-    const image = tile.getImage()
+    // OpenLayers 10 的 Tile 类型未公开 getImage，但 XYZ 图像瓦片在运行时仍提供该方法
+    const image = (tile as unknown as { getImage?: () => HTMLImageElement | null }).getImage?.()
     if (!image) return
     ;(tile as unknown as { __gisTileSrc?: string }).__gisTileSrc = src
     image.src = src
@@ -563,19 +574,21 @@ function createWfsPreviewOverlay(
           headers: { Accept: 'application/geo+json, application/json' },
         })
         if (!response.ok) {
-          success([])
-          return
+          success?.([])
+          return []
         }
         const text = await response.text()
         if (!text.trim()) {
-          success([])
-          return
+          success?.([])
+          return []
         }
         const features = format.readFeatures(JSON.parse(text))
-        success(features)
+        success?.(features)
+        return features
       } catch {
         // WFS 预览失败保持静默（仍可看到 bbox 轮廓或点击点查），不弹非必要告警
-        success([])
+        success?.([])
+        return []
       }
     },
   })

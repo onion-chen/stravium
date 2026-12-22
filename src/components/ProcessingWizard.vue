@@ -30,7 +30,6 @@ import {
   OptionsOutline,
   PlayOutline,
   RefreshOutline,
-  WarningOutline,
 } from '@vicons/ionicons5'
 import { getDataset, listDatasets } from '@/api/datasets'
 import { createJob } from '@/api/jobs'

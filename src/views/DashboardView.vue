@@ -40,7 +40,7 @@ import { formatDateTime } from '@/utils/format'
  * 工作台概览（/）：
  * - 首屏突出「上传数据 → 数据工坊 → 发布图层 → 地图预览」4 步快速引导，并结合当前数据给出「建议下一步」；
  * - 将原先 3 张指标卡 + 3 张服务卡 + 快捷入口合并为「核心指标（含服务连通性）」单卡；
- * - 指标、五类资产分布、最近任务统一来自单次 GET /api/v1/admin/overview 聚合请求（不再并发调用
+ * - 指标、六类资产分布、最近任务统一来自单次 GET /api/v1/admin/overview 聚合请求（不再并发调用
  *   datasets / jobs / layers 列表接口）；服务连通性仍由 /api/v1/ping 探针提供；
  * - 保留骨架屏、刷新、错误/重试与空态：请求失败时指标显示 “—”，分区缺失/畸形时仅降级受影响分区。
  */
@@ -62,7 +62,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'upload',
     index: '01',
     title: '上传数据',
-    desc: '上传矢量、影像、地形、3D 模型（含 3D Tiles 与单体模型）或重力数据，登记并校验元数据。',
+    desc: '上传矢量、影像、地形、3D 模型（含 3D Tiles 与单体模型）、重力数据，或通过钻孔建模向导创建地质模型。',
     meta: '进入数据集管理',
     to: '/datasets/vector',
     icon: CloudUploadOutline,
@@ -80,7 +80,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'publish',
     index: '03',
     title: '发布图层',
-    desc: '把就绪数据集发布为 WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three.js 模型或重力数据服务。',
+    desc: '把就绪数据集发布为 WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three.js 模型、重力数据或地质模型服务。',
     meta: '新建图层',
     to: '/layers/new',
     icon: LayersOutline,
@@ -132,13 +132,14 @@ const layerStats = computed(() => overview.value.layers)
 const recentJobs = computed<OverviewRecentJob[]>(() => overview.value.recentJobs ?? [])
 const categoryStats = computed(() => overview.value.datasets?.byCategory ?? null)
 
-/** 五类资产展示顺序与配色（three_model 已并入 model_3d，不再单独展示 Three.js 分类）。 */
+/** 六类资产展示顺序与配色（three_model 已并入 model_3d，不再单独展示 Three.js 分类）。 */
 const CATEGORY_META: { key: OverviewCategory; label: string; tone: string; hint?: string }[] = [
   { key: 'vector', label: '矢量', tone: 'text-cyan-300' },
   { key: 'imagery', label: '影像', tone: 'text-amber-300' },
   { key: 'terrain', label: '地形', tone: 'text-emerald-300' },
   { key: 'model_3d', label: '3D 模型', tone: 'text-sky-300', hint: '3D Tiles 与单体模型' },
   { key: 'gravity_field', label: '重力数据', tone: 'text-rose-300' },
+  { key: 'geology', label: '地质模型', tone: 'text-orange-300', hint: '钻孔插值 · 地层 GLB' },
 ]
 
 const showInitialSkeleton = computed(() => loading.value && !loaded.value)
@@ -161,6 +162,7 @@ const failedParts = computed<string[]>(() => {
   }
   if (ds) {
     const categories = ds.byCategory
+    // 旧后端未返回的 geology 已在 normalizeOverview 中按 0 兼容，不会在此触发降级。
     if (categories === null || OVERVIEW_CATEGORIES.some((key) => categories[key] === null)) {
       parts.push('数据集分类')
     }
@@ -495,6 +497,8 @@ onMounted(() => {
             <div class="dash-metric__extra dash-metric__extra--note">
               <span>3D 模型含 3D Tiles 与单体模型</span>
               <span class="dash-metric__sep" aria-hidden="true">·</span>
+              <span>地质模型含钻孔插值与地层 GLB</span>
+              <span class="dash-metric__sep" aria-hidden="true">·</span>
               <span :class="datasetStats?.processing == null ? 'text-slate-500' : ''">
                 处理中 {{ displayCount(datasetStats?.processing) }}
               </span>
@@ -589,7 +593,7 @@ onMounted(() => {
               </strong>
             </span>
             <span class="dash-metric__sep" aria-hidden="true">·</span>
-            <span>含 WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three.js 模型、重力数据</span>
+            <span>含 WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three.js 模型、重力数据、地质模型</span>
           </div>
           <div class="dash-metric__foot">
             <RouterLink to="/layers" class="dash-metric__link">图层管理 →</RouterLink>

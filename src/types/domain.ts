@@ -1,3 +1,5 @@
+import type { GeologyStyleConfig } from './geology'
+
 export interface LoginRequest {
   username: string
   password: string
@@ -20,6 +22,7 @@ export type AssetCategory =
   | 'terrain'
   | 'model_3d'
   | 'gravity_field'
+  | 'geology'
 export type DatasetStatus = 'processing' | 'ready' | 'failed'
 export type ServiceType =
   | 'wms_wmts'
@@ -29,7 +32,25 @@ export type ServiceType =
   | '3dtiles'
   | 'three_model'
   | 'gravity_field'
+  | 'geology_model'
+/** 三引擎预览工作台的引擎标识（v1.6 起；v1.8 兼容矩阵 / v1.10 地质模型共用）。 */
+export type PreviewEngine = 'openlayers' | 'cesium' | 'three'
 export type BboxTuple = [number, number, number, number]
+
+/** 标准坐标系目录项（GET /api/v1/admin/crs）。 */
+export interface CrsOption {
+  srid: number
+  code: string
+  name: string
+  englishName: string
+  type: 'geographic' | 'projected'
+  group: string
+  groupLabel: string
+  unit: 'degree' | 'metre'
+  zone: string | null
+  areaOfUse: string
+  recommended: boolean
+}
 
 export interface GisDataset {
   id: number
@@ -44,6 +65,8 @@ export interface GisDataset {
   artifactKey: string | null
   tableName: string | null
   srid: number | null
+  /** 标准坐标系中文全称（缺省回退 `EPSG:${srid}`） */
+  crsName?: string | null
   bbox: BboxTuple | null
   centerLng: number | null
   centerLat: number | null
@@ -84,6 +107,7 @@ export type JobType =
   | 'convert_model_3d'
   | 'ingest_three_model'
   | 'ingest_gravity_field'
+  | 'build_geology_model'
   | 'reproject'
   | 'simplify'
   | 'contour'
@@ -143,6 +167,8 @@ export interface GisLayer {
   /** 受控样式原始配置 JSON 字符串（V2，供编辑回显） */
   styleJson: string | null
   styleVersion: number
+  /** 服务类型兼容的预览引擎（控制面下发，优先于本地矩阵） */
+  supportedEngines?: PreviewEngine[]
   visibility: LayerVisibility
   minZoom: number
   maxZoom: number
@@ -163,6 +189,8 @@ export interface SaveLayerRequest {
   maxZoom?: number
   enabled?: boolean
   style?: LayerStyle
+  /** 地质模型图层样式（仅 serviceType = geology_model；写入 style_json，跳过 Mapnik XML） */
+  geologyStyle?: GeologyStyleConfig
 }
 
 export interface OpenGisLayer {
@@ -178,6 +206,10 @@ export interface OpenGisLayer {
   centerLat: number | null
   centerAlt: number | null
   styleVersion: number
+  /** 公开视图可选携带的样式 JSON（地质图层渲染用于读取 schemeId/displayMode/overrides） */
+  styleJson?: string | null
+  /** 服务类型兼容的预览引擎（控制面下发，优先于本地矩阵） */
+  supportedEngines?: PreviewEngine[]
   minZoom: number
   maxZoom: number
   serviceUrl: string

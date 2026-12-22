@@ -150,11 +150,6 @@ function clamp01(value: number): number {
   return value
 }
 
-function clampNumber(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min
-  return Math.min(max, Math.max(min, value))
-}
-
 /** 宽容归一化色带名：大小写不敏感，未知值回退 RdBu。 */
 export function normalizeGravityColormap(value: unknown): GravityColormap {
   const text = String(value ?? '').trim().toLowerCase()

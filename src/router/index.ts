@@ -72,6 +72,24 @@ const routes: RouteRecordRaw[] = [
         meta: { title: DATASET_CATEGORY_PAGES.gravity_field.title, category: 'gravity_field' },
       },
       {
+        path: 'datasets/geology',
+        name: DATASET_CATEGORY_PAGES.geology.routeName,
+        component: () => import('@/views/DatasetsView.vue'),
+        meta: { title: DATASET_CATEGORY_PAGES.geology.title, category: 'geology' },
+      },
+      {
+        path: 'geo/modeling',
+        name: 'geology-modeling',
+        component: () => import('@/views/GeologyWizardView.vue'),
+        meta: { title: '钻孔建模向导' },
+      },
+      {
+        path: 'geo/styles',
+        name: 'geology-styles',
+        component: () => import('@/views/GeologyStylesView.vue'),
+        meta: { title: '地质配色与贴图库' },
+      },
+      {
         path: 'jobs',
         name: 'jobs',
         component: () => import('@/views/JobsView.vue'),

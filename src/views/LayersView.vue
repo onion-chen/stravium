@@ -28,6 +28,7 @@ import type { GisDataset, GisLayer, LayerVisibility, ServiceType } from '@/types
 import { dialog, message } from '@/utils/discrete'
 import { copyText, toAbsoluteUrl } from '@/utils/format'
 import { buildServiceUrl, SERVICE_TYPE_LABELS } from '@/utils/gisMeta'
+import { layerSupportedEngines } from '@/utils/previewEngine'
 
 const router = useRouter()
 
@@ -75,8 +76,33 @@ const datasetMap = computed(() => {
 
 function handleCopyServiceUrl(row: GisLayer) {
   const ds = datasetMap.value.get(row.datasetId)
+  // geology_model 由 buildServiceUrl 生成 /geology/{row.id}/manifest.json?v=...（按图层 ID 定位）
   const url = toAbsoluteUrl(buildServiceUrl(row, ds?.artifactKey))
   void copyText(url, '服务地址已复制')
+}
+
+/** 控制面未下发 supportedEngines 时的 3D 预览服务类型回退矩阵。 */
+const PREVIEW_3D_SERVICE_TYPES: ServiceType[] = [
+  'terrain',
+  '3dtiles',
+  'gravity_field',
+  'three_model',
+  'geology_model',
+]
+
+/**
+ * 是否展示「3D 预览」入口：
+ * 优先读取控制面下发的 supportedEngines（含 cesium / three 即展示）；
+ * 缺省时回退到 3D 服务类型矩阵，避免旧数据缺少字段时丢失入口。
+ */
+function supports3dPreview(row: GisLayer): boolean {
+  // 仅 3D 服务类型展示 3D 预览入口；supportedEngines 用于确认该服务确有 three/cesium 能力。
+  // WMS/WFS 虽在兼容矩阵中可由 Cesium 承载，但当前 Cesium 预览尚未接入 OGC 叠加，避免误导入口。
+  if (!PREVIEW_3D_SERVICE_TYPES.includes(row.serviceType)) return false
+  if (Array.isArray(row.supportedEngines) && row.supportedEngines.length > 0) {
+    return layerSupportedEngines(row).some((engine) => engine === 'three' || engine === 'cesium')
+  }
+  return true
 }
 
 const columns: DataTableColumns<GisLayer> = [
@@ -156,10 +182,7 @@ const columns: DataTableColumns<GisLayer> = [
     fixed: 'right',
     render: (row) =>
       h(NSpace, { size: 'small' }, () => [
-        row.serviceType === 'terrain' ||
-          row.serviceType === '3dtiles' ||
-          row.serviceType === 'gravity_field' ||
-          row.serviceType === 'three_model'
+        supports3dPreview(row)
           ? h(
               NButton,
               {

@@ -7,7 +7,7 @@ import { http } from '@/utils/http'
  * ```
  * {
  *   datasets: { total, ready, processing, failed,
- *               byCategory: { vector, imagery, terrain, model_3d, gravity_field } },
+ *               byCategory: { vector, imagery, terrain, model_3d, gravity_field, geology } },
  *   jobs: { active, failed },
  *   layers: { total, publicCount },
  *   recentJobs: GisJobView[]
@@ -17,13 +17,14 @@ import { http } from '@/utils/http'
  * 降级为 null / “—”，其余分区照常展示，且不会因脏数据抛出运行时异常。
  */
 
-/** 五类资产（与后端 overview.byCategory 的 key 一一对应；three_model 已并入 model_3d）。 */
+/** 六类资产（与后端 overview.byCategory 的 key 一一对应；three_model 已并入 model_3d）。 */
 export const OVERVIEW_CATEGORIES = [
   'vector',
   'imagery',
   'terrain',
   'model_3d',
   'gravity_field',
+  'geology',
 ] as const
 export type OverviewCategory = (typeof OVERVIEW_CATEGORIES)[number]
 export type OverviewCategoryCounts = Record<OverviewCategory, number>
@@ -72,7 +73,10 @@ export interface SafeOverviewDatasets {
   ready: number | null
   processing: number | null
   failed: number | null
-  /** byCategory 整个缺失/非法时为 null；单个分类缺失时该分类为 null。 */
+  /**
+   * byCategory 整个缺失/非法时为 null；单个分类缺失时该分类为 null。
+   * 例外：旧后端未返回 geology 时按 0 处理（兼容升级前的概览响应，不触发降级提示）。
+   */
   byCategory: Record<OverviewCategory, number | null> | null
 }
 
@@ -136,6 +140,11 @@ function normalizeDatasets(raw: unknown): SafeOverviewDatasets | null {
       terrain: toCount(source.terrain),
       model_3d: toCount(source.model_3d),
       gravity_field: toCount(source.gravity_field),
+      // v1.10 新增分类：旧后端响应中没有该 key 时按 0 处理，避免工作台误报「分类统计降级」；
+      // key 存在但值非法（null / NaN / 对象等）仍返回 null，如实提示该分类不可用。
+      geology: Object.prototype.hasOwnProperty.call(source, 'geology')
+        ? toCount(source.geology)
+        : 0,
     }
   }
 

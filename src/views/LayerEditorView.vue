@@ -34,6 +34,7 @@ import {
 } from '@vicons/ionicons5'
 import { getDataset, listDatasets } from '@/api/datasets'
 import { createLayer, getLayer, updateLayer } from '@/api/layers'
+import { listGeologySchemes } from '@/api/geology'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import { ApiError } from '@/types/api'
 import type {
@@ -44,6 +45,7 @@ import type {
   SaveLayerRequest,
   ServiceType,
 } from '@/types/domain'
+import type { GeologyScheme, GeologyStyleConfig } from '@/types/geology'
 import { message } from '@/utils/discrete'
 import { copyText, extractMetaFields, parseBbox, toAbsoluteUrl } from '@/utils/format'
 import {
@@ -57,13 +59,21 @@ import {
   SERVICE_VERSION_OPTIONS,
 } from '@/utils/gisMeta'
 import {
+  cloneGeologyStyle,
+  normalizeGeologyStyle,
+} from '@/utils/geology'
+import {
   PREVIEW_ENGINE_OPTIONS,
+  layerSupportedEngines,
   previewEngineLabel,
   recommendedPreviewEngine,
   type PreviewEngine,
 } from '@/utils/previewEngine'
 
 const CesiumWorkbench = defineAsyncComponent(() => import('@/components/CesiumWorkbench.vue'))
+const GeologyThreeWorkbench = defineAsyncComponent(
+  () => import('@/components/GeologyThreeWorkbench.vue'),
+)
 const ThreeWorkbench = defineAsyncComponent(() => import('@/components/ThreeWorkbench.vue'))
 
 const route = useRoute()
@@ -89,9 +99,15 @@ const readyDatasets = ref<GisDataset[]>([])
 const selectedDatasetDetail = ref<GisDataset | null>(null)
 const savedLayer = ref<GisLayer | null>(null)
 const styleRestoredFromServer = ref(false)
+const geologyStyleRestoredFromServer = ref(false)
+const geologySchemes = ref<GeologyScheme[]>([])
+const geologySchemeLoading = ref(false)
+const geologySchemeLoadError = ref('')
+let geologySchemesRequested = false
 
 const submitStyle = ref(false)
 let suppressStyleWatch = false
+let suppressGeologyStyleWatch = false
 
 const DEFAULT_LAYER_STYLE = {
   fillColor: '#3b82f6',
@@ -113,6 +129,12 @@ const form = reactive({
   minZoom: 0,
   maxZoom: 18,
   style: { ...DEFAULT_LAYER_STYLE },
+  geologyStyle: {
+    schemeId: null as number | null,
+    displayMode: 'scheme' as GeologyStyleConfig['displayMode'],
+    verticalExaggeration: 1,
+    layerOverrides: {} as GeologyStyleConfig['layerOverrides'],
+  },
 })
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,119}$/
@@ -199,6 +221,7 @@ const DEFAULT_ALLOWED_SERVICE_TYPES: ServiceType[] = [
   '3dtiles',
   'three_model',
   'gravity_field',
+  'geology_model',
 ]
 
 function resolveAllowedServiceTypes(dataset: GisDataset | null): ServiceType[] {
@@ -227,6 +250,45 @@ const serviceVersionOptions = computed(() => {
 })
 
 const isWmsWmts = computed(() => form.serviceType === 'wms_wmts')
+const isGeology = computed(() => form.serviceType === 'geology_model')
+const hasStyleTab = computed(() => isWmsWmts.value || isGeology.value)
+
+/** 当前图层（已保存）支持的预览引擎；未保存时允许全部三引擎手动切换。 */
+const supportedEngines = computed<PreviewEngine[]>(() =>
+  savedLayer.value
+    ? layerSupportedEngines(savedLayer.value)
+    : ['openlayers', 'cesium', 'three'],
+)
+
+function engineAvailable(engine: PreviewEngine): boolean {
+  return supportedEngines.value.includes(engine)
+}
+
+const geologySchemeOptions = computed(() => {
+  const options: Array<{ label: string; value: number }> = [
+    { label: '默认方案（租户默认）', value: 0 },
+  ]
+  for (const scheme of geologySchemes.value) {
+    const tags = [scheme.isDefault ? '默认' : '', scheme.isBuiltin ? '内置' : '']
+      .filter(Boolean)
+      .join(' · ')
+    options.push({
+      label: `${scheme.name}${tags ? `（${tags}）` : ''} · ${scheme.rules.length} 条规则`,
+      value: scheme.id,
+    })
+  }
+  const current = form.geologyStyle.schemeId
+  if (current !== null && !options.some((item) => item.value === current)) {
+    options.push({ label: `方案 #${current}（当前值）`, value: current })
+  }
+  return options
+})
+
+const selectedGeologyScheme = computed<GeologyScheme | null>(() => {
+  const id = form.geologyStyle.schemeId
+  if (id === null) return geologySchemes.value.find((item) => item.isDefault) ?? null
+  return geologySchemes.value.find((item) => item.id === id) ?? null
+})
 
 const labelFieldOptions = computed(() => {
   const fields = extractMetaFields(selectedDatasetDetail.value?.metaJson)
@@ -269,6 +331,10 @@ const previewLayers = computed<WorkbenchLayerItem[]>(() => {
       category: selectedDatasetDetail.value?.category,
       serviceUrl: currentServiceUrl.value,
       styleVersion: savedLayer.value.styleVersion,
+      styleJson: isGeology.value
+        ? JSON.stringify(form.geologyStyle)
+        : savedLayer.value.styleJson,
+      supportedEngines: savedLayer.value.supportedEngines,
       visible: true,
       opacity: 1,
       minZoom: savedLayer.value.minZoom,
@@ -283,10 +349,19 @@ const previewLayers = computed<WorkbenchLayerItem[]>(() => {
  * terrain / 3dtiles / gravity_field → Cesium；其余 → OpenLayers），同时支持手动切换。
  * 保存后服务类型变化会重新回到推荐的默认引擎。
  */
-const recommendedEngine = computed<PreviewEngine>(() =>
-  savedLayer.value ? recommendedPreviewEngine(savedLayer.value.serviceType) : 'openlayers',
-)
-const activeEngine = computed<PreviewEngine>(() => selectedEngine.value ?? recommendedEngine.value)
+const recommendedEngine = computed<PreviewEngine>(() => {
+  if (!savedLayer.value) return 'openlayers'
+  const preferred = recommendedPreviewEngine(savedLayer.value.serviceType)
+  if (engineAvailable(preferred)) return preferred
+  if (engineAvailable('cesium')) return 'cesium'
+  if (engineAvailable('three')) return 'three'
+  return 'openlayers'
+})
+const activeEngine = computed<PreviewEngine>(() => {
+  const selected = selectedEngine.value
+  if (selected && engineAvailable(selected)) return selected
+  return recommendedEngine.value
+})
 const activeEngineHint = computed(
   () => PREVIEW_ENGINE_OPTIONS.find((item) => item.value === activeEngine.value)?.hint || '',
 )
@@ -297,28 +372,37 @@ const activeEngineStatus = computed(() =>
       ? 'CesiumJS · WebGL 3D'
       : 'Three.js · WebGL 3D',
 )
-/** Cesium 场景叠加地形、3D Tiles 与重力数据 */
+/** Cesium 场景叠加地形、3D Tiles、重力数据与地质模型 */
 const sceneLayers = computed<WorkbenchLayerItem[]>(() =>
   previewLayers.value.filter(
     (layer) =>
       layer.serviceType === 'terrain' ||
       layer.serviceType === '3dtiles' ||
-      layer.serviceType === 'gravity_field',
+      layer.serviceType === 'gravity_field' ||
+      layer.serviceType === 'geology_model',
   ),
 )
-/** Three.js 引擎只加载 three_model 单体模型图层 */
+/** Three.js 引擎加载 three_model 单体模型与 geology_model 地质模型 */
 const threeLayers = computed<WorkbenchLayerItem[]>(() =>
-  previewLayers.value.filter((layer) => layer.serviceType === 'three_model'),
+  previewLayers.value.filter(
+    (layer) => layer.serviceType === 'three_model' || layer.serviceType === 'geology_model',
+  ),
 )
-/** 兼容旧判断：当前图层是否属于非 OpenLayers 推荐类型 */
-const supports3dPreview = computed(() => recommendedEngine.value !== 'openlayers')
+const hasGeologyThreeLayers = computed(() =>
+  threeLayers.value.some((layer) => layer.serviceType === 'geology_model'),
+)
+
+function selectEngine(engine: PreviewEngine) {
+  if (!engineAvailable(engine)) return
+  selectedEngine.value = engine
+}
 
 function applyViewQuery(view: unknown) {
   if (!savedLayer.value) return
   if (view === '3d') {
-    selectedEngine.value = recommendedPreviewEngine(savedLayer.value.serviceType)
+    selectedEngine.value = recommendedEngine.value
   } else if (view === 'three' || view === 'cesium' || view === 'openlayers') {
-    selectedEngine.value = view
+    if (engineAvailable(view)) selectedEngine.value = view
   }
 }
 
@@ -341,6 +425,16 @@ watch(
   () => form.style,
   () => {
     if (!suppressStyleWatch && isEdit.value && isWmsWmts.value) {
+      submitStyle.value = true
+    }
+  },
+  { deep: true },
+)
+
+watch(
+  () => form.geologyStyle,
+  () => {
+    if (!suppressGeologyStyleWatch && isEdit.value && isGeology.value) {
       submitStyle.value = true
     }
   },
@@ -371,9 +465,9 @@ watch(
   },
 )
 
-// 样式段仅对 WMS/WMTS 可见；切换为其他服务类型时回到基础配置段
-watch(isWmsWmts, (wms) => {
-  if (!wms && activeSection.value === 'style') activeSection.value = 'basic'
+// 样式段仅对 WMS/WMTS 与地质模型可见；切换为其他服务类型时回到基础配置段
+watch(hasStyleTab, (hasTab) => {
+  if (!hasTab && activeSection.value === 'style') activeSection.value = 'basic'
 })
 
 function handleSlugInput() {
@@ -446,6 +540,66 @@ function applySavedStyle(styleJson: string | null | undefined): boolean {
   return restored
 }
 
+function resetGeologyStyleDefaults() {
+  Object.assign(form.geologyStyle, {
+    schemeId: null,
+    displayMode: 'scheme' as const,
+    verticalExaggeration: 1,
+    layerOverrides: {},
+  })
+}
+
+/** 解析地质图层 styleJson（仅 geologyStyle 结构）并回填。 */
+function applySavedGeologyStyle(styleJson: string | null | undefined): boolean {
+  resetGeologyStyleDefaults()
+  const saved = parseStyleJson(styleJson)
+  if (!saved) return false
+  const hasGeologyShape =
+    'schemeId' in saved ||
+    'displayMode' in saved ||
+    'verticalExaggeration' in saved ||
+    'layerOverrides' in saved
+  if (!hasGeologyShape) return false
+  const normalized = normalizeGeologyStyle(saved)
+  form.geologyStyle.schemeId = normalized.schemeId
+  form.geologyStyle.displayMode = normalized.displayMode
+  form.geologyStyle.verticalExaggeration = normalized.verticalExaggeration
+  form.geologyStyle.layerOverrides = normalized.layerOverrides
+  return true
+}
+
+async function loadGeologySchemes() {
+  geologySchemeLoading.value = true
+  geologySchemeLoadError.value = ''
+  try {
+    const list = await listGeologySchemes()
+    geologySchemes.value = Array.isArray(list) ? list : []
+    if (form.geologyStyle.schemeId === null) {
+      const defaultScheme = geologySchemes.value.find((item) => item.isDefault)
+      if (defaultScheme) form.geologyStyle.schemeId = defaultScheme.id
+    }
+  } catch {
+    geologySchemeLoadError.value = '配色方案目录加载失败；可保留「默认方案」由服务端选择默认方案。'
+    geologySchemes.value = []
+  } finally {
+    geologySchemeLoading.value = false
+  }
+}
+
+async function ensureGeologySchemesLoaded() {
+  if (geologySchemesRequested || geologySchemeLoading.value) return
+  geologySchemesRequested = true
+  await loadGeologySchemes()
+  if (geologySchemeLoadError.value) geologySchemesRequested = false
+}
+
+watch(
+  () => form.serviceType,
+  (serviceType) => {
+    if (serviceType === 'geology_model') void ensureGeologySchemesLoaded()
+  },
+)
+
 async function loadReadyDatasets() {
   const res = await listDatasets({ page: 1, size: 100, status: 'ready' })
   readyDatasets.value = res.list ?? []
@@ -481,6 +635,7 @@ async function loadLayer() {
   if (!isEdit.value || !layerId.value) return
   loading.value = true
   suppressStyleWatch = true
+  suppressGeologyStyleWatch = true
   try {
     const data = await getLayer(layerId.value)
     savedLayer.value = data
@@ -497,12 +652,22 @@ async function loadLayer() {
     form.minZoom = data.minZoom ?? 0
     form.maxZoom = data.maxZoom ?? 18
     styleRestoredFromServer.value = applySavedStyle(data.styleJson)
+    geologyStyleRestoredFromServer.value = applySavedGeologyStyle(data.styleJson)
+    if (
+      data.serviceType === 'geology_model' &&
+      form.geologyStyle.schemeId === null &&
+      geologySchemes.value.length > 0
+    ) {
+      const defaultScheme = geologySchemes.value.find((item) => item.isDefault)
+      if (defaultScheme) form.geologyStyle.schemeId = defaultScheme.id
+    }
     submitStyle.value = false
     await handleDatasetChange(data.datasetId, true)
     await nextTick()
   } finally {
     loading.value = false
     suppressStyleWatch = false
+    suppressGeologyStyleWatch = false
     submitStyle.value = false
   }
 }
@@ -520,6 +685,29 @@ function validateStyleFields(): string | null {
   const lf = form.style.labelField.trim()
   if (lf && !LABEL_FIELD_RE.test(lf)) {
     return '标注字段 labelField 须以字母或下划线开头，仅含字母、数字与下划线（≤64位）'
+  }
+  return null
+}
+
+function validateGeologyStyleFields(): string | null {
+  const schemeId = form.geologyStyle.schemeId
+  if (schemeId !== null) {
+    if (!Number.isInteger(schemeId) || schemeId <= 0) {
+      return '配色方案 schemeId 必须为正整数或留空使用租户默认方案'
+    }
+    if (
+      geologySchemes.value.length > 0 &&
+      !geologySchemes.value.some((item) => item.id === schemeId)
+    ) {
+      return `配色方案 #${schemeId} 不存在，请重新选择`
+    }
+  }
+  if (form.geologyStyle.displayMode !== 'scheme' && form.geologyStyle.displayMode !== 'solid') {
+    return '显示模式 displayMode 仅支持 scheme 或 solid'
+  }
+  const z = Number(form.geologyStyle.verticalExaggeration)
+  if (!Number.isFinite(z) || z <= 0) {
+    return '垂直夸张 verticalExaggeration 必须为大于 0 的有限数值'
   }
   return null
 }
@@ -564,6 +752,14 @@ async function handleSave() {
       return
     }
   }
+  const shouldSendGeologyStyle = isGeology.value && (!isEdit.value || submitStyle.value)
+  if (shouldSendGeologyStyle) {
+    const geologyStyleErr = validateGeologyStyleFields()
+    if (geologyStyleErr) {
+      message.warning(geologyStyleErr)
+      return
+    }
+  }
 
   saving.value = true
   try {
@@ -589,6 +785,14 @@ async function handleSave() {
         labelColor: form.style.labelColor,
       }
     }
+    if (shouldSendGeologyStyle) {
+      payload.geologyStyle = {
+        schemeId: form.geologyStyle.schemeId,
+        displayMode: form.geologyStyle.displayMode,
+        verticalExaggeration: Number(form.geologyStyle.verticalExaggeration) || 1,
+        layerOverrides: cloneGeologyStyle(form.geologyStyle).layerOverrides,
+      }
+    }
 
     let result: GisLayer
     if (isEdit.value) {
@@ -597,6 +801,13 @@ async function handleSave() {
       form.serviceType = result.serviceType
       form.serviceVersion = normalizeServiceVersion(result.serviceType, result.serviceVersion)
       styleRestoredFromServer.value = Boolean(result.styleJson)
+      geologyStyleRestoredFromServer.value =
+        result.serviceType === 'geology_model' && Boolean(result.styleJson)
+      if (result.serviceType === 'geology_model' && result.styleJson) {
+        suppressGeologyStyleWatch = true
+        applySavedGeologyStyle(result.styleJson)
+        suppressGeologyStyleWatch = false
+      }
       submitStyle.value = false
       mapRef.value?.resetTileWarning()
       message.success(`图层已保存，当前版本 v${result.styleVersion}`)
@@ -606,6 +817,8 @@ async function handleSave() {
       form.serviceType = result.serviceType
       form.serviceVersion = normalizeServiceVersion(result.serviceType, result.serviceVersion)
       styleRestoredFromServer.value = Boolean(result.styleJson)
+      geologyStyleRestoredFromServer.value =
+        result.serviceType === 'geology_model' && Boolean(result.styleJson)
       message.success(`图层创建成功，当前版本 v${result.styleVersion}`)
       // 创建后进入编辑态：回到基础配置并收起高级选项，避免沿用新建时的展开状态
       slugAuto.value = false
@@ -702,7 +915,7 @@ onMounted(async () => {
               <span class="layer-segment-desc">数据集 · 名称 · 服务类型与版本</span>
             </button>
             <button
-              v-if="isWmsWmts"
+              v-if="hasStyleTab"
               id="layer-tab-style"
               type="button"
               role="tab"
@@ -713,8 +926,14 @@ onMounted(async () => {
               data-section-tab="style"
               @click="activeSection = 'style'"
             >
-              <span class="layer-segment-title">② 样式配置</span>
-              <span class="layer-segment-desc">Mapnik 受控样式 · 填充 / 描边 / 标注</span>
+              <span class="layer-segment-title">{{ isGeology ? '② 地质样式' : '② 样式配置' }}</span>
+              <span class="layer-segment-desc">
+                {{
+                  isGeology
+                    ? '配色方案 · 纯色/纹理 · 垂直夸张'
+                    : 'Mapnik 受控样式 · 填充 / 描边 / 标注'
+                }}
+              </span>
             </button>
           </div>
 
@@ -790,15 +1009,17 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- ② 样式配置：仅 serviceType === 'wms_wmts' 时可见 -->
+          <!-- ② 样式配置：WMS/WMTS 为 Mapnik 受控样式；geology_model 为地质样式 -->
           <div
-            v-if="isWmsWmts && activeSection === 'style'"
+            v-if="hasStyleTab && activeSection === 'style'"
             id="layer-panel-style"
             role="tabpanel"
             aria-labelledby="layer-tab-style"
             class="layer-panel"
             data-section-panel="style"
+            :data-style-kind="isGeology ? 'geology' : 'wms'"
           >
+            <template v-if="isWmsWmts">
             <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
@@ -887,10 +1108,103 @@ onMounted(async () => {
               <code class="font-mono-code">styleVersion</code>，右侧预览地图自动以新
               <code class="font-mono-code">?v={styleVersion}</code> 刷新瓦片。
             </div>
+            </template>
+
+            <template v-else-if="isGeology">
+              <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-orange-300">
+                    地质模型样式 // Geology Style
+                  </div>
+                  <p class="layer-panel-intro layer-panel-intro--tight">
+                    选择配色方案、显示模式与垂直夸张；单层显隐、透明度、垂直爆炸与 Z-Scale 可在右侧预览工作台实时调整。
+                  </p>
+                </div>
+                <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
+                  <span>提交地质样式（保存后 styleVersion +1）</span>
+                  <NSwitch v-model:value="submitStyle" size="small" data-geology-submit-style />
+                </div>
+              </div>
+
+              <div v-if="isEdit" class="layer-style-hint" data-geology-style-hint>
+                <template v-if="geologyStyleRestoredFromServer">
+                  已从图层 styleJson 回显上次保存的地质样式；修改配色方案、显示模式或垂直夸张将自动开启「提交地质样式」。
+                </template>
+                <template v-else>
+                  暂无已保存的地质样式可回显，当前使用默认值；保存后后端会初始化 style_json 并写入默认方案。
+                </template>
+              </div>
+
+              <NFormItem label="配色方案 schemeId">
+                <div class="w-full space-y-2">
+                  <NSelect
+                    :value="form.geologyStyle.schemeId ?? 0"
+                    :options="geologySchemeOptions"
+                    :loading="geologySchemeLoading"
+                    filterable
+                    placeholder="选择配色方案（默认使用租户默认方案）"
+                    data-geology-scheme-select
+                    @update:value="
+                      (value) => {
+                        form.geologyStyle.schemeId = value && value > 0 ? Number(value) : null
+                      }
+                    "
+                  />
+                  <div class="layer-hint layer-hint--inline">
+                    <template v-if="selectedGeologyScheme">
+                      当前方案「{{ selectedGeologyScheme.name }}」：{{ selectedGeologyScheme.rules.length }} 条规则，按
+                      stratumCode → lithologyCode → matchKeywords → 兜底调色板匹配。
+                    </template>
+                    <template v-else>
+                      未选择具体方案时由服务端使用租户默认方案；规则未命中的新地层将自动使用兜底高区分度纯色。
+                    </template>
+                  </div>
+                  <NAlert v-if="geologySchemeLoadError" type="warning" :bordered="false" class="text-xs">
+                    {{ geologySchemeLoadError }}
+                    <NButton size="tiny" quaternary class="ml-2" @click="loadGeologySchemes">重试</NButton>
+                  </NAlert>
+                </div>
+              </NFormItem>
+
+              <NFormItem label="显示模式 displayMode">
+                <NRadioGroup
+                  v-model:value="form.geologyStyle.displayMode"
+                  aria-label="地质模型显示模式"
+                  data-geology-display-mode
+                >
+                  <NRadioButton value="scheme">跟随方案 scheme</NRadioButton>
+                  <NRadioButton value="solid">强制纯色 solid</NRadioButton>
+                </NRadioGroup>
+              </NFormItem>
+
+              <NFormItem label="垂直夸张 verticalExaggeration（Z-Scale）">
+                <NInputNumber
+                  v-model:value="form.geologyStyle.verticalExaggeration"
+                  :min="0.1"
+                  :max="10"
+                  :step="0.1"
+                  class="w-full"
+                  data-geology-vertical-exaggeration
+                />
+              </NFormItem>
+
+              <div class="layer-hint layer-hint--inline">
+                <strong>显示模式：</strong>scheme 按方案规则的 solid / texture / tinted_texture 渲染；solid 强制全部地层使用规则底色或兜底色，适合低配端与对比分析。
+                <strong>垂直夸张：</strong>沿 Local ENU 的 Up 轴缩放地层与钻孔柱（1.0 为原始比例）。
+              </div>
+
+              <div class="text-xs text-slate-400 leading-relaxed">
+                保存并提交地质样式后，后端将更新
+                <code class="font-mono-code">style_json</code> 并递增
+                <code class="font-mono-code">styleVersion</code>，不会生成 Mapnik XML；右侧 Three.js / Cesium 预览将以新
+                <code class="font-mono-code">?v={styleVersion}</code> 刷新 manifest、GLB 与贴图。已有
+                <code class="font-mono-code">layerOverrides</code> 将被保留。
+              </div>
+            </template>
           </div>
 
-          <!-- 非 WMS/WMTS 服务：不渲染任何样式字段，仅给出简短说明 -->
-          <div v-if="!isWmsWmts" class="layer-style-off" data-style-off-note>
+          <!-- 非 WMS/WMTS 且非地质模型：不渲染任何样式字段，仅给出简短说明 -->
+          <div v-if="!hasStyleTab" class="layer-style-off" data-style-off-note>
             <NIcon size="14" class="mt-0.5 shrink-0 text-cyan-400/90"><InformationCircleOutline /></NIcon>
             <span>
               当前服务类型为「{{ SERVICE_TYPE_LABELS[form.serviceType] }}」，无需设置 Mapnik 样式；保存后将直接按所选协议版本发布。
@@ -1022,10 +1336,16 @@ onMounted(async () => {
                 size="small"
                 :type="activeEngine === option.value ? 'primary' : 'default'"
                 :secondary="activeEngine !== option.value"
-                :title="option.hint"
+                :disabled="!engineAvailable(option.value)"
+                :title="
+                  engineAvailable(option.value)
+                    ? option.hint
+                    : `${option.hint}（当前图层不支持该引擎）`
+                "
                 :aria-pressed="activeEngine === option.value"
                 :data-preview-engine="option.value"
-                @click="selectedEngine = option.value"
+                :data-engine-disabled="engineAvailable(option.value) ? undefined : 'true'"
+                @click="selectEngine(option.value)"
               >
                 {{ option.label }}
               </NButton>
@@ -1057,8 +1377,14 @@ onMounted(async () => {
           :enable-feature-info="true"
           height="620px"
         />
+        <GeologyThreeWorkbench
+          v-if="savedLayer && activeEngine === 'three' && hasGeologyThreeLayers"
+          :layers="threeLayers"
+          :focus-bbox="currentBbox"
+          height="620px"
+        />
         <ThreeWorkbench
-          v-if="savedLayer && activeEngine === 'three'"
+          v-else-if="savedLayer && activeEngine === 'three'"
           :layers="threeLayers"
           :focus-bbox="currentBbox"
           height="620px"
@@ -1066,7 +1392,7 @@ onMounted(async () => {
 
         <NAlert v-if="!savedLayer" type="info" :show-icon="true">
           <span class="text-xs">
-          请先在左侧完成基础信息配置并点击「创建图层」，保存后即可在此预览 2D 瓦片、MVT 矢量瓦片、Three.js 单体模型、Cesium 三维场景（terrain / 3D Tiles / 重力数据）或空间范围轮廓；预览框支持 OpenLayers / Cesium / Three.js 三引擎手动切换。
+          请先在左侧完成基础信息配置并点击「创建图层」，保存后即可在此预览 2D 瓦片、MVT 矢量瓦片、Three.js 单体模型 / 地质模型、Cesium 三维场景（terrain / 3D Tiles / 重力数据 / 地质模型）或空间范围轮廓；预览框支持 OpenLayers / Cesium / Three.js 三引擎手动切换（不兼容的引擎按钮会禁用并提示原因）。
           </span>
         </NAlert>
 
@@ -1077,6 +1403,9 @@ onMounted(async () => {
         >
           <span v-if="savedLayer.serviceType === 'gravity_field'" class="text-xs">
             Cesium 重力数据预览已启用：支持 RdBu / Turbo / Viridis 色带、值域拉伸、透明度、色标图例、3D 起伏、鼠标点查与时间轴播放；数据来自 <code class="font-mono-code">/gravity/{{ savedLayer.slug }}/manifest.json</code>。
+          </span>
+          <span v-else-if="savedLayer.serviceType === 'geology_model'" class="text-xs">
+            Cesium 地质模型预览已启用：通过 ENU 锚点加载 manifest / strata GLB / boreholes，支持地表半透明看地下、方案/纯色切换、单层显隐与透明度、垂直爆炸、Z-Scale、钻孔柱与点击分层属性；数据来自 <code class="font-mono-code">/geology/{{ savedLayer.id }}/manifest.json</code>。
           </span>
           <span v-else-if="savedLayer.serviceType === 'terrain' || savedLayer.serviceType === '3dtiles'" class="text-xs">
             3D（Cesium）已启用：左键点击白模要素会高亮并弹出横向属性表；地形与 3D Tiles 加载失败时会在场景内给出提示。
@@ -1093,6 +1422,9 @@ onMounted(async () => {
         >
           <span v-if="savedLayer.serviceType === 'three_model'" class="text-xs">
             Three.js 模型预览已启用：支持 GLB / GLTF / OBJ / FBX / STL / PLY、OrbitControls 交互、网格 / 坐标轴 / 线框 / 自动旋转、glTF 动画与模型统计 HUD；服务地址 <code class="font-mono-code">/models/{{ savedLayer.slug }}</code>。
+          </span>
+          <span v-else-if="savedLayer.serviceType === 'geology_model'" class="text-xs">
+            Three.js 地质模型预览已启用：以 Local ENU 原点加载地层 GLB 与钻孔柱，支持方案/纯色切换、贴图失败自动降级、未命中地层兜底色、单层显隐/透明度、垂直爆炸、Z-Scale 与点击查看分层属性；manifest 来自 <code class="font-mono-code">/geology/{{ savedLayer.id }}/manifest.json</code>。
           </span>
           <span v-else class="text-xs">
             当前服务类型不是 three_model 单体模型；Three.js 引擎仅加载 Three.js 模型，请切回推荐引擎。
@@ -1120,7 +1452,11 @@ onMounted(async () => {
         </NAlert>
 
         <NAlert
-          v-else-if="savedLayer.serviceType === 'gravity_field' || savedLayer.serviceType === 'three_model'"
+          v-else-if="
+            savedLayer.serviceType === 'gravity_field' ||
+            savedLayer.serviceType === 'three_model' ||
+            savedLayer.serviceType === 'geology_model'
+          "
           type="info"
           :show-icon="true"
         >

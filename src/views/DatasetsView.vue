@@ -28,6 +28,7 @@ import {
   LayersOutline,
   MapOutline,
   PlanetOutline,
+  PrismOutline,
   PulseOutline,
   RefreshOutline,
   SearchOutline,
@@ -56,6 +57,7 @@ const router = useRouter()
 /**
  * ready 数据集前往「数据工坊」时按类别直达对应加工向导。
  * gravity_field 暂无对应的数据工坊工具，不配置映射（详情中隐藏「去数据工坊」入口）。
+ * geology 使用独立的钻孔建模向导（/geo/modeling），不在此映射中。
  */
 const WORKSHOP_TOOL_BY_CATEGORY: Partial<Record<AssetCategory, StudioToolKey>> = {
   imagery: 'imagery',
@@ -68,7 +70,7 @@ function workshopToolFor(cat: AssetCategory): StudioToolKey | null {
   return WORKSHOP_TOOL_BY_CATEGORY[cat] ?? null
 }
 
-/** 当前页面所属资产类型：由 /datasets/{...} 路由 meta 决定（v1.7 起五类）。 */
+/** 当前页面所属资产类型：由 /datasets/{...} 路由 meta 决定（v1.10 起六类）。 */
 const category = computed<AssetCategory>(() => {
   const metaCategory = route.meta.category
   if (
@@ -76,7 +78,8 @@ const category = computed<AssetCategory>(() => {
     metaCategory === 'imagery' ||
     metaCategory === 'terrain' ||
     metaCategory === 'model_3d' ||
-    metaCategory === 'gravity_field'
+    metaCategory === 'gravity_field' ||
+    metaCategory === 'geology'
   ) {
     return metaCategory
   }
@@ -95,6 +98,7 @@ const CATEGORY_ACCENT_TEXT: Record<AssetCategory, string> = {
   terrain: 'text-emerald-300',
   model_3d: 'text-indigo-300',
   gravity_field: 'dataset-accent--gravity',
+  geology: 'text-orange-300',
 }
 
 function iconForCategory(cat: AssetCategory) {
@@ -107,6 +111,8 @@ function iconForCategory(cat: AssetCategory) {
       return CubeOutline
     case 'gravity_field':
       return PlanetOutline
+    case 'geology':
+      return PrismOutline
     default:
       return MapOutline
   }
@@ -125,6 +131,8 @@ const loading = ref(false)
 const items = ref<GisDataset[]>([])
 const total = ref(0)
 const uploadModalShow = ref(false)
+/** 地质模型不走上传统上传弹窗，页面主入口跳转到钻孔建模向导。 */
+const GEOLOGY_WIZARD_PATH = '/geo/modeling'
 
 const detailDrawerShow = ref(false)
 const detailLoading = ref(false)
@@ -209,6 +217,14 @@ const centerCoordText = computed(() => {
   return `lng: ${lng}, lat: ${lat}, alt: ${alt}`
 })
 
+/** SRID 展示：优先使用后端解析的 crsName，缺省回退 `EPSG:${srid}`。 */
+function sridDisplay(ds: Pick<GisDataset, 'srid' | 'crsName'> | null | undefined): string {
+  if (!ds) return '-'
+  const crsName = typeof ds.crsName === 'string' ? ds.crsName.trim() : ''
+  if (crsName) return crsName
+  return ds.srid !== null && ds.srid !== undefined ? `EPSG:${ds.srid}` : '-'
+}
+
 const activeCategoryMeta = computed(() =>
   activeDataset.value
     ? DATASET_CATEGORY_PAGES[activeDataset.value.category]
@@ -234,6 +250,11 @@ const activeIconClass = computed(() =>
 
 const activeIsReady = computed(() => activeDataset.value?.status === 'ready')
 
+/** 地质模型详情抽屉的建模向导入口文案：就绪后偏向「重新建模 / 查看向导」，未就绪时直接引导去建模。 */
+const activeGeologyWizardLabel = computed(() =>
+  activeDataset.value?.status === 'ready' ? '重新建模 / 查看向导' : '前往钻孔建模向导',
+)
+
 /** 仅当类别存在对应的数据工坊工具时才展示「去数据工坊」。 */
 const activeWorkshopTool = computed<StudioToolKey | null>(() =>
   activeDataset.value ? workshopToolFor(activeDataset.value.category) : null,
@@ -243,6 +264,11 @@ const activeWorkshopTool = computed<StudioToolKey | null>(() =>
 const activeActionHint = computed(() => {
   const ds = activeDataset.value
   if (!ds || ds.status === 'ready') return ''
+  if (ds.category === 'geology') {
+    return ds.status === 'processing'
+      ? '地质模型构建中（processing），完成后可发布图层；可打开「钻孔建模向导」查看进度或调整参数。'
+      : '地质模型构建失败（failed），请打开「钻孔建模向导」重新建模，或通过「提交处理任务」重新处理。'
+  }
   const canWorkshop = Boolean(activeWorkshopTool.value)
   return ds.status === 'processing'
     ? canWorkshop
@@ -268,6 +294,8 @@ const activeArtifactHint = computed(() => {
     }
     case 'gravity_field':
       return '重力数据 manifest.json / frames 帧目录'
+    case 'geology':
+      return '地质模型产物前缀（manifest.json / boreholes.json / strata/*.glb）'
     default:
       return '矢量入库表 / 派生文件键'
   }
@@ -280,6 +308,8 @@ const activeMetaViewerTitle = computed(() => {
       return '元数据 metaJson（3D Tiles 打包 / 单体模型统计与动画）'
     case 'gravity_field':
       return '元数据 metaJson（物理量 / 网格 / 历元 / 时间范围）'
+    case 'geology':
+      return '元数据 metaJson（钻孔数 / 地层数 / 插值参数 / Warning）'
     default:
       return '元数据 metaJson（字段结构 / 波段统计 / 要素数）'
   }
@@ -314,12 +344,13 @@ const columns: DataTableColumns<GisDataset> = [
   {
     title: 'SRID',
     key: 'srid',
-    width: 110,
+    width: 150,
+    ellipsis: { tooltip: true },
     render: (row) =>
       h(
         'span',
         { class: 'font-mono-code text-xs text-slate-300' },
-        row.srid ? `EPSG:${row.srid}` : '-',
+        sridDisplay(row),
       ),
   },
   {
@@ -424,7 +455,7 @@ async function fetchList() {
       status: query.status || undefined,
       q: query.q.trim() || undefined,
     })
-    // 路由已切换类别 / 已有更新的筛选请求时丢弃过期响应，避免五类之间串数据
+    // 路由已切换类别 / 已有更新的筛选请求时丢弃过期响应，避免六类之间串数据
     if (seq !== listSeq || cat !== category.value) return
     items.value = res.list ?? []
     total.value = res.total ?? 0
@@ -528,6 +559,16 @@ function goWorkshop(dataset: GisDataset) {
   })
 }
 
+/** 打开独立的钻孔建模向导（页面主入口，不携带数据集）。 */
+function openGeologyWizard() {
+  void router.push({ path: GEOLOGY_WIZARD_PATH })
+}
+
+/** 从地质模型详情进入建模向导，并携带 datasetId 以便回显数据集/质检结果。 */
+function openGeologyWizardFor(dataset: GisDataset) {
+  void router.push({ path: GEOLOGY_WIZARD_PATH, query: { datasetId: String(dataset.id) } })
+}
+
 function goPublishLayer(dataset: GisDataset) {
   if (dataset.status !== 'ready') return
   void router.push({ path: '/layers/new', query: { datasetId: String(dataset.id) } })
@@ -575,7 +616,7 @@ async function openDatasetFromQuery() {
   }
 }
 
-// 五类数据类型页面共用本组件：路由切换类型时重置筛选并重新加载该类型数据
+// 六类数据类型页面共用本组件：路由切换类型时重置筛选并重新加载该类型数据
 watch(category, () => {
   query.page = 1
   query.size = 10
@@ -608,6 +649,13 @@ onMounted(async () => {
   await Promise.all([fetchList(), loadSummary()])
   await openDatasetFromQuery()
 })
+
+/** 空态提示：地质模型页面引导到钻孔建模向导，而非上传弹窗。 */
+const emptyStateHint = computed(() =>
+  category.value === 'geology'
+    ? '可切换状态或调整关键词，或点击右上角「钻孔建模」进入建模向导创建'
+    : `可切换状态或调整关键词，或点击右上角「上传${pageMeta.value.menuLabel}」创建`,
+)
 </script>
 
 <template>
@@ -664,7 +712,18 @@ onMounted(async () => {
           </div>
 
           <NSpace align="center">
-            <NButton type="primary" data-toolbar-upload @click="uploadModalShow = true">
+            <NButton
+              v-if="category === 'geology'"
+              type="primary"
+              data-toolbar-upload
+              data-toolbar-modeling
+              title="进入钻孔建模向导：上传或选择地质数据集，显式选择 SRID 并校验后建模"
+              @click="openGeologyWizard"
+            >
+              <template #icon><NIcon><PrismOutline /></NIcon></template>
+              钻孔建模
+            </NButton>
+            <NButton v-else type="primary" data-toolbar-upload @click="uploadModalShow = true">
               <template #icon><NIcon><CloudUploadOutline /></NIcon></template>
               上传{{ pageMeta.menuLabel }}
             </NButton>
@@ -745,13 +804,13 @@ onMounted(async () => {
           :data="items"
           :loading="loading"
           :bordered="false"
-          :scroll-x="1010"
+          :scroll-x="1070"
           size="small"
         >
           <template #empty>
             <EmptyState
               :text="`暂无${pageMeta.title}`"
-              :hint="`可切换状态或调整关键词，或点击右上角「上传${pageMeta.menuLabel}」创建`"
+              :hint="emptyStateHint"
             />
           </template>
         </NDataTable>
@@ -818,7 +877,7 @@ onMounted(async () => {
               <div class="dataset-fact">
                 <span class="dataset-fact__label">SRID</span>
                 <span class="dataset-fact__value font-mono-code">
-                  {{ activeDataset.srid ? `EPSG:${activeDataset.srid}` : '-' }}
+                  {{ sridDisplay(activeDataset) }}
                 </span>
               </div>
               <div class="dataset-fact">
@@ -845,6 +904,20 @@ onMounted(async () => {
             </div>
 
             <div class="dataset-quick-actions">
+              <NButton
+                v-if="activeDataset.category === 'geology'"
+                type="primary"
+                :title="
+                  activeIsReady
+                    ? '打开钻孔建模向导，可调整插值参数重新建模或查看质检结果'
+                    : '打开钻孔建模向导，完成 SRID 选择、质检与建模'
+                "
+                data-detail-action="geology-wizard"
+                @click="openGeologyWizardFor(activeDataset)"
+              >
+                <template #icon><NIcon><PrismOutline /></NIcon></template>
+                {{ activeGeologyWizardLabel }}
+              </NButton>
               <NButton
                 v-if="activeWorkshopTool"
                 type="primary"
@@ -909,11 +982,12 @@ onMounted(async () => {
             </div>
           </section>
 
-          <!-- 扩展元数据摘要（model_3d 自适应 3D Tiles / 单体模型；gravity_field 重力数据）：来自 metaJson，字段缺失显示 — -->
+          <!-- 扩展元数据摘要（model_3d 自适应 3D Tiles / 单体模型；gravity_field 重力数据；geology 钻孔地质模型）：来自 metaJson，字段缺失显示 — -->
           <DatasetMetaDetails
             v-if="
               activeDataset.category === 'model_3d' ||
-              activeDataset.category === 'gravity_field'
+              activeDataset.category === 'gravity_field' ||
+              activeDataset.category === 'geology'
             "
             :category="activeDataset.category"
             :meta-json="activeDataset.metaJson"
@@ -950,7 +1024,7 @@ onMounted(async () => {
               </NDescriptionsItem>
               <NDescriptionsItem label="SRID">
                 <span class="font-mono-code">
-                  {{ activeDataset.srid ? `EPSG:${activeDataset.srid}` : '-' }}
+                  {{ sridDisplay(activeDataset) }}
                 </span>
               </NDescriptionsItem>
               <NDescriptionsItem label="范围 BBOX">

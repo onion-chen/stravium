@@ -57,6 +57,14 @@ export default defineConfig(({ mode }) => {
           target: env.VITE_MAP_PROXY_TARGET || 'http://127.0.0.1:8082',
           changeOrigin: true,
         },
+        '/geology': {
+          target: env.VITE_MAP_PROXY_TARGET || 'http://127.0.0.1:8082',
+          changeOrigin: true,
+        },
+        '/styles': {
+          target: env.VITE_MAP_PROXY_TARGET || 'http://127.0.0.1:8082',
+          changeOrigin: true,
+        },
       },
     },
     build: {

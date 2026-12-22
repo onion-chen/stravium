@@ -6,6 +6,7 @@ export const CATEGORY_LABELS: Record<AssetCategory, string> = {
   terrain: '栅格地形',
   model_3d: '三维模型',
   gravity_field: '重力数据',
+  geology: '地质模型',
 }
 
 /** 数据集管理独立页面（v1.7 起五类）：路由、菜单、标题与展示文案。 */
@@ -118,6 +119,24 @@ export const DATASET_CATEGORY_PAGES: Record<AssetCategory, DatasetCategoryPageMe
     accentBorder: 'border-rose-400/35',
     accentSoft: 'bg-rose-500/10',
   },
+  geology: {
+    category: 'geology',
+    route: '/datasets/geology',
+    routeName: 'dataset-geology',
+    menuLabel: '地质模型',
+    title: '地质模型数据集',
+    code: 'GEOLOGY',
+    description:
+      '行业规范钻孔数据（collar + strata 双表 ZIP / 双 Sheet XLSX / 单表 CSV）经质检与插值建模后生成地层 GLB、钻孔柱与 manifest，可在 Three.js 与 Cesium 中联合查看地下地质结构。',
+    fileHint: '钻孔双表 ZIP / XLSX / CSV',
+    fileAccept: '.zip,.xlsx,.csv',
+    namePlaceholder: '例如：2026_园区勘察钻孔模型',
+    accentText: 'text-orange-300',
+    accentBg: 'bg-orange-500/15',
+    accentDot: 'bg-orange-300',
+    accentBorder: 'border-orange-400/35',
+    accentSoft: 'bg-orange-500/10',
+  },
 }
 
 export const DATASET_CATEGORY_PAGE_LIST: DatasetCategoryPageMeta[] = [
@@ -126,6 +145,7 @@ export const DATASET_CATEGORY_PAGE_LIST: DatasetCategoryPageMeta[] = [
   DATASET_CATEGORY_PAGES.terrain,
   DATASET_CATEGORY_PAGES.model_3d,
   DATASET_CATEGORY_PAGES.gravity_field,
+  DATASET_CATEGORY_PAGES.geology,
 ]
 
 /**
@@ -161,6 +181,7 @@ export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   '3dtiles': '三维瓦片 (3D Tiles)',
   three_model: 'Three.js 模型 (three_model)',
   gravity_field: '重力数据 (gravity_field)',
+  geology_model: '地质模型 (geology_model)',
 }
 
 /** 各服务类型支持的协议版本（V4，顺序即首选默认值） */
@@ -172,6 +193,7 @@ export const SERVICE_VERSION_OPTIONS: Record<ServiceType, string[]> = {
   '3dtiles': ['1.0', '1.1'],
   three_model: ['1.0'],
   gravity_field: ['1.0'],
+  geology_model: ['1.0'],
 }
 
 export const DEFAULT_SERVICE_VERSION: Record<ServiceType, string> = {
@@ -182,6 +204,7 @@ export const DEFAULT_SERVICE_VERSION: Record<ServiceType, string> = {
   '3dtiles': '1.0',
   three_model: '1.0',
   gravity_field: '1.0',
+  geology_model: '1.0',
 }
 
 const SERVICE_VERSION_PREFIX: Record<ServiceType, string> = {
@@ -192,6 +215,7 @@ const SERVICE_VERSION_PREFIX: Record<ServiceType, string> = {
   '3dtiles': '3D Tiles',
   three_model: 'Three.js',
   gravity_field: 'Gravity',
+  geology_model: 'Geology',
 }
 
 /** 将版本规范化到该服务类型支持的列表内；缺失/非法时回退默认版本。 */
@@ -220,6 +244,7 @@ export const CATEGORY_SERVICE_TYPES: Record<AssetCategory, ServiceType[]> = {
   terrain: ['terrain'],
   model_3d: ['3dtiles', 'three_model'],
   gravity_field: ['gravity_field'],
+  geology: ['geology_model'],
 }
 
 /**
@@ -232,6 +257,7 @@ export const AUTO_JOB_BY_CATEGORY: Partial<Record<AssetCategory, JobType>> = {
   imagery: 'build_cog',
   terrain: 'build_terrain',
   gravity_field: 'ingest_gravity_field',
+  geology: 'probe',
 }
 
 export const CATEGORY_JOB_TYPES: Record<AssetCategory, JobType[]> = {
@@ -240,6 +266,7 @@ export const CATEGORY_JOB_TYPES: Record<AssetCategory, JobType[]> = {
   terrain: ['probe', 'build_terrain', 'contour'],
   model_3d: ['probe', 'package_3dtiles', 'convert_model_3d', 'ingest_three_model'],
   gravity_field: ['probe', 'ingest_gravity_field'],
+  geology: ['probe', 'build_geology_model'],
 }
 
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
@@ -253,6 +280,7 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   convert_model_3d: '三维模型格式转换 (convert_model_3d)',
   ingest_three_model: 'Three.js 模型入库 (ingest_three_model)',
   ingest_gravity_field: '重力数据入库 (ingest_gravity_field)',
+  build_geology_model: '钻孔地质建模 (build_geology_model)',
   reproject: '坐标系重投影 (reproject)',
   simplify: '矢量抽稀简化 (simplify)',
   contour: 'DEM 等高线提取 (contour)',
@@ -271,6 +299,7 @@ export const ALL_JOB_TYPES: JobType[] = [
   'convert_model_3d',
   'ingest_three_model',
   'ingest_gravity_field',
+  'build_geology_model',
   'reproject',
   'simplify',
   'contour',
@@ -299,6 +328,7 @@ export const JOB_DATASET_CATEGORY: Partial<Record<JobType, AssetCategory>> = {
   extrude_3dtiles: 'model_3d',
   ingest_three_model: 'model_3d',
   ingest_gravity_field: 'gravity_field',
+  build_geology_model: 'geology',
   simplify: 'vector',
   contour: 'vector',
 }
@@ -309,6 +339,7 @@ export function jobQueueOf(jobType: JobType | string): JobQueue {
 
 export function buildServiceUrl(
   layer: {
+    id?: number | string
     slug: string
     serviceType: ServiceType
     styleVersion: number
@@ -338,6 +369,11 @@ export function buildServiceUrl(
     }
     case 'gravity_field':
       return `/gravity/${layer.slug}/manifest.json?v=${version}`
+    case 'geology_model': {
+      // 分发路由 /geology/{layerId}/manifest.json 按数字图层 ID 定位，而非 slug
+      const layerId = layer.id ?? layer.slug
+      return `/geology/${layerId}/manifest.json?v=${version}`
+    }
     default:
       return ''
   }

@@ -134,6 +134,7 @@ const isSimplifyJobType = computed(() => createForm.jobType === 'simplify')
 const isContourJobType = computed(() => createForm.jobType === 'contour')
 const isIngestThreeModelJobType = computed(() => createForm.jobType === 'ingest_three_model')
 const isIngestGravityFieldJobType = computed(() => createForm.jobType === 'ingest_gravity_field')
+const isBuildGeologyModelJobType = computed(() => createForm.jobType === 'build_geology_model')
 
 const hasActiveJobs = computed(() =>
   items.value.some((job) => job.status === 'pending' || job.status === 'running'),
@@ -346,6 +347,12 @@ function goStudioFromModal() {
   goProcessing()
 }
 
+/** 地质建模优先入口：上传 → 质检 → 配置参数 → 提交建模（/geo/modeling） */
+function goGeologyModeling() {
+  createModalShow.value = false
+  void router.push('/geo/modeling')
+}
+
 function applyJobTypeTemplate(type: JobType) {
   if (type === 'buffer') {
     createForm.paramsText = JSON.stringify({ distance: 500, unit: 'meters' }, null, 2)
@@ -419,6 +426,18 @@ function applyJobTypeTemplate(type: JobType) {
       {
         interval: 50,
         elevationField: 'elevation',
+      },
+      null,
+      2,
+    )
+  } else if (type === 'build_geology_model') {
+    // schemeId 可选（正整数，绑定配色方案）；未指定时使用默认方案，模板中省略
+    createForm.paramsText = JSON.stringify(
+      {
+        srid: 4490,
+        interpolation: 'kriging',
+        gridSize: 100,
+        bufferRatio: 0.1,
       },
       null,
       2,
@@ -756,13 +775,48 @@ onMounted(async () => {
           </div>
         </NAlert>
 
+        <NAlert
+          v-if="isBuildGeologyModelJobType"
+          type="warning"
+          class="mb-4"
+          :show-icon="true"
+          data-geology-model-hint
+        >
+          <div class="text-xs leading-relaxed">
+            <span class="font-medium">钻孔地质建模（build_geology_model）</span>：仅适用于含
+            <code class="font-mono-code">rawKey</code> 的 <code class="font-mono-code">geology</code>
+            数据集（不要求 ready）；直接对源数据集建模，不创建派生数据集。
+            参数：<code class="font-mono-code">srid</code> 必填整数（2000–100000，需显式指定，模板默认 4490），
+            <code class="font-mono-code">interpolation</code> 可选 kriging / rbf / idw（默认 kriging），
+            <code class="font-mono-code">gridSize</code> 可选 10–500 的整数（默认 100），
+            <code class="font-mono-code">bufferRatio</code> 可选 0–1 的数值（默认 0.1），
+            <code class="font-mono-code">schemeId</code> 可选正整数（绑定配色方案，缺省使用默认方案）。
+            提交后数据集状态置为 <code class="font-mono-code">processing</code>；任务完成后产物写入
+            <code class="font-mono-code">geology/{datasetId}</code>（manifest.json / boreholes.json /
+            model.glb / strata/*.glb / surfaces.bin），并将数据集标记为
+            <code class="font-mono-code">ready</code>，可在「地质模型数据集」查看「地质模型元数据」。
+            属于 <code class="font-mono-code">heavy</code> 队列；推荐使用「钻孔建模向导」完成上传、质检与建模。
+            <div class="mt-1.5">
+              <NButton
+                size="tiny"
+                secondary
+                type="warning"
+                data-go-geology-modeling
+                @click="goGeologyModeling"
+              >
+                打开钻孔建模向导（/geo/modeling）
+              </NButton>
+            </div>
+          </div>
+        </NAlert>
+
         <NAlert type="info" class="mb-4" :show-icon="true">
           <div class="text-xs">
             当前任务默认路由至
             <NTag size="tiny" :type="expectedQueue === 'light' ? 'info' : 'warning'" :bordered="false">
               {{ expectedQueue }}
             </NTag>
-            队列（<code>probe</code> → <code>light</code>，其余计算/入库/打包任务 → <code>heavy</code>）。
+            队列（<code>probe</code> → <code>light</code>，其余计算/入库/打包/建模任务 → <code>heavy</code>）。
           </div>
         </NAlert>
 

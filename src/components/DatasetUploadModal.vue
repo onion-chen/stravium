@@ -58,6 +58,7 @@ const pageMeta = computed(() => DATASET_CATEGORY_PAGES[props.category])
 const selectedFile = ref<File | null>(null)
 const fileList = ref<UploadFileInfo[]>([])
 const isModel3d = computed(() => props.category === 'model_3d')
+const isGeology = computed(() => props.category === 'geology')
 /**
  * 自动任务提示：
  * - model_3d 不固定为单一任务，控制面按 rawKey 后缀在 ingest_three_model / package_3dtiles 间分流；
@@ -344,6 +345,11 @@ async function handleSubmit() {
             </template>
             进度可在「任务中心」查看。
           </template>
+          <template v-else-if="isGeology">
+            支持 ZIP（collar + strata 双表）、XLSX（双 Sheet）或 CSV（单表）钻孔数据；上传登记成功后自动投递
+            <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
+            进行元数据探测。SRID 需在「钻孔建模向导」中显式选择并完成数据校验（质检 / Warning）后再建模。
+          </template>
           <template v-else>
             上传登记成功后自动投递处理任务
             <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
@@ -369,6 +375,9 @@ async function handleSubmit() {
                 <div class="mt-2 text-sm text-slate-200">点击或拖拽文件到此区域</div>
                 <div class="mt-1 text-xs text-slate-400">
                   支持 {{ pageMeta.fileHint }}
+                </div>
+                <div v-if="isGeology" class="mt-1 text-[11px] text-slate-500">
+                  ZIP 需包含 collar + strata 双表；XLSX 需双 Sheet；CSV 为单表
                 </div>
                 <div v-if="selectedFile" class="mt-2 text-xs text-cyan-300 font-mono-code font-medium">
                   已选择：{{ selectedFile.name }}（{{ formatBytes(selectedFile.size) }}）

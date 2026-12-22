@@ -15,6 +15,7 @@ import {
 } from 'naive-ui'
 import {
   CloudUploadOutline,
+  ColorPaletteOutline,
   CompassOutline,
   ConstructOutline,
   CubeOutline,
@@ -28,6 +29,7 @@ import {
   MoonOutline,
   PersonCircleOutline,
   PlanetOutline,
+  PrismOutline,
   PulseOutline,
   RefreshOutline,
   SpeedometerOutline,
@@ -59,7 +61,7 @@ const isNarrow = ref(narrowViewport?.matches ?? false)
 /** 侧边栏折叠状态：窄屏默认折叠；用户仍可手动展开 / 收起 */
 const collapsed = ref(isNarrow.value)
 /** 侧边栏「数据集管理」子菜单展开状态：默认展开，点击父项可收起/展开 */
-const expandedKeys = ref<string[]>(['/datasets'])
+const expandedKeys = ref<string[]>(['/datasets', '/geo'])
 
 function renderIcon(icon: typeof SpeedometerOutline) {
   return () => h(NIcon, null, { default: () => h(icon) })
@@ -76,6 +78,8 @@ function datasetCategoryIcon(category: string) {
       return EarthOutline
     case 'gravity_field':
       return PlanetOutline
+    case 'geology':
+      return PrismOutline
     default:
       return CubeOutline
   }
@@ -101,6 +105,23 @@ const menuOptions: MenuOption[] = [
     label: '数据工坊',
     key: '/processing',
     icon: renderIcon(ConstructOutline),
+  },
+  {
+    label: '地质模型',
+    key: '/geo',
+    icon: renderIcon(ColorPaletteOutline),
+    children: [
+      {
+        label: '钻孔建模向导',
+        key: '/geo/modeling',
+        icon: renderIcon(PrismOutline),
+      },
+      {
+        label: '配色方案与贴图库',
+        key: '/geo/styles',
+        icon: renderIcon(ColorPaletteOutline),
+      },
+    ],
   },
   {
     label: '任务中心',
@@ -132,6 +153,8 @@ const activeKey = computed(() => {
   const path = route.path
   if (DATASET_CATEGORY_PAGE_LIST.some((page) => page.route === path)) return path
   if (path.startsWith('/datasets')) return DATASET_CATEGORY_PAGES.vector.route
+  if (path === '/geo/styles') return '/geo/styles'
+  if (path.startsWith('/geo')) return '/geo/modeling'
   if (path.startsWith('/jobs')) return '/jobs'
   if (path.startsWith('/processing')) return '/processing'
   if (path.startsWith('/layers')) return '/layers'
@@ -162,6 +185,9 @@ watch(
   (path) => {
     if (path.startsWith('/datasets') && !expandedKeys.value.includes('/datasets')) {
       expandedKeys.value = [...expandedKeys.value, '/datasets']
+    }
+    if (path.startsWith('/geo') && !expandedKeys.value.includes('/geo')) {
+      expandedKeys.value = [...expandedKeys.value, '/geo']
     }
   },
 )

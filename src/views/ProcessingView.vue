@@ -183,7 +183,7 @@ function progressStatus(status: GisJob['status']): 'success' | 'error' | 'warnin
 }
 
 function jobLabel(job: GisJob): string {
-  return JOB_TYPE_LABELS[job.jobType] ?? job.jobType
+  return JOB_TYPE_LABELS[job.jobType as JobType] ?? job.jobType
 }
 
 function jobIcon(job: GisJob) {
@@ -193,6 +193,7 @@ function jobIcon(job: GisJob) {
   const category: AssetCategory | undefined = JOB_DATASET_CATEGORY[job.jobType as JobType]
   if (category === 'imagery') return ImageOutline
   if (category === 'terrain') return EarthOutline
+  if (category === 'geology') return PrismOutline
   if (job.jobType === 'extrude_3dtiles') return PrismOutline
   return CubeOutline
 }
@@ -204,6 +205,7 @@ function jobIconClass(job: GisJob): string {
   const category: AssetCategory | undefined = JOB_DATASET_CATEGORY[job.jobType as JobType]
   if (category === 'imagery') return 'border-amber-400/30 bg-amber-500/10 text-amber-300'
   if (category === 'terrain') return 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300'
+  if (category === 'geology') return 'border-orange-400/30 bg-orange-500/10 text-orange-300'
   if (job.jobType === 'extrude_3dtiles') return 'border-cyan-400/30 bg-cyan-500/10 text-cyan-300'
   return 'border-indigo-400/30 bg-indigo-500/10 text-indigo-300'
 }
@@ -216,6 +218,8 @@ function jobCategoryLabel(job: GisJob): string {
   if (category === 'imagery') return '栅格影像'
   if (category === 'terrain') return '栅格地形'
   if (category === 'vector') return '矢量'
+  if (category === 'geology') return '地质模型'
+  if (category === 'gravity_field') return '重力数据'
   return '三维模型'
 }
 
@@ -228,6 +232,7 @@ function goJob(row: GisJob) {
 
 async function goDataset(row: GisJob) {
   const category: AssetCategory | undefined = JOB_DATASET_CATEGORY[row.jobType as JobType]
+  // geology / build_geology_model 会命中 /datasets/geology，并携带 datasetId 自动打开详情抽屉。
   if (category && DATASET_CATEGORY_PAGES[category]) {
     void router.push({
       path: DATASET_CATEGORY_PAGES[category].route,

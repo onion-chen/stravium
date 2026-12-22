@@ -42,6 +42,9 @@ import {
 } from '@/utils/previewEngine'
 
 const CesiumWorkbench = defineAsyncComponent(() => import('@/components/CesiumWorkbench.vue'))
+const GeologyThreeWorkbench = defineAsyncComponent(
+  () => import('@/components/GeologyThreeWorkbench.vue'),
+)
 const ThreeWorkbench = defineAsyncComponent(() => import('@/components/ThreeWorkbench.vue'))
 
 const router = useRouter()
@@ -65,6 +68,7 @@ const categoryOrder: AssetCategory[] = [
   'terrain',
   'model_3d',
   'gravity_field',
+  'geology',
 ]
 
 const filteredLayers = computed(() => {
@@ -159,6 +163,8 @@ const workbenchLayers = computed<WorkbenchLayerItem[]>(() =>
       category: l.category,
       serviceUrl: l.serviceUrl,
       styleVersion: l.styleVersion,
+      styleJson: l.styleJson ?? null,
+      supportedEngines: l.supportedEngines,
       visible: state.visible,
       opacity: state.opacity,
       minZoom: l.minZoom,
@@ -168,18 +174,25 @@ const workbenchLayers = computed<WorkbenchLayerItem[]>(() =>
   }),
 )
 
-/** Cesium 场景叠加地形、3D Tiles 与重力数据（v1.6）；矢量/影像仍在 OpenLayers 中查看 */
+/** Cesium 场景叠加地形、3D Tiles、重力数据与地质模型；矢量/影像仍在 OpenLayers 中查看 */
 const sceneLayers = computed(() =>
   workbenchLayers.value.filter(
     (layer) =>
       layer.serviceType === 'terrain' ||
       layer.serviceType === '3dtiles' ||
-      layer.serviceType === 'gravity_field',
+      layer.serviceType === 'gravity_field' ||
+      layer.serviceType === 'geology_model',
   ),
 )
-/** Three.js 引擎只加载 three_model 单体模型图层；其余图层可在 OpenLayers / Cesium 中查看 */
+/** Three.js 引擎加载 three_model 单体模型与 geology_model 地质模型；其余图层可在 OpenLayers / Cesium 中查看 */
 const threeLayers = computed(() =>
-  workbenchLayers.value.filter((layer) => layer.serviceType === 'three_model'),
+  workbenchLayers.value.filter(
+    (layer) => layer.serviceType === 'three_model' || layer.serviceType === 'geology_model',
+  ),
+)
+/** 同时存在地质模型与单体模型时，Three 视图优先展示地质模型场景（独立画布避免重叠） */
+const hasGeologyThreeLayers = computed(() =>
+  threeLayers.value.some((layer) => layer.serviceType === 'geology_model'),
 )
 
 /** 默认推荐引擎由当前公开图层的 serviceType 决定，同时允许手动切换任一引擎。 */
@@ -604,8 +617,16 @@ onMounted(() => {
             height="100%"
             @switch-open-layers="selectEngine('openlayers')"
           />
+          <GeologyThreeWorkbench
+            v-if="activeEngine === 'three' && hasGeologyThreeLayers"
+            :layers="threeLayers"
+            :focus-bbox="focusBbox"
+            :show-switch-open-layers="true"
+            height="100%"
+            @switch-open-layers="selectEngine('openlayers')"
+          />
           <ThreeWorkbench
-            v-if="activeEngine === 'three'"
+            v-else-if="activeEngine === 'three'"
             :layers="threeLayers"
             :focus-bbox="focusBbox"
             :show-switch-open-layers="true"

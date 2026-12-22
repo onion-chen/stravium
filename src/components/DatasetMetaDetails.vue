@@ -5,9 +5,11 @@ import { formatBytes } from '@/utils/format'
 import {
   formatMetaCount,
   formatMetaRawNumber,
+  parseGeologyMeta,
   parseGravityFieldMeta,
   parseMetaJson,
   parseModel3dMeta,
+  type GeologyMeta,
   type GravityFieldMeta,
   type Model3dMeta,
   type ThreeModelMeta,
@@ -15,10 +17,12 @@ import {
 } from '@/utils/datasetMeta'
 
 /**
- * 详情抽屉里的「扩展元数据摘要」：仅 model_3d / gravity_field 显示。
+ * 详情抽屉里的「扩展元数据摘要」：仅 model_3d / gravity_field / geology 显示。
  * - model_3d：按 metaJson 内容自适应展示「3D Tiles 打包元数据」或「单体模型统计 / 动画」；
  *   判定不依赖已移除的 three_model 类别（见 parseModel3dMeta）。
  * - gravity_field：展示重力数据（物理量 / 网格 / 历元 / 时间范围）。
+ * - geology：展示钻孔地质模型（钻孔数 / 地层数 / 插值算法 / 网格分辨率 / 缓冲比例 /
+ *   配色方案 / 警告 / 地理锚点 / 高程范围 / 模型产物路径），见 parseGeologyMeta。
  * - 基本信息与技术元数据（rawKey / artifactKey / tableName / metaJson）仍由 DatasetsView 维护；
  * - 这里只读取 dataset.metaJson，做容错解析后以紧凑指标卡展示；
  * - 缺失字段显示 `—`，非法 JSON / 空 metaJson 不抛异常并给出说明。
@@ -30,7 +34,14 @@ const props = defineProps<{
 
 const isModel3d = computed(() => props.category === 'model_3d')
 const isGravityField = computed(() => props.category === 'gravity_field')
-const visible = computed(() => isModel3d.value || isGravityField.value)
+const isGeology = computed(() => props.category === 'geology')
+const visible = computed(() => isModel3d.value || isGravityField.value || isGeology.value)
+
+const sectionClass = computed(() => {
+  if (isGravityField.value) return 'meta-extra--gravity'
+  if (isGeology.value) return 'meta-extra--geology'
+  return 'meta-extra--three'
+})
 
 const parsedRecord = computed(() => parseMetaJson(props.metaJson))
 const modelMeta = computed<Model3dMeta>(() => parseModel3dMeta(props.metaJson))
@@ -42,6 +53,9 @@ const tilesMeta = computed<TilesModelMeta | null>(() =>
 )
 const gravityMeta = computed<GravityFieldMeta | null>(() =>
   isGravityField.value ? parseGravityFieldMeta(props.metaJson) : null,
+)
+const geologyMeta = computed<GeologyMeta | null>(() =>
+  isGeology.value ? parseGeologyMeta(props.metaJson) : null,
 )
 
 /** 单体模型 / 3D Tiles：仅 model_3d 类别，按 metaJson 信号自适应（不依赖旧 three_model 类别）。 */
@@ -65,6 +79,7 @@ const hasAny = computed(() => {
   if (isSingleModel.value) return Boolean(threeMeta.value?.hasAny)
   if (isTiles.value) return Boolean(tilesMeta.value?.hasAny)
   if (isGravityField.value) return Boolean(gravityMeta.value?.hasAny)
+  if (isGeology.value) return Boolean(geologyMeta.value?.hasAny)
   return false
 })
 
@@ -85,11 +100,18 @@ const emptyNote = computed(() => {
     if (isSingleModel.value) return 'metaJson 中暂未提供以下扩展字段，显示为 —。'
     return 'metaJson 中暂未识别到 3D Tiles 或单体模型扩展字段，待处理完成后可查看 3D Tiles / 单体模型元数据。'
   }
+  if (isGeology.value) {
+    if (metaInvalid.value) {
+      return 'metaJson 为空或不是合法 JSON，暂无法识别地质模型元数据，以下扩展字段暂显示为 —。'
+    }
+    return 'metaJson 中暂未识别到地质模型扩展字段；完成钻孔建模后可查看钻孔数、地层数、插值算法等元数据。'
+  }
   if (metaInvalid.value) return 'metaJson 为空或不是合法 JSON，以下扩展字段暂显示为 —。'
   return 'metaJson 中暂未提供以下扩展字段，显示为 —。'
 })
 
 const headingTitle = computed(() => {
+  if (isGeology.value) return '地质模型元数据'
   if (isGravityField.value) return '重力数据元数据'
   if (isTiles.value) return '3D Tiles 元数据'
   if (isSingleModel.value) return '单体模型元数据'
@@ -97,6 +119,7 @@ const headingTitle = computed(() => {
 })
 
 const headingTag = computed(() => {
+  if (isGeology.value) return 'GEOLOGY_MODEL'
   if (isGravityField.value) return 'GRAVITY_FIELD'
   if (isTiles.value) return '3D_TILES'
   if (isSingleModel.value) return 'SINGLE_MODEL'
@@ -115,6 +138,38 @@ const extraTileWarningCount = computed(() => Math.max(0, tileWarnings.value.leng
 const epochs = computed(() => gravityMeta.value?.epochs ?? [])
 const visibleEpochs = computed(() => epochs.value.slice(0, 6))
 const extraEpochCount = computed(() => Math.max(0, epochs.value.length - 6))
+
+const geologyWarnings = computed(() => geologyMeta.value?.warnings ?? [])
+const visibleGeologyWarnings = computed(() => geologyWarnings.value.slice(0, 3))
+const extraGeologyWarningCount = computed(() => Math.max(0, geologyWarnings.value.length - 3))
+
+const geologyArtifactText = computed(() => {
+  const meta = geologyMeta.value
+  if (!meta) return '—'
+  return meta.artifactKey ?? meta.manifestKey ?? meta.manifestFile ?? meta.modelGlb ?? '—'
+})
+
+const geologyArtifactFiles = computed(() => {
+  const meta = geologyMeta.value
+  if (!meta) return []
+  const main = geologyArtifactText.value
+  const files: Array<{ key: string; value: string }> = []
+  const manifest = meta.manifestKey ?? meta.manifestFile
+  if (manifest) files.push({ key: 'manifest', value: manifest })
+  if (meta.modelGlb) files.push({ key: 'model', value: meta.modelGlb })
+  if (meta.boreholesFile) files.push({ key: 'boreholes', value: meta.boreholesFile })
+  if (meta.surfacesFile) files.push({ key: 'surfaces', value: meta.surfacesFile })
+  return files.filter((file) => file.value !== main)
+})
+
+const geologyArtifactSummary = computed(() => {
+  const meta = geologyMeta.value
+  if (!meta) return ''
+  const parts: string[] = []
+  if (meta.fileCount !== null) parts.push(`${formatMetaCount(meta.fileCount)} 个文件`)
+  if (meta.totalBytes !== null) parts.push(formatBytes(meta.totalBytes))
+  return parts.join(' · ')
+})
 
 function rawNumber(value: number | null | undefined): string {
   return value === null || value === undefined ? '' : String(value)
@@ -137,6 +192,22 @@ function rangeRaw(meta: GravityFieldMeta | null): string {
   return `${meta.timeRangeStart ?? ''}|${meta.timeRangeEnd ?? ''}`
 }
 
+function geologyOriginRaw(meta: GeologyMeta | null): string {
+  if (!meta?.origin) return ''
+  return `${meta.origin.lng},${meta.origin.lat}${meta.origin.alt !== null ? `,${meta.origin.alt}` : ''}`
+}
+
+function geologyElevationRaw(meta: GeologyMeta | null): string {
+  if (!meta?.elevationRange) return ''
+  return `${meta.elevationRange.min ?? ''}|${meta.elevationRange.max ?? ''}`
+}
+
+function geologySchemeRaw(meta: GeologyMeta | null): string {
+  if (!meta) return ''
+  if (meta.schemeId === null && meta.schemeName === null) return ''
+  return `${meta.schemeId ?? ''}|${meta.schemeName ?? ''}`
+}
+
 function formatTilesError(value: number | null): string {
   return value === null ? '—' : formatMetaRawNumber(value)
 }
@@ -154,7 +225,7 @@ function formatOptionalText(value: string | null): string {
   <section
     v-if="visible"
     class="meta-extra"
-    :class="isGravityField ? 'meta-extra--gravity' : 'meta-extra--three'"
+    :class="sectionClass"
     :data-meta-extra="category"
     :data-meta-state="metaState"
     :data-meta-model-kind="modelKindAttr"
@@ -716,6 +787,251 @@ function formatOptionalText(value: string | null): string {
         </span>
       </div>
     </div>
+
+    <!-- geology（钻孔地质模型）：钻孔数 / 地层数 / 插值算法 / 网格分辨率 / 缓冲比例 / 配色方案 / 警告 / 地理锚点 / 高程范围 / 模型产物 -->
+    <div v-if="isGeology && geologyMeta" class="meta-grid" data-meta-grid="geology">
+      <div
+        class="meta-cell"
+        data-meta-field="boreholeCount"
+        data-geology-meta="borehole-count"
+        :data-geology-meta-borehole-count="rawNumber(geologyMeta.boreholeCount)"
+        :data-meta-raw="rawNumber(geologyMeta.boreholeCount)"
+        :data-meta-missing="geologyMeta.boreholeCount === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          钻孔数
+          <code class="meta-cell__key">boreholeCount</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code tabular-nums"
+          :class="{ 'is-missing': geologyMeta.boreholeCount === null }"
+          :title="geologyMeta.boreholeCount === null ? '未提供' : String(geologyMeta.boreholeCount)"
+        >
+          {{ formatMetaCount(geologyMeta.boreholeCount) }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="strataCount"
+        data-geology-meta="strata-count"
+        :data-geology-meta-strata-count="rawNumber(geologyMeta.strataCount)"
+        :data-meta-raw="rawNumber(geologyMeta.strataCount)"
+        :data-meta-missing="geologyMeta.strataCount === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          地层数
+          <code class="meta-cell__key">strataCount</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code tabular-nums"
+          :class="{ 'is-missing': geologyMeta.strataCount === null }"
+          :title="geologyMeta.strataCount === null ? '未提供' : String(geologyMeta.strataCount)"
+        >
+          {{ formatMetaCount(geologyMeta.strataCount) }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="interpolation"
+        data-geology-meta="interpolation"
+        :data-geology-meta-interpolation="geologyMeta.interpolation ?? ''"
+        :data-meta-raw="geologyMeta.interpolation ?? ''"
+        :data-meta-missing="geologyMeta.interpolation === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          插值算法
+          <code class="meta-cell__key">interpolation</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code"
+          :class="{ 'is-missing': geologyMeta.interpolation === null }"
+          :title="geologyMeta.interpolation ?? '未提供'"
+        >
+          {{ geologyMeta.interpolation ?? '—' }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="gridSize"
+        data-geology-meta="grid-size"
+        :data-geology-meta-grid-size="rawNumber(geologyMeta.gridSize)"
+        :data-meta-raw="rawNumber(geologyMeta.gridSize)"
+        :data-meta-missing="geologyMeta.gridSize === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          网格分辨率
+          <code class="meta-cell__key">gridSize</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code tabular-nums"
+          :class="{ 'is-missing': geologyMeta.gridSize === null }"
+          :title="geologyMeta.gridSize === null ? '未提供' : `gridSize = ${geologyMeta.gridSize}`"
+        >
+          {{ geologyMeta.gridText }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="bufferRatio"
+        data-geology-meta="buffer-ratio"
+        :data-geology-meta-buffer-ratio="rawNumber(geologyMeta.bufferRatio)"
+        :data-meta-raw="rawNumber(geologyMeta.bufferRatio)"
+        :data-meta-missing="geologyMeta.bufferRatio === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          缓冲比例
+          <code class="meta-cell__key">bufferRatio</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code tabular-nums"
+          :class="{ 'is-missing': geologyMeta.bufferRatio === null }"
+          :title="
+            geologyMeta.bufferRatio === null
+              ? '未提供'
+              : `bufferRatio = ${formatMetaRawNumber(geologyMeta.bufferRatio)}（${formatMetaRawNumber(
+                  geologyMeta.bufferRatio * 100,
+                )}%）`
+          "
+        >
+          {{ geologyMeta.bufferRatio === null ? '—' : formatMetaRawNumber(geologyMeta.bufferRatio) }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="scheme"
+        data-geology-meta="scheme"
+        :data-geology-meta-scheme-id="
+          geologyMeta.schemeId === null ? '' : String(geologyMeta.schemeId)
+        "
+        :data-geology-meta-scheme-name="geologyMeta.schemeName ?? ''"
+        :data-meta-raw="geologySchemeRaw(geologyMeta)"
+        :data-meta-missing="
+          geologyMeta.schemeId === null && geologyMeta.schemeName === null ? 'true' : 'false'
+        "
+      >
+        <span class="meta-cell__label">
+          配色方案
+          <code class="meta-cell__key">schemeId / schemeName</code>
+        </span>
+        <span
+          class="meta-cell__value"
+          :class="{ 'is-missing': geologyMeta.schemeText === '—' }"
+          :title="geologyMeta.schemeText === '—' ? '未提供' : geologyMeta.schemeText"
+        >
+          {{ geologyMeta.schemeText }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="origin"
+        data-geology-meta="origin"
+        :data-geology-meta-origin="geologyOriginRaw(geologyMeta)"
+        :data-meta-raw="geologyOriginRaw(geologyMeta)"
+        :data-meta-missing="geologyMeta.origin === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          地理锚点
+          <code class="meta-cell__key">origin (lng, lat, alt)</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code"
+          :class="{ 'is-missing': geologyMeta.origin === null }"
+          :title="geologyMeta.originText === '—' ? '未提供' : geologyMeta.originText"
+        >
+          {{ geologyMeta.originText }}
+        </span>
+      </div>
+
+      <div
+        class="meta-cell"
+        data-meta-field="elevationRange"
+        data-geology-meta="elevation-range"
+        :data-geology-meta-elevation-min="rawNumber(geologyMeta.elevationRange?.min ?? null)"
+        :data-geology-meta-elevation-max="rawNumber(geologyMeta.elevationRange?.max ?? null)"
+        :data-meta-raw="geologyElevationRaw(geologyMeta)"
+        :data-meta-missing="geologyMeta.elevationRange === null ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          高程范围
+          <code class="meta-cell__key">elevationRange</code>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code tabular-nums"
+          :class="{ 'is-missing': geologyMeta.elevationRangeText === '—' }"
+          :title="geologyMeta.elevationRangeText === '—' ? '未提供' : geologyMeta.elevationRangeText"
+        >
+          {{ geologyMeta.elevationRangeText }}
+        </span>
+      </div>
+
+      <div
+        v-if="geologyWarnings.length > 0"
+        class="meta-cell meta-cell--wide"
+        data-meta-field="warnings"
+        data-geology-meta="warnings"
+        :data-geology-meta-warning-count="String(geologyWarnings.length)"
+        :data-meta-raw="geologyWarnings.join('|')"
+      >
+        <span class="meta-cell__label">
+          警告
+          <code class="meta-cell__key">warnings</code>
+          <span class="meta-cell__count">{{ geologyWarnings.length }} 条</span>
+        </span>
+        <span class="meta-list">
+          <span
+            v-for="(warning, index) in visibleGeologyWarnings"
+            :key="`${index}-${warning}`"
+            class="meta-chip meta-chip--warn"
+            data-geology-warning
+          >
+            {{ warning }}
+          </span>
+          <span v-if="extraGeologyWarningCount > 0" class="meta-chip meta-chip--more">
+            +{{ extraGeologyWarningCount }}
+          </span>
+        </span>
+      </div>
+
+      <div
+        class="meta-cell meta-cell--wide"
+        data-meta-field="artifactKey"
+        data-geology-meta="artifact"
+        :data-geology-meta-artifact-key="geologyMeta.artifactKey ?? ''"
+        :data-meta-raw="geologyArtifactText === '—' ? '' : geologyArtifactText"
+        :data-meta-missing="geologyArtifactText === '—' ? 'true' : 'false'"
+      >
+        <span class="meta-cell__label">
+          模型产物
+          <code class="meta-cell__key">artifactKey</code>
+          <span v-if="geologyArtifactSummary" class="meta-cell__count">
+            {{ geologyArtifactSummary }}
+          </span>
+        </span>
+        <span
+          class="meta-cell__value font-mono-code"
+          :class="{ 'is-missing': geologyArtifactText === '—' }"
+          :title="geologyArtifactText === '—' ? '未提供' : geologyArtifactText"
+        >
+          {{ geologyArtifactText }}
+        </span>
+        <span v-if="geologyArtifactFiles.length > 0" class="meta-list">
+          <span
+            v-for="file in geologyArtifactFiles"
+            :key="file.key"
+            class="meta-chip"
+            :data-geology-artifact-file="file.key"
+          >
+            {{ file.value }}
+          </span>
+        </span>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -742,6 +1058,12 @@ function formatOptionalText(value: string | null): string {
   --meta-accent-border: rgba(251, 113, 133, 0.4);
 }
 
+.meta-extra--geology {
+  --meta-accent: #fb923c;
+  --meta-accent-soft: rgba(251, 146, 60, 0.14);
+  --meta-accent-border: rgba(251, 146, 60, 0.4);
+}
+
 :global(html.light .meta-extra--three) {
   --meta-accent: #6d28d9;
   --meta-accent-soft: rgba(109, 40, 217, 0.08);
@@ -752,6 +1074,12 @@ function formatOptionalText(value: string | null): string {
   --meta-accent: #be123c;
   --meta-accent-soft: rgba(190, 18, 60, 0.08);
   --meta-accent-border: rgba(190, 18, 60, 0.32);
+}
+
+:global(html.light .meta-extra--geology) {
+  --meta-accent: #c2410c;
+  --meta-accent-soft: rgba(194, 65, 12, 0.08);
+  --meta-accent-border: rgba(194, 65, 12, 0.32);
 }
 
 .meta-extra__head {

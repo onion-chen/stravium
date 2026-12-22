@@ -8,17 +8,77 @@
  * - 色带（RdBu / Turbo / Viridis）、值域拉伸、透明度、色标图例
  * - 鼠标点查（经纬度 + 双线性采样值 + 单位 / 历元 / 物理量）
  * - 时间轴播放器（播放 / 暂停 / 倍速 / 循环 / 历元跳转 / 帧缓存 / 防竞态）
+ * - v1.10 geology_model（钻孔地质模型）渲染：
+ *   - manifest.json + boreholes.json + strata/*.glb，ENU 锚定（glTF Y-up → Cesium ENU）
+ *   - 纯色 / 贴图 / 底色+花纹（CustomShader + TextureUniform），贴图失败自动降级纯色
+ *   - 逐层显隐 / 不透明度、垂直爆炸、Z-Scale、3D 钻孔柱、地表半透明、地下相机
+ *   - 地层 / 钻孔柱点查（优先于重力与 3D Tiles），与既有行为互不干扰
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { NAlert, NButton, NIcon, NRadioButton, NRadioGroup, NSpin } from 'naive-ui'
 import { CloseOutline, LocateOutline, WarningOutline } from '@vicons/ionicons5'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import type { BboxTuple } from '@/types/domain'
+import type {
+  GeologyBorehole,
+  GeologyBoreholeStratum,
+  GeologyDisplayMode,
+  GeologyEnuBbox,
+  GeologyFillMode,
+  GeologyManifest,
+  GeologyManifestStratum,
+  GeologyOrigin,
+  GeologyResolvedStratumStyle,
+  GeologyRule,
+} from '@/types/geology'
 import type { WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import { useTheme } from '@/composables/useTheme'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
 import { copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
+import {
+  BUILTIN_FALLBACK_RULES,
+  DEFAULT_GEOLOGY_STYLE,
+  normalizeGeologyBoreholes,
+  normalizeGeologyManifest,
+  resolveGeologyEnuBbox,
+  resolveGeologyStratumStyle,
+} from '@/utils/geology'
+import {
+  loadGeologyRenderContext,
+  type GeologyRenderContext,
+} from '@/utils/geologyRenderContext'
+import { prepareGeologyTextureUrl } from '@/utils/geologyTexture'
+import {
+  GEOLOGY_DEFAULT_GLOBE_OPACITY,
+  GEOLOGY_EXPLODE_MAX,
+  GEOLOGY_FILL_MODE_LABELS,
+  GEOLOGY_GLOBE_OPACITY_MAX,
+  GEOLOGY_GLOBE_OPACITY_MIN,
+  GEOLOGY_ZSCALE_MAX,
+  GEOLOGY_ZSCALE_MIN,
+  buildGeologyBoreholesUrl,
+  buildGeologyManifestUrl,
+  buildGeologyModelMatrix,
+  computeGeologyCameraTarget,
+  createGeologyEnuFrame,
+  createGeologyShader,
+  formatGeologyNumber,
+  geologyBoreholeRadius,
+  geologyCameraOffset,
+  geologyLocalToWorld,
+  geologyRuleLabel,
+  geologyStratumDescription,
+  isGeologyPickModelMeta,
+  loadGeologyTexturePixels,
+  resolveGeologyOrigin,
+  resolveStratumEnuBounds,
+  type GeologyBoreholePickInfo,
+  type GeologyPickState,
+  type GeologyStratumPickInfo,
+  type GeologyStratumUi,
+  type GeologyTexturePixels,
+} from '@/utils/geologyCesium'
 import { formatFeatureInfoGridTsv } from '@/utils/ogcRequests'
 import type { FeatureInfoFeatureView, FeatureInfoPropertyRow } from '@/utils/ogcRequests'
 import {
@@ -201,6 +261,110 @@ let gravityRectMaterial: import('cesium').ImageMaterialProperty | null = null
 const gravityFrameCache = new Map<string, Float32Array>()
 
 // ---------------------------------------------------------------------------
+// 地质模型状态（v1.10）
+// ---------------------------------------------------------------------------
+interface GeologyStratumRuntime {
+  manifest: GeologyManifestStratum
+  uiIndex: number
+  style: GeologyResolvedStratumStyle
+  model: import('cesium').Model | null
+  shader: import('cesium').CustomShader | null
+  shaderTranslucent: boolean
+  texturePixels: GeologyTexturePixels | null
+  useTexture: boolean
+}
+
+interface GeologyBoreholeEntry {
+  id: string
+  hole: GeologyBorehole
+  stratum: GeologyBoreholeStratum
+  holeIndex: number
+  stratumIndex: number
+  topY: number
+  bottomY: number
+}
+
+interface GeologyBoreholeStratumDisplay {
+  color: string
+  fillMode: GeologyFillMode
+  opacity: number
+  roughness: number
+  textureId: number | null
+  visible: boolean
+  matched: boolean
+  degraded: boolean
+  degradedReason: string
+  rule: GeologyRule | null
+}
+
+interface GeologySceneSnapshot {
+  translucencyEnabled: boolean
+  frontFaceAlpha: number
+  backFaceAlpha: number
+  depthTestAgainstTerrain: boolean
+  collisionDetection: boolean
+}
+
+interface GeologyDebugApi {
+  getState: () => ReturnType<typeof getComponentState>
+  getViewer: () => import('cesium').Viewer | null
+  getCesium: () => CesiumModule | null
+  pickAt: (clientX: number, clientY: number) => GeologyPickState | null
+  screenPointForStratum: (stratumCode: string) => { x: number; y: number } | null
+  screenPointForBorehole: (holeId: string) => { x: number; y: number } | null
+  retry: () => void
+}
+
+const GEOLOGY_SOURCE_LABELS: Record<string, string> = {
+  layer: '图层样式',
+  admin: '管理端图层样式',
+  manifest: '清单内联样式',
+  api: '方案库',
+  fallback: '内置兜底',
+}
+
+const geologyManifest = shallowRef<GeologyManifest | null>(null)
+const geologyStrataUi = ref<GeologyStratumUi[]>([])
+const geologyPick = ref<GeologyPickState | null>(null)
+const geologyReady = ref(false)
+const geologyLoading = ref(false)
+const geologyError = ref('')
+const geologyLayerName = ref('')
+const geologyDisplayMode = ref<GeologyDisplayMode>('scheme')
+const geologyZScale = ref(1)
+const geologyExplode = ref(0)
+const geologyBoreholesVisible = ref(true)
+const geologyGlobeOpacity = ref(GEOLOGY_DEFAULT_GLOBE_OPACITY)
+const geologyWarnings = ref<string[]>([])
+const geologyLoadedStrata = ref(0)
+const geologyFailedStrata = ref(0)
+const geologyBoreholeCount = ref(0)
+const geologyBoreholeRendered = ref(0)
+const geologySchemeSource = ref('')
+const geologySchemeName = ref('')
+const geologyUsingFallback = ref(false)
+const geologyContextNote = ref('')
+
+let geologyGeneration = 0
+let geologyStyleGeneration = 0
+let geologyAbort: AbortController | null = null
+let geologyManifestUrl = ''
+let geologyContext: GeologyRenderContext | null = null
+let geologyStrataRuntime: GeologyStratumRuntime[] = []
+const geologyStratumRuntimeByCode = new Map<string, GeologyStratumRuntime>()
+let geologyBoreholes: GeologyBorehole[] = []
+let geologyBoreholeEntries: GeologyBoreholeEntry[] = []
+const geologyBoreholePickMap = new Map<string, GeologyBoreholeEntry>()
+let geologyBoreholePrimitive: import('cesium').Primitive | null = null
+let geologyOrigin: GeologyOrigin | null = null
+let geologyBbox: GeologyEnuBbox | null = null
+let geologyEnuFrame: import('cesium').Matrix4 | null = null
+let geologyCameraFitKey = ''
+let geologySceneApplied = false
+let geologySceneSnapshot: GeologySceneSnapshot | null = null
+let geologyDebugHandle: GeologyDebugApi | null = null
+
+// ---------------------------------------------------------------------------
 // 图层筛选 / 签名
 // ---------------------------------------------------------------------------
 const visible3dLayers = computed(() =>
@@ -215,9 +379,18 @@ const visibleGravityLayers = computed(() =>
     (layer) => layer.visible !== false && layer.serviceType === 'gravity_field',
   ),
 )
+const visibleGeologyLayers = computed(() =>
+  props.layers.filter(
+    (layer) => layer.visible !== false && layer.serviceType === 'geology_model',
+  ),
+)
 /** 多个 gravity 图层时取第一个可见图层；隐藏/切换/出现会改变签名并触发重载 */
 const activeGravityLayer = computed<WorkbenchLayerItem | null>(
   () => visibleGravityLayers.value[0] ?? null,
+)
+/** 多个 geology 图层时取第一个可见图层；隐藏/切换/出现会改变签名并触发重载 */
+const activeGeologyLayer = computed<WorkbenchLayerItem | null>(
+  () => visibleGeologyLayers.value[0] ?? null,
 )
 const sceneSignature = computed(() =>
   JSON.stringify(
@@ -242,16 +415,42 @@ const gravityLayerSignature = computed(() => {
     layer.bbox ?? null,
   ])
 })
+const geologyLayerSignature = computed(() => {
+  const layer = activeGeologyLayer.value
+  if (!layer) return ''
+  return JSON.stringify([
+    layer.id,
+    layer.serviceUrl || '',
+    layer.styleVersion ?? null,
+    layer.slug || '',
+    layer.name || '',
+    layer.bbox ?? null,
+    layer.styleJson || '',
+  ])
+})
 const hasVisible3dLayers = computed(
-  () => visible3dLayers.value.length > 0 || visibleGravityLayers.value.length > 0,
+  () =>
+    visible3dLayers.value.length > 0 ||
+    visibleGravityLayers.value.length > 0 ||
+    visibleGeologyLayers.value.length > 0,
 )
 const statusText = computed(() => {
   const terrainPart = activeTerrainLabel.value ? `地形 ${activeTerrainLabel.value}` : '椭球地形'
   const base = `Cesium 3D · ${terrainPart} · 3D Tiles ${loadedTilesetCount.value}`
   const manifest = gravityManifest.value
-  if (!manifest) return base
-  const unitPart = manifest.unit && manifest.unit !== '—' ? ` (${manifest.unit})` : ''
-  return `${base} · 重力数据 ${manifest.quantity}${unitPart}`
+  const parts = [base]
+  if (manifest) {
+    const unitPart = manifest.unit && manifest.unit !== '—' ? ` (${manifest.unit})` : ''
+    parts.push(`重力数据 ${manifest.quantity}${unitPart}`)
+  }
+  if (activeGeologyLayer.value || geologyManifest.value || geologyError.value) {
+    const name = geologyLayerName.value || geologyManifest.value?.name || '地质模型'
+    let statePart = '加载中'
+    if (geologyError.value) statePart = '加载失败'
+    else if (geologyReady.value) statePart = `${geologyStrataUi.value.length} 层`
+    parts.push(`地质模型 ${name}（${statePart}）`)
+  }
+  return parts.join(' · ')
 })
 
 // ---------------------------------------------------------------------------
@@ -318,6 +517,58 @@ const gravityPickColor = computed(() => {
   const [r, g, b] = sampleColormap(gravityColormap.value, t)
   return `rgb(${r}, ${g}, ${b})`
 })
+
+// ---------------------------------------------------------------------------
+// geology 展示派生状态
+// ---------------------------------------------------------------------------
+const showGeologyUi = computed(() =>
+  Boolean(activeGeologyLayer.value || geologyManifest.value || geologyError.value || geologyLoading.value),
+)
+const geologyStrataCount = computed(() => geologyStrataUi.value.length)
+const geologyDegradedStrata = computed(() =>
+  geologyStrataUi.value.filter((item) => item.degraded).map((item) => item.stratumCode),
+)
+const geologyVisibleCount = computed(
+  () => geologyStrataUi.value.filter((item) => item.visible).length,
+)
+const geologySchemeSourceLabel = computed(
+  () => GEOLOGY_SOURCE_LABELS[geologySchemeSource.value] || geologySchemeSource.value || '—',
+)
+const geologyModeTargetLabel = computed(() =>
+  geologyDisplayMode.value === 'scheme' ? '纯色模式' : '配色方案',
+)
+const geologyLoadingLabel = computed(() => {
+  if (!geologyLoading.value) return ''
+  return geologyManifest.value ? '正在加载地层 GLB 与贴图…' : '正在加载地质模型 manifest…'
+})
+const geologyOriginText = computed(() => {
+  const origin = geologyOrigin
+  if (!origin) return ''
+  return `${origin.lng.toFixed(5)}°, ${origin.lat.toFixed(5)}° · 高程 ${origin.alt.toFixed(1)} m`
+})
+const geologyPickBorehole = computed<GeologyBoreholePickInfo | null>(() =>
+  geologyPick.value?.kind === 'borehole' ? geologyPick.value : null,
+)
+const geologyPickStratum = computed<GeologyStratumPickInfo | null>(() =>
+  geologyPick.value?.kind === 'stratum' ? geologyPick.value : null,
+)
+const sceneHintText = computed(() => {
+  if (geologyReady.value || (activeGeologyLayer.value && geologyLoading.value)) {
+    return gravityManifest.value
+      ? '左键点击地质体 / 钻孔柱查看地层属性（优先）· 空白处可点查重力数据 · 可旋转进入地下'
+      : '左键点击地质体 / 钻孔柱查看地层属性 · 可旋转进入地下'
+  }
+  if (gravityManifest.value) return '左键点击重力数据采样 · bbox 外沿用白模点查'
+  return '左键点击白模要素高亮并查看横向属性表'
+})
+
+/** 地层行状态（与 Three 工作台文案 / data hook 对齐）。 */
+function geologyStratumState(row: GeologyStratumUi): string {
+  if (row.error) return 'failed'
+  if (!row.loaded) return 'loading'
+  if (row.degraded) return 'degraded'
+  return row.matched ? 'matched' : 'fallback'
+}
 
 // ---------------------------------------------------------------------------
 // 通用工具
@@ -387,6 +638,11 @@ function applyBasemap() {
 
 function resetCamera() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
+  // 地质模型激活时，「重置视角」回到当前地质体适配视角（倾斜俯视、可看地下）
+  if (geologyManifest.value && geologyOrigin) {
+    fitGeologyCamera(true)
+    return
+  }
   viewer.camera.setView({
     destination: Cesium.Cartesian3.fromDegrees(105, 30, 19_500_000),
     orientation: {
@@ -503,12 +759,18 @@ function maybeFitGravityCamera(force = false) {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
   // 3D Tiles 场景沿用原有 zoomTo(tileset) 视角；gravity-only 场景由 gravity 相机适配
   if (tilesetMap.size > 0 && !force) return
+  // 地质模型已加载时由地质适配视角主导，避免重力首帧把相机拉回而看不到地质体
+  if (geologyManifest.value && geologyOrigin) return
   fitGravityCamera(force)
 }
 
 function applySceneCameraFallback() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
   if (tilesetMap.size > 0) return
+  if (geologyManifest.value && geologyOrigin) {
+    fitGeologyCamera(true)
+    return
+  }
   const terrainLayer = visible3dLayers.value.find((layer) => layer.serviceType === 'terrain')
   const bbox = normalizedBboxForCamera(terrainLayer?.bbox)
   if (bbox) flyToBbox(bbox)
@@ -754,12 +1016,12 @@ async function refreshSceneLayers() {
 
   if (seq !== refreshSeq || unmounted) return
   if (!tilesLayers.length) {
-    if (!activeGravityLayer.value) {
+    if (!activeGravityLayer.value && !activeGeologyLayer.value) {
       const bbox = normalizedBboxForCamera(terrainLayer?.bbox)
       if (bbox) flyToBbox(bbox)
       else resetCamera()
     }
-    // 有 gravity 图层时：由 loadActiveGravity 在首帧成功后做相机适配，避免互相覆盖
+    // 有 gravity / geology 图层时：分别由 loadActiveGravity / loadActiveGeology 做相机适配，避免互相覆盖
   } else if (!firstLoadedTileset && terrainLayer?.bbox) {
     flyToBbox(terrainLayer.bbox)
   }
@@ -847,8 +1109,8 @@ function renderGravity2D() {
 
 function applyGravity2DOpacity() {
   if (!Cesium || !gravityRectMaterial) return
-  gravityRectMaterial.color = Cesium.Color.WHITE.withAlpha(
-    Math.min(1, Math.max(0, gravityOpacity.value)),
+  gravityRectMaterial.color = new Cesium.ConstantProperty(
+    Cesium.Color.WHITE.withAlpha(Math.min(1, Math.max(0, gravityOpacity.value))),
   )
   viewer?.scene.requestRender()
 }
@@ -1456,8 +1718,1417 @@ function tryGravityPickAt(position: import('cesium').Cartesian2): boolean {
   return true
 }
 
+// ---------------------------------------------------------------------------
+// geology：通用清理 / 地表半透明 / 相机适配
+// ---------------------------------------------------------------------------
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function addGeologyWarning(message: string): void {
+  const text = (message || '').trim()
+  if (!text) return
+  if (!geologyWarnings.value.includes(text)) {
+    geologyWarnings.value = [...geologyWarnings.value, text]
+  }
+}
+
+function abortGeologyRequests(): void {
+  if (geologyAbort) {
+    try {
+      geologyAbort.abort()
+    } catch {
+      // ignore
+    }
+    geologyAbort = null
+  }
+}
+
+function destroyGeologyShader(rt: GeologyStratumRuntime): void {
+  const shader = rt.shader
+  rt.shader = null
+  rt.shaderTranslucent = false
+  if (!shader) return
+  try {
+    if (!shader.isDestroyed()) shader.destroy()
+  } catch {
+    // ignore
+  }
+}
+
+function disposeGeologyModels(): void {
+  for (const rt of geologyStrataRuntime) {
+    const model = rt.model
+    rt.model = null
+    if (model && viewer && !viewer.isDestroyed()) {
+      try {
+        viewer.scene.primitives.remove(model)
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      if (model && !model.isDestroyed()) model.destroy()
+    } catch {
+      // ignore
+    }
+    destroyGeologyShader(rt)
+  }
+  geologyStrataRuntime = []
+  geologyStratumRuntimeByCode.clear()
+}
+
+function clearGeologyBoreholes(): void {
+  if (geologyBoreholePrimitive && viewer && !viewer.isDestroyed()) {
+    try {
+      viewer.scene.primitives.remove(geologyBoreholePrimitive)
+    } catch {
+      // ignore
+    }
+  }
+  geologyBoreholePrimitive = null
+  geologyBoreholeEntries = []
+  geologyBoreholePickMap.clear()
+  geologyBoreholeCount.value = 0
+  geologyBoreholeRendered.value = 0
+}
+
+function applyGeologySceneOverrides(): void {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  try {
+    const globe = viewer.scene.globe
+    if (globe) {
+      globe.translucency.enabled = true
+      const alpha = clampNumber(
+        geologyGlobeOpacity.value,
+        GEOLOGY_GLOBE_OPACITY_MIN,
+        GEOLOGY_GLOBE_OPACITY_MAX,
+      )
+      globe.translucency.frontFaceAlpha = alpha
+      globe.translucency.backFaceAlpha = alpha
+      // 允许透过地表看到地下地质体 / 钻孔柱（仅地质激活期间关闭，清理时恢复）
+      globe.depthTestAgainstTerrain = false
+    }
+    viewer.scene.screenSpaceCameraController.enableCollisionDetection = false
+  } catch {
+    // ignore
+  }
+  viewer.scene.requestRender()
+}
+
+function applyGeologySceneState(): void {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  if (!geologySceneApplied) {
+    try {
+      const globe = viewer.scene.globe
+      geologySceneSnapshot = {
+        translucencyEnabled: globe.translucency.enabled,
+        frontFaceAlpha: globe.translucency.frontFaceAlpha,
+        backFaceAlpha: globe.translucency.backFaceAlpha,
+        depthTestAgainstTerrain: globe.depthTestAgainstTerrain,
+        collisionDetection: viewer.scene.screenSpaceCameraController.enableCollisionDetection,
+      }
+    } catch {
+      geologySceneSnapshot = null
+    }
+    geologySceneApplied = true
+  }
+  applyGeologySceneOverrides()
+}
+
+function restoreGeologySceneState(): void {
+  if (!geologySceneApplied) return
+  geologySceneApplied = false
+  const snapshot = geologySceneSnapshot
+  geologySceneSnapshot = null
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  try {
+    const globe = viewer.scene.globe
+    if (globe && snapshot) {
+      globe.translucency.enabled = snapshot.translucencyEnabled
+      globe.translucency.frontFaceAlpha = snapshot.frontFaceAlpha
+      globe.translucency.backFaceAlpha = snapshot.backFaceAlpha
+      globe.depthTestAgainstTerrain = snapshot.depthTestAgainstTerrain
+    }
+    viewer.scene.screenSpaceCameraController.enableCollisionDetection = snapshot
+      ? snapshot.collisionDetection
+      : true
+  } catch {
+    // ignore
+  }
+  viewer.scene.requestRender()
+}
+
+function fitGeologyCamera(force = false): void {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  const manifest = geologyManifest.value
+  const origin = geologyOrigin
+  if (!manifest || !origin) return
+  const key = `${geologyLayerSignature.value}|${geologyBbox ? JSON.stringify(geologyBbox) : ''}`
+  if (!force && geologyCameraFitKey === key) return
+  geologyCameraFitKey = key
+  const target = computeGeologyCameraTarget(
+    Cesium,
+    origin,
+    geologyBbox,
+    activeGeologyLayer.value?.bbox ?? null,
+    geologyZScale.value,
+  )
+  const offset = geologyCameraOffset(Cesium, target.radius)
+  viewer.camera.flyToBoundingSphere(new Cesium.BoundingSphere(target.center, target.radius), {
+    offset: new Cesium.HeadingPitchRange(offset.heading, offset.pitch, offset.range),
+    duration: 0,
+  })
+  viewer.scene.requestRender()
+}
+
+async function fetchGeologyJson(
+  url: string,
+  signal: AbortSignal,
+  label: string,
+): Promise<unknown> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      signal,
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    })
+  } catch (err) {
+    if (isAbortError(err)) throw err
+    throw new Error(`${label}加载失败：网络请求失败（${errMessage(err)}）`)
+  }
+  if (!response.ok) {
+    throw new Error(
+      `${label}加载失败（HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}）`,
+    )
+  }
+  try {
+    return await response.json()
+  } catch {
+    throw new Error(`${label}解析失败：返回内容不是有效的 JSON`)
+  }
+}
+
+function teardownGeology(): void {
+  geologyStyleGeneration += 1
+  geologyPick.value = null
+  disposeGeologyModels()
+  clearGeologyBoreholes()
+  geologyManifest.value = null
+  geologyContext = null
+  geologyStrataUi.value = []
+  geologyStrataRuntime = []
+  geologyStratumRuntimeByCode.clear()
+  geologyBoreholes = []
+  geologyEnuFrame = null
+  geologyOrigin = null
+  geologyBbox = null
+  geologyCameraFitKey = ''
+  geologyManifestUrl = ''
+  geologyLayerName.value = ''
+  geologyLoadedStrata.value = 0
+  geologyFailedStrata.value = 0
+  geologySchemeSource.value = ''
+  geologySchemeName.value = ''
+  geologyUsingFallback.value = false
+  geologyContextNote.value = ''
+  geologyWarnings.value = []
+  geologyError.value = ''
+  geologyLoading.value = false
+  geologyReady.value = false
+  geologyDisplayMode.value = 'scheme'
+  geologyZScale.value = 1
+  geologyExplode.value = 0
+  geologyBoreholesVisible.value = true
+  geologyGlobeOpacity.value = GEOLOGY_DEFAULT_GLOBE_OPACITY
+  restoreGeologySceneState()
+}
+
+// ---------------------------------------------------------------------------
+// geology：样式解析 / 模型与钻孔柱渲染
+// ---------------------------------------------------------------------------
+function buildGeologyRuntime(context: GeologyRenderContext): void {
+  const manifest = geologyManifest.value
+  if (!manifest) return
+  const displayMode = geologyDisplayMode.value
+  const uiList: GeologyStratumUi[] = []
+  const runtimes: GeologyStratumRuntime[] = []
+  manifest.strata.forEach((stratum, index) => {
+    const style = resolveGeologyStratumStyle(
+      stratum,
+      context.rules,
+      context.texturesById,
+      displayMode,
+      context.style.layerOverrides,
+      index,
+    )
+    uiList.push({
+      index: stratum.index,
+      stratumCode: stratum.stratumCode,
+      stratumName: stratum.stratumName,
+      lithologyCode: stratum.lithologyCode,
+      color: style.color,
+      fillMode: style.degraded ? 'solid' : style.fillMode,
+      requestedFillMode: style.fillMode,
+      textureId: style.textureId,
+      opacity: style.opacity,
+      roughness: style.roughness,
+      uvScale: style.uvScale,
+      visible: style.visible,
+      matched: style.matched,
+      degraded: style.degraded,
+      degradedReason: style.degradedReason,
+      loaded: false,
+      error: '',
+      pending: true,
+      hasModel: false,
+      ruleLabel: geologyRuleLabel(style.rule),
+      description: geologyStratumDescription(stratum.raw),
+      topElevation: stratum.topElevation,
+      bottomElevation: stratum.bottomElevation,
+      thickness: stratum.averageThickness,
+      holeCount: stratum.holeCount,
+    })
+    runtimes.push({
+      manifest: stratum,
+      uiIndex: index,
+      style,
+      model: null,
+      shader: null,
+      shaderTranslucent: false,
+      texturePixels: null,
+      useTexture: false,
+    })
+  })
+  geologyStrataUi.value = uiList
+  geologyStrataRuntime = runtimes
+  geologyStratumRuntimeByCode.clear()
+  for (const rt of runtimes) {
+    if (rt.manifest.stratumCode && !geologyStratumRuntimeByCode.has(rt.manifest.stratumCode)) {
+      geologyStratumRuntimeByCode.set(rt.manifest.stratumCode, rt)
+    }
+  }
+  geologyLoadedStrata.value = 0
+  geologyFailedStrata.value = 0
+}
+
+function resolveBoreholeStratumDisplay(
+  stratum: GeologyBoreholeStratum,
+  index: number,
+): GeologyBoreholeStratumDisplay {
+  const rt = geologyStratumRuntimeByCode.get(stratum.stratumCode)
+  if (rt) {
+    const ui = geologyStrataUi.value[rt.uiIndex]
+    if (ui) {
+      return {
+        color: ui.color,
+        fillMode: ui.fillMode,
+        opacity: ui.opacity,
+        roughness: ui.roughness,
+        textureId: ui.textureId,
+        visible: ui.visible,
+        matched: ui.matched,
+        degraded: ui.degraded,
+        degradedReason: ui.degradedReason,
+        rule: rt.style.rule,
+      }
+    }
+  }
+  const context = geologyContext
+  if (!context) {
+    return {
+      color: '#94A3B8',
+      fillMode: 'solid',
+      opacity: 1,
+      roughness: 0.85,
+      textureId: null,
+      visible: true,
+      matched: false,
+      degraded: false,
+      degradedReason: '',
+      rule: null,
+    }
+  }
+  const style = resolveGeologyStratumStyle(
+    {
+      stratumCode: stratum.stratumCode,
+      stratumName: stratum.stratumName,
+      lithologyCode: stratum.lithologyCode,
+      index,
+    },
+    context.rules,
+    context.texturesById,
+    geologyDisplayMode.value,
+    context.style.layerOverrides,
+    index,
+  )
+  return {
+    color: style.color,
+    fillMode: style.fillMode,
+    opacity: style.opacity,
+    roughness: style.roughness,
+    textureId: style.textureId,
+    visible: style.visible,
+    matched: style.matched,
+    degraded: style.degraded,
+    degradedReason: style.degradedReason,
+    rule: style.rule,
+  }
+}
+
+function boreholeWorldCenter(
+  cesium: CesiumModule,
+  hole: GeologyBorehole,
+  topY: number,
+  bottomY: number,
+  zScale: number,
+): import('cesium').Cartesian3 {
+  const centerY = ((topY + bottomY) / 2) * zScale
+  return geologyLocalToWorld(cesium, geologyEnuFrame!, hole.local.x, centerY, hole.local.z)
+}
+
+/**
+ * 钻孔柱外观：关闭深度测试（始终绘制在地层 / 地表之上），等价于 Three 侧的 depthTest=false。
+ * 说明：Cesium 的 `CylinderGraphics` 并没有 `disableDepthTestDistance`（该属性只存在于
+ * Point/Billboard/Label 等公告板类 Graphics），因此钻孔柱改用 `Primitive + GeometryInstance`
+ * 实现，通过 `PerInstanceColorAppearance.renderState` 关闭 depthTest，同时保留拾取。
+ */
+function createBoreholeAppearance(
+  cesium: CesiumModule,
+): import('cesium').PerInstanceColorAppearance {
+  return new cesium.PerInstanceColorAppearance({
+    flat: true,
+    translucent: true,
+    closed: true,
+    // 注意：Cesium 1.148 顶层未导出 RenderState；PerInstanceColorAppearance 接受部分
+    // renderState 对象（内部会与默认状态合并），关闭深度测试以实现「始终置顶」。
+    renderState: {
+      depthTest: { enabled: false },
+      depthMask: false,
+      cull: { enabled: false },
+      blending: cesium.BlendingState.ALPHA_BLEND,
+    },
+  })
+}
+
+function renderGeologyBoreholes(): void {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !geologyEnuFrame || !geologyOrigin) return
+  clearGeologyBoreholes()
+  const holes = geologyBoreholes
+  if (!holes.length) return
+  const cesium = Cesium
+  const radius = geologyBoreholeRadius(geologyBbox)
+  const zScale = geologyZScale.value
+  const originAlt = geologyOrigin.alt
+  const fallbackColor = cesium.Color.fromCssColorString('#94A3B8')
+  const instances: import('cesium').GeometryInstance[] = []
+  let columns = 0
+  holes.forEach((hole, holeIndex) => {
+    const collarY = Number.isFinite(hole.local.y)
+      ? hole.local.y
+      : hole.elevation !== null
+        ? hole.elevation - originAlt
+        : 0
+    hole.strata.forEach((stratum, stratumIndex) => {
+      let topY: number
+      let bottomY: number
+      if (stratum.topElevation !== null && hole.elevation !== null) {
+        topY = collarY + (stratum.topElevation - hole.elevation)
+      } else {
+        topY = collarY - stratum.topDepth
+      }
+      if (stratum.bottomElevation !== null && hole.elevation !== null) {
+        bottomY = collarY + (stratum.bottomElevation - hole.elevation)
+      } else {
+        bottomY = collarY - stratum.bottomDepth
+      }
+      if (!Number.isFinite(topY) || !Number.isFinite(bottomY)) return
+      if (bottomY > topY) {
+        const swap = topY
+        topY = bottomY
+        bottomY = swap
+      }
+      if (topY - bottomY <= 0) return
+      const display = resolveBoreholeStratumDisplay(stratum, stratumIndex)
+      // 隐藏 / 全透明的地层不生成钻孔段（同时保证不可被点查）
+      if (!display.visible || display.opacity <= 0.001) return
+      const length = Math.max(0.01, (topY - bottomY) * zScale)
+      const world = boreholeWorldCenter(cesium, hole, topY, bottomY, zScale)
+      const color = (
+        cesium.Color.fromCssColorString(display.color) ?? fallbackColor
+      ).withAlpha(clampNumber(display.opacity, 0, 1))
+      const instanceId = `geology-borehole:${hole.holeId}:${stratum.layerSeq}:${stratumIndex}`
+      const geometry = new cesium.CylinderGeometry({
+        length,
+        topRadius: radius,
+        bottomRadius: radius,
+        slices: 16,
+        vertexFormat: cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
+      })
+      // CylinderGeometry 局部为 z-up：用世界中心处的 ENU 矩阵把 z 对齐天向，长度沿 z
+      const modelMatrix = cesium.Transforms.eastNorthUpToFixedFrame(world)
+      instances.push(
+        new cesium.GeometryInstance({
+          geometry,
+          modelMatrix,
+          id: instanceId,
+          attributes: {
+            color: cesium.ColorGeometryInstanceAttribute.fromColor(color),
+          },
+        }),
+      )
+      const entry: GeologyBoreholeEntry = {
+        id: instanceId,
+        hole,
+        stratum,
+        holeIndex,
+        stratumIndex,
+        topY,
+        bottomY,
+      }
+      geologyBoreholeEntries.push(entry)
+      geologyBoreholePickMap.set(instanceId, entry)
+      columns += 1
+    })
+  })
+  geologyBoreholeCount.value = holes.length
+  geologyBoreholeRendered.value = columns
+  if (instances.length > 0) {
+    const primitive = new cesium.Primitive({
+      geometryInstances: instances,
+      appearance: createBoreholeAppearance(cesium),
+      asynchronous: false,
+      allowPicking: true,
+      releaseGeometryInstances: false,
+    })
+    primitive.show = geologyBoreholesVisible.value
+    viewer.scene.primitives.add(primitive)
+    geologyBoreholePrimitive = primitive
+  }
+  viewer.scene.requestRender()
+}
+
+/** Z-Scale 变化：钻孔柱的位置 / 长度需按新的局部 +Y 缩放重建（不移动钻孔柱的水平位置）。 */
+function updateGeologyBoreholeTransforms(): void {
+  renderGeologyBoreholes()
+}
+
+/** 逐层显隐 / 不透明度 / 配色模式变化：按当前生效样式重建钻孔柱颜色。 */
+function updateGeologyBoreholeStyles(): void {
+  renderGeologyBoreholes()
+}
+
+function updateGeologyModelMatrices(): void {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !geologyEnuFrame) return
+  for (const rt of geologyStrataRuntime) {
+    if (!rt.model) continue
+    rt.model.modelMatrix = buildGeologyModelMatrix(
+      Cesium,
+      geologyEnuFrame,
+      geologyExplode.value,
+      geologyZScale.value,
+    )
+  }
+  viewer.scene.requestRender()
+}
+
+function assignGeologyShader(rt: GeologyStratumRuntime): void {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !rt.model) return
+  const ui = geologyStrataUi.value[rt.uiIndex]
+  if (!ui) return
+  const bundle = createGeologyShader(Cesium, {
+    color: ui.color,
+    opacity: ui.opacity,
+    roughness: ui.roughness,
+    uvScale: ui.uvScale,
+    useTexture: rt.useTexture,
+    texture: rt.texturePixels,
+  })
+  const oldShader = rt.shader
+  rt.shader = bundle.shader
+  rt.shaderTranslucent = bundle.translucent
+  rt.model.customShader = bundle.shader
+  if (oldShader) {
+    try {
+      if (!oldShader.isDestroyed()) oldShader.destroy()
+    } catch {
+      // ignore
+    }
+  }
+  viewer.scene.requestRender()
+}
+
+async function loadOneGeologyStratum(
+  rt: GeologyStratumRuntime,
+  generation: number,
+  signal: AbortSignal,
+): Promise<void> {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !geologyEnuFrame) return
+  const ui = geologyStrataUi.value[rt.uiIndex]
+  if (!ui) return
+  ui.pending = true
+  const fillMode = ui.requestedFillMode
+  let useTexture = false
+  let texturePixels: GeologyTexturePixels | null = null
+  let degraded = ui.degraded
+  let degradedReason = ui.degradedReason
+  // 1) 贴图准备（纯色跳过；失败自动降级纯色并记录 warning，不阻塞模型）
+  if (fillMode !== 'solid' && rt.style.texture) {
+    try {
+      const textureUrl = await prepareGeologyTextureUrl(
+        rt.style.texture,
+        fillMode,
+        ui.color,
+        signal,
+      )
+      if (generation !== geologyGeneration || unmounted) return
+      texturePixels = await loadGeologyTexturePixels(textureUrl, signal)
+      if (generation !== geologyGeneration || unmounted) return
+      useTexture = true
+    } catch (err) {
+      if (isAbortError(err)) return
+      if (generation !== geologyGeneration || unmounted) return
+      degraded = true
+      degradedReason = `贴图加载失败，已自动降级为纯色（${errMessage(err)}）`
+      addGeologyWarning(`地层「${ui.stratumName}」${degradedReason}`)
+    }
+  }
+  if (generation !== geologyGeneration || unmounted || !Cesium || !viewer || viewer.isDestroyed()) {
+    return
+  }
+  ui.degraded = degraded
+  ui.degradedReason = degradedReason
+  // 贴图失败 → 生效填充模式降级为 solid（期望模式保留在 requestedFillMode）
+  ui.fillMode = useTexture ? fillMode : 'solid'
+  rt.texturePixels = texturePixels
+  rt.useTexture = useTexture
+  // 2) 自定义着色器（纯色 / 贴图 / 底色+花纹）
+  let bundle: ReturnType<typeof createGeologyShader>
+  try {
+    bundle = createGeologyShader(Cesium, {
+      color: ui.color,
+      opacity: ui.opacity,
+      roughness: ui.roughness,
+      uvScale: ui.uvScale,
+      useTexture,
+      texture: texturePixels,
+    })
+  } catch (err) {
+    ui.pending = false
+    ui.error = errMessage(err)
+    geologyFailedStrata.value += 1
+    addGeologyWarning(`地层「${ui.stratumName}」着色器创建失败：${ui.error}`)
+    return
+  }
+  // 3) 加载 GLB：forwardAxis=X / upAxis=Y 使 glTF (+X 东, +Y 上, -Z 北) 对齐 ENU
+  try {
+    const model = await Cesium.Model.fromGltfAsync({
+      url: rt.manifest.glbUrl,
+      modelMatrix: buildGeologyModelMatrix(
+        Cesium,
+        geologyEnuFrame,
+        geologyExplode.value,
+        geologyZScale.value,
+      ),
+      forwardAxis: Cesium.Axis.X,
+      upAxis: Cesium.Axis.Y,
+      backFaceCulling: false,
+      allowPicking: true,
+      customShader: bundle.shader,
+      id: { geologyPick: true, geologyStratumIndex: rt.uiIndex },
+    })
+    if (generation !== geologyGeneration || unmounted || !viewer || viewer.isDestroyed()) {
+      try {
+        model.destroy()
+      } catch {
+        // ignore
+      }
+      try {
+        bundle.shader.destroy()
+      } catch {
+        // ignore
+      }
+      return
+    }
+    model.id = { geologyPick: true, geologyStratumIndex: rt.uiIndex }
+    model.show = ui.visible && ui.opacity > 0.001
+    viewer.scene.primitives.add(model)
+    rt.model = model
+    rt.shader = bundle.shader
+    rt.shaderTranslucent = bundle.translucent
+    ui.hasModel = true
+    ui.loaded = true
+    ui.pending = false
+    ui.error = ''
+    geologyLoadedStrata.value += 1
+    viewer.scene.requestRender()
+  } catch (err) {
+    try {
+      bundle.shader.destroy()
+    } catch {
+      // ignore
+    }
+    if (generation !== geologyGeneration || unmounted || isAbortError(err)) return
+    ui.pending = false
+    ui.loaded = false
+    ui.hasModel = false
+    ui.error = errMessage(err)
+    geologyFailedStrata.value += 1
+    addGeologyWarning(`地层「${ui.stratumName}」GLB 加载失败：${ui.error}`)
+  }
+}
+
+async function loadGeologyStrata(generation: number, signal: AbortSignal): Promise<void> {
+  const tasks = geologyStrataRuntime.map((rt) => loadOneGeologyStratum(rt, generation, signal))
+  await Promise.all(tasks)
+}
+
+async function loadActiveGeology(): Promise<void> {
+  if (!ready.value || !Cesium || !viewer || viewer.isDestroyed() || unmounted) return
+  const layer = activeGeologyLayer.value
+  const generation = ++geologyGeneration
+  geologyStyleGeneration += 1
+  abortGeologyRequests()
+  teardownGeology()
+  geologyLayerName.value = layer?.name || ''
+  if (!layer) {
+    if (!activeGravityLayer.value) applySceneCameraFallback()
+    return
+  }
+  const manifestUrl = buildGeologyManifestUrl(layer)
+  geologyManifestUrl = manifestUrl
+  geologyLoading.value = true
+  geologyError.value = ''
+  const controller = new AbortController()
+  geologyAbort = controller
+  try {
+    const rawManifest = await fetchGeologyJson(manifestUrl, controller.signal, '地质模型 manifest')
+    if (generation !== geologyGeneration || unmounted) return
+    const manifest = normalizeGeologyManifest(rawManifest, manifestUrl)
+    const origin = resolveGeologyOrigin(manifest, layer.bbox ?? null)
+
+    // 钻孔数据：宽容加载（缺失 / 失败仅提示，不阻塞地层模型）
+    let boreholes: GeologyBorehole[] = []
+    const boreholesUrl = buildGeologyBoreholesUrl(manifestUrl)
+    if (boreholesUrl) {
+      try {
+        const rawBoreholes = await fetchGeologyJson(boreholesUrl, controller.signal, '钻孔数据')
+        if (generation !== geologyGeneration || unmounted) return
+        boreholes = normalizeGeologyBoreholes(rawBoreholes, manifest).boreholes
+      } catch (err) {
+        if (isAbortError(err)) return
+        if (generation !== geologyGeneration || unmounted) return
+        addGeologyWarning(`钻孔数据加载失败，已跳过 3D 钻孔柱：${errMessage(err)}`)
+      }
+    }
+    if (generation !== geologyGeneration || unmounted) return
+
+    // 样式上下文：图层 styleJson / 管理端方案 / 内置兜底
+    let context: GeologyRenderContext
+    try {
+      context = await loadGeologyRenderContext(layer, manifest, controller.signal)
+    } catch (err) {
+      if (isAbortError(err)) return
+      context = {
+        style: { ...DEFAULT_GEOLOGY_STYLE, layerOverrides: {} },
+        rules: BUILTIN_FALLBACK_RULES,
+        texturesById: new Map(),
+        scheme: null,
+        source: 'fallback',
+        note: '样式上下文加载失败：已使用内置地质纯色方案兜底。',
+        usingFallback: true,
+      }
+      addGeologyWarning(`样式上下文加载失败：${errMessage(err)}；已使用内置纯色兜底`)
+    }
+    if (generation !== geologyGeneration || unmounted) return
+
+    geologyManifest.value = manifest
+    geologyContext = context
+    geologyOrigin = origin
+    geologyEnuFrame = createGeologyEnuFrame(Cesium, origin)
+    geologyBoreholes = boreholes
+    geologyBbox = resolveGeologyEnuBbox(manifest, boreholes)
+    geologyLayerName.value = layer.name || manifest.name || '地质模型'
+    geologyDisplayMode.value = context.style.displayMode === 'solid' ? 'solid' : 'scheme'
+    geologyZScale.value = clampNumber(
+      context.style.verticalExaggeration,
+      GEOLOGY_ZSCALE_MIN,
+      GEOLOGY_ZSCALE_MAX,
+    )
+    geologyExplode.value = 0
+    geologyBoreholesVisible.value = true
+    geologyGlobeOpacity.value = GEOLOGY_DEFAULT_GLOBE_OPACITY
+    geologySchemeSource.value = context.source
+    geologySchemeName.value = context.scheme?.name || ''
+    geologyUsingFallback.value = context.usingFallback
+    geologyContextNote.value = context.note
+    if (!manifest.originValid) {
+      addGeologyWarning('manifest 未提供有效 origin，已回退到图层范围中心作为锚点')
+    }
+    if (manifest.strata.length === 0) {
+      addGeologyWarning('manifest 未包含地层 GLB（strata 为空）')
+    }
+    if (visibleGeologyLayers.value.length > 1) {
+      addGeologyWarning(
+        `当前有 ${visibleGeologyLayers.value.length} 个可见地质图层，仅渲染第一个「${layer.name}」`,
+      )
+    }
+    applyGeologySceneState()
+    fitGeologyCamera(true)
+    buildGeologyRuntime(context)
+    renderGeologyBoreholes()
+    await loadGeologyStrata(generation, controller.signal)
+    if (generation !== geologyGeneration || unmounted) return
+    if (geologyStrataRuntime.length > 0 && geologyLoadedStrata.value === 0) {
+      geologyReady.value = false
+      geologyError.value = '地质模型地层加载失败：所有地层 GLB 均未能载入'
+      restoreGeologySceneState()
+    } else {
+      geologyReady.value = true
+      geologyError.value = ''
+      fitGeologyCamera()
+    }
+    geologyLoading.value = false
+    viewer.scene.requestRender()
+  } catch (err) {
+    if (generation !== geologyGeneration || unmounted || isAbortError(err)) return
+    geologyLoading.value = false
+    geologyReady.value = false
+    geologyError.value = `地质模型加载失败：${errMessage(err)}`
+    geologyManifest.value = null
+    geologyContext = null
+    disposeGeologyModels()
+    clearGeologyBoreholes()
+    restoreGeologySceneState()
+  } finally {
+    if (geologyAbort === controller) geologyAbort = null
+  }
+}
+
+function retryGeology(): void {
+  if (unmounted) return
+  void loadActiveGeology()
+}
+
+async function refreshStratumShader(rt: GeologyStratumRuntime, seq: number): Promise<void> {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  const ui = geologyStrataUi.value[rt.uiIndex]
+  if (!ui) return
+  let useTexture = false
+  let texturePixels: GeologyTexturePixels | null = null
+  let degraded = ui.degraded
+  let degradedReason = ui.degradedReason
+  const requestedFillMode = ui.requestedFillMode
+  if (requestedFillMode !== 'solid' && rt.style.texture) {
+    try {
+      const textureUrl = await prepareGeologyTextureUrl(rt.style.texture, requestedFillMode, ui.color)
+      if (seq !== geologyStyleGeneration || unmounted) return
+      texturePixels = await loadGeologyTexturePixels(textureUrl)
+      if (seq !== geologyStyleGeneration || unmounted) return
+      useTexture = true
+    } catch (err) {
+      if (seq !== geologyStyleGeneration || unmounted) return
+      degraded = true
+      degradedReason = `贴图加载失败，已自动降级为纯色（${errMessage(err)}）`
+      addGeologyWarning(`地层「${ui.stratumName}」${degradedReason}`)
+    }
+  }
+  if (seq !== geologyStyleGeneration || unmounted) return
+  ui.degraded = degraded
+  ui.degradedReason = degradedReason
+  ui.fillMode = useTexture ? requestedFillMode : 'solid'
+  rt.texturePixels = texturePixels
+  rt.useTexture = useTexture
+  if (rt.model) assignGeologyShader(rt)
+}
+
+async function applyGeologyDisplayMode(): Promise<void> {
+  const context = geologyContext
+  const manifest = geologyManifest.value
+  if (!context || !manifest || !Cesium || !viewer || viewer.isDestroyed()) return
+  const seq = ++geologyStyleGeneration
+  const mode = geologyDisplayMode.value
+  geologyPick.value = null
+  const tasks: Promise<void>[] = []
+  for (const rt of geologyStrataRuntime) {
+    const ui = geologyStrataUi.value[rt.uiIndex]
+    if (!ui) continue
+    const style = resolveGeologyStratumStyle(
+      rt.manifest,
+      context.rules,
+      context.texturesById,
+      mode,
+      context.style.layerOverrides,
+      rt.uiIndex,
+    )
+    rt.style = style
+    ui.color = style.color
+    ui.fillMode = style.degraded ? 'solid' : style.fillMode
+    ui.requestedFillMode = style.fillMode
+    ui.textureId = style.textureId
+    ui.uvScale = style.uvScale
+    ui.roughness = style.roughness
+    ui.matched = style.matched
+    ui.degraded = style.degraded
+    ui.degradedReason = style.degradedReason
+    ui.ruleLabel = geologyRuleLabel(style.rule)
+    tasks.push(refreshStratumShader(rt, seq))
+  }
+  updateGeologyBoreholeStyles()
+  await Promise.all(tasks)
+  if (seq !== geologyStyleGeneration || unmounted) return
+  viewer.scene.requestRender()
+}
+
+function toggleGeologyMode(): void {
+  geologyDisplayMode.value = geologyDisplayMode.value === 'scheme' ? 'solid' : 'scheme'
+  void applyGeologyDisplayMode()
+}
+
+function onGeologyZScaleInput(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  geologyZScale.value = clampNumber(value, GEOLOGY_ZSCALE_MIN, GEOLOGY_ZSCALE_MAX)
+}
+
+function onGeologyExplodeInput(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  geologyExplode.value = clampNumber(value, 0, GEOLOGY_EXPLODE_MAX)
+}
+
+function onGeologyGlobeOpacityInput(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  geologyGlobeOpacity.value = clampNumber(
+    value,
+    GEOLOGY_GLOBE_OPACITY_MIN,
+    GEOLOGY_GLOBE_OPACITY_MAX,
+  )
+}
+
+function onGeologyStratumVisible(index: number, event: Event): void {
+  const rt = geologyStrataRuntime[index]
+  const ui = geologyStrataUi.value[index]
+  if (!rt || !ui) return
+  const checked = (event.target as HTMLInputElement).checked
+  ui.visible = checked
+  if (rt.model) rt.model.show = checked && ui.opacity > 0.001
+  updateGeologyBoreholeStyles()
+  viewer?.scene.requestRender()
+}
+
+function onGeologyStratumOpacityInput(index: number, event: Event): void {
+  const rt = geologyStrataRuntime[index]
+  const ui = geologyStrataUi.value[index]
+  if (!rt || !ui) return
+  const value = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  const opacity = clampNumber(value, 0, 1)
+  ui.opacity = opacity
+  if (rt.model) rt.model.show = ui.visible && opacity > 0.001
+  if (rt.shader && rt.model) {
+    const translucent = opacity < 1
+    if (rt.shaderTranslucent === translucent) {
+      try {
+        rt.shader.setUniform('u_opacity', opacity)
+      } catch {
+        assignGeologyShader(rt)
+      }
+    } else {
+      // 跨越 opacity=1 阈值：透明/不透明通道切换需重建 CustomShader
+      assignGeologyShader(rt)
+    }
+  }
+  updateGeologyBoreholeStyles()
+  viewer?.scene.requestRender()
+}
+
+function toggleGeologyBoreholes(): void {
+  geologyBoreholesVisible.value = !geologyBoreholesVisible.value
+}
+
+function closeGeologyPick(): void {
+  geologyPick.value = null
+}
+
+// ---------------------------------------------------------------------------
+// geology：点查（地层模型 / 钻孔柱）与调试定位
+// ---------------------------------------------------------------------------
+function buildStratumPick(rt: GeologyStratumRuntime): GeologyStratumPickInfo | null {
+  const ui = geologyStrataUi.value[rt.uiIndex]
+  if (!ui) return null
+  return {
+    kind: 'stratum',
+    layerId: activeGeologyLayer.value?.id ?? '',
+    layerName: geologyLayerName.value,
+    manifestName: geologyManifest.value?.name || '',
+    index: rt.manifest.index,
+    stratumCode: ui.stratumCode,
+    stratumName: ui.stratumName,
+    lithologyCode: ui.lithologyCode,
+    description: ui.description,
+    color: ui.color,
+    fillMode: ui.fillMode,
+    textureId: ui.textureId,
+    opacity: ui.opacity,
+    roughness: ui.roughness,
+    matched: ui.matched,
+    degraded: ui.degraded,
+    degradedReason: ui.degradedReason,
+    rule: rt.style.rule,
+    topElevation: rt.manifest.topElevation,
+    bottomElevation: rt.manifest.bottomElevation,
+    thickness: rt.manifest.averageThickness,
+    holeCount: rt.manifest.holeCount,
+    displayMode: geologyDisplayMode.value,
+    source: geologySchemeSource.value,
+    loaded: ui.loaded,
+  }
+}
+
+function buildBoreholePick(entry: GeologyBoreholeEntry): GeologyBoreholePickInfo {
+  const hole = entry.hole
+  const stratum = entry.stratum
+  const display = resolveBoreholeStratumDisplay(stratum, entry.stratumIndex)
+  return {
+    kind: 'borehole',
+    layerId: activeGeologyLayer.value?.id ?? '',
+    layerName: geologyLayerName.value,
+    manifestName: geologyManifest.value?.name || '',
+    holeId: hole.holeId,
+    holeName: hole.holeName || hole.holeId,
+    holeType: hole.holeType,
+    lng: hole.lng,
+    lat: hole.lat,
+    elevation: hole.elevation,
+    totalDepth: hole.totalDepth,
+    layerSeq: stratum.layerSeq,
+    topDepth: stratum.topDepth,
+    bottomDepth: stratum.bottomDepth,
+    stratumCode: stratum.stratumCode,
+    stratumName: stratum.stratumName,
+    lithologyCode: stratum.lithologyCode,
+    description: stratum.description,
+    color: display.color,
+    fillMode: display.fillMode,
+    textureId: display.textureId,
+    opacity: display.opacity,
+    roughness: display.roughness,
+    matched: display.matched,
+    degraded: display.degraded,
+    degradedReason: display.degradedReason,
+    rule: display.rule,
+    topElevation: stratum.topElevation,
+    bottomElevation: stratum.bottomElevation,
+    thickness: stratum.thickness,
+    geologicAge: stratum.geologicAge,
+    genesis: stratum.genesis,
+    strata: hole.strata,
+    displayMode: geologyDisplayMode.value,
+    source: geologySchemeSource.value,
+  }
+}
+
+function resolveGeologyPickFromPicked(picked: unknown): GeologyPickState | null {
+  if (!picked || typeof picked !== 'object' || !Cesium) return null
+  const record = picked as { id?: unknown; primitive?: unknown }
+  const id = record.id
+  if (isGeologyPickModelMeta(id)) {
+    const rt = geologyStrataRuntime[id.geologyStratumIndex]
+    if (rt && rt.model) return buildStratumPick(rt)
+  }
+  const primitive = record.primitive
+  if (primitive) {
+    for (const rt of geologyStrataRuntime) {
+      if (rt.model && rt.model === primitive) return buildStratumPick(rt)
+    }
+  }
+  const tryBorehole = (candidate: unknown): GeologyPickState | null => {
+    // Primitive 拾取：picked.id 为 GeometryInstance 的字符串 id
+    if (typeof candidate === 'string') {
+      const entry = geologyBoreholePickMap.get(candidate)
+      if (entry) return buildBoreholePick(entry)
+    }
+    if (candidate instanceof Cesium!.Entity) {
+      const entry = geologyBoreholePickMap.get(candidate.id)
+      if (entry) return buildBoreholePick(entry)
+    }
+    return null
+  }
+  return tryBorehole(id) ?? tryBorehole(primitive)
+}
+
+function projectWorldToCanvas(world: import('cesium').Cartesian3): { x: number; y: number } | null {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return null
+  try {
+    const position = Cesium.SceneTransforms.worldToWindowCoordinates(
+      viewer.scene,
+      world,
+      new Cesium.Cartesian2(),
+    )
+    if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null
+    return { x: position.x, y: position.y }
+  } catch {
+    return null
+  }
+}
+
+function boreholeWorldTopBottom(
+  entry: GeologyBoreholeEntry,
+  zScale: number,
+): [import('cesium').Cartesian3, import('cesium').Cartesian3] {
+  const frame = geologyEnuFrame!
+  const top = geologyLocalToWorld(
+    Cesium!,
+    frame,
+    entry.hole.local.x,
+    entry.topY * zScale,
+    entry.hole.local.z,
+  )
+  const bottom = geologyLocalToWorld(
+    Cesium!,
+    frame,
+    entry.hole.local.x,
+    entry.bottomY * zScale,
+    entry.hole.local.z,
+  )
+  return [top, bottom]
+}
+
+function distanceToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const lenSq = dx * dx + dy * dy
+  let t = lenSq > 0 ? ((px - ax) * dx + (py - ay) * dy) / lenSq : 0
+  t = Math.max(0, Math.min(1, t))
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+}
+
+/**
+ * 钻孔柱屏幕近邻拾取：钻孔柱很细，且可能位于半透明地层之后（scene.pick 会先命中地层），
+ * 因此按投影线段距离 + 像素半径判定，保证点击钻孔柱（或调试定位点）时稳定命中。
+ */
+function findBoreholeAtCanvasPosition(
+  position: import('cesium').Cartesian2,
+): GeologyBoreholeEntry | null {
+  if (
+    !Cesium ||
+    !viewer ||
+    viewer.isDestroyed() ||
+    !geologyBoreholesVisible.value ||
+    !geologyEnuFrame ||
+    !geologyBoreholeEntries.length
+  ) {
+    return null
+  }
+  const zScale = geologyZScale.value
+  const radius = geologyBoreholeRadius(geologyBbox)
+  let best: { entry: GeologyBoreholeEntry; distance: number } | null = null
+  for (const entry of geologyBoreholeEntries) {
+    const display = resolveBoreholeStratumDisplay(entry.stratum, entry.stratumIndex)
+    if (!display.visible || display.opacity <= 0.001) continue
+    const centerWorld = boreholeWorldCenter(Cesium, entry.hole, entry.topY, entry.bottomY, zScale)
+    const center = projectWorldToCanvas(centerWorld)
+    const [topWorld, bottomWorld] = boreholeWorldTopBottom(entry, zScale)
+    const top = projectWorldToCanvas(topWorld) ?? center
+    const bottom = projectWorldToCanvas(bottomWorld) ?? center
+    if (!top || !bottom || !center) continue
+    let pixelRadius = 2
+    try {
+      const eastWorld = Cesium.Matrix4.multiplyByPoint(
+        geologyEnuFrame,
+        new Cesium.Cartesian3(
+          entry.hole.local.x + radius,
+          -entry.hole.local.z,
+          ((entry.topY + entry.bottomY) / 2) * zScale,
+        ),
+        new Cesium.Cartesian3(),
+      )
+      const eastPoint = projectWorldToCanvas(eastWorld)
+      if (eastPoint) {
+        pixelRadius = Math.max(
+          2,
+          Math.hypot(eastPoint.x - center.x, eastPoint.y - center.y),
+        )
+      }
+    } catch {
+      pixelRadius = 2
+    }
+    const distance = distanceToSegment(
+      position.x,
+      position.y,
+      top.x,
+      top.y,
+      bottom.x,
+      bottom.y,
+    )
+    const threshold = Math.max(5, pixelRadius * 1.6 + 2)
+    if (distance <= threshold && (!best || distance < best.distance)) {
+      best = { entry, distance }
+    }
+  }
+  return best?.entry ?? null
+}
+
+function pickGeologyAt(
+  position: import('cesium').Cartesian2,
+  skipBoreholeProximity = false,
+): { hit: GeologyPickState | null; picked: unknown } {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !geologyReady.value) {
+    return { hit: null, picked: undefined }
+  }
+  if (!skipBoreholeProximity) {
+    const boreholeEntry = findBoreholeAtCanvasPosition(position)
+    if (boreholeEntry) return { hit: buildBoreholePick(boreholeEntry), picked: undefined }
+  }
+  let picked: unknown
+  try {
+    picked = viewer.scene.pick(position)
+  } catch {
+    picked = undefined
+  }
+  let hit = resolveGeologyPickFromPicked(picked)
+  if (hit) return { hit, picked }
+  // 点击到 3D Tiles 白模时保留其原有优先级（不穿透到其后的地质体）
+  if (picked && isTilesFeatureLike(picked)) return { hit: null, picked }
+  // 地表半透明时，地下地质体 / 钻孔柱可能被地球深度遮挡：临时隐藏 globe 再拾取一次
+  const globe = viewer.scene.globe
+  const wasShown = globe.show
+  if (wasShown) {
+    let underground: unknown
+    try {
+      globe.show = false
+      underground = viewer.scene.pick(position)
+    } catch {
+      underground = undefined
+    } finally {
+      globe.show = wasShown
+      viewer.scene.requestRender()
+    }
+    hit = resolveGeologyPickFromPicked(underground)
+    if (hit) return { hit, picked: underground }
+  }
+  return { hit: null, picked }
+}
+
+function tryGeologyPickAt(position: import('cesium').Cartesian2): boolean {
+  if (!geologyReady.value) return false
+  const result = pickGeologyAt(position)
+  if (!result.hit) return false
+  geologyPick.value = result.hit
+  gravityPick.value = null
+  clearHighlight()
+  closeFeaturePopup()
+  viewer?.scene.requestRender()
+  return true
+}
+
+function scanClientPointForPick(
+  candidates: import('cesium').Cartesian3[],
+  matches: (hit: GeologyPickState) => boolean,
+  skipBoreholeProximity = false,
+): { x: number; y: number } | null {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !geologyReady.value) return null
+  const rect = viewer.scene.canvas.getBoundingClientRect()
+  const sceneCanvas = viewer.scene.canvas
+  const scan = (): { x: number; y: number } | null => {
+    for (const world of candidates) {
+      const canvasPoint = projectWorldToCanvas(world)
+      if (!canvasPoint) continue
+      if (
+        canvasPoint.x < 0 ||
+        canvasPoint.y < 0 ||
+        canvasPoint.x > rect.width ||
+        canvasPoint.y > rect.height
+      ) {
+        continue
+      }
+      const result = pickGeologyAt(
+        new Cesium!.Cartesian2(canvasPoint.x, canvasPoint.y),
+        skipBoreholeProximity,
+      )
+      if (result.hit && matches(result.hit)) {
+        const client = { x: rect.left + canvasPoint.x, y: rect.top + canvasPoint.y }
+        // 避开被控制面板 / 弹窗覆盖的区域，保证真实鼠标点击能落到 canvas 上
+        const topElement = document.elementFromPoint(client.x, client.y)
+        if (topElement && topElement !== sceneCanvas) continue
+        return client
+      }
+    }
+    return null
+  }
+  let found = scan()
+  if (found) return found
+  // 地下地质体：保持 globe 隐藏扫描一轮，避免每个候选点重复切换
+  const globe = viewer.scene.globe
+  const wasShown = globe.show
+  if (wasShown) {
+    try {
+      globe.show = false
+      found = scan()
+    } catch {
+      found = null
+    } finally {
+      globe.show = wasShown
+      viewer.scene.requestRender()
+    }
+  }
+  return found
+}
+
+/** 调试定位：返回一个可点击到指定地层的客户端坐标（用于 E2E 稳定拾取）。 */
+function screenPointForStratum(stratumCode: string): { x: number; y: number } | null {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !geologyReady.value) return null
+  const rt = geologyStratumRuntimeByCode.get(stratumCode)
+  if (!rt || !rt.model || !geologyBbox || !geologyEnuFrame || !geologyOrigin) return null
+  // 优先使用单层自身包围盒（下部地层可能收窄）；缺省回退全局 bbox
+  const bbox = resolveStratumEnuBounds(rt.manifest) ?? geologyBbox
+  const frame = geologyEnuFrame
+  const cx = (bbox.minX + bbox.maxX) / 2
+  const cz = (bbox.minZ + bbox.maxZ) / 2
+  const hx = Math.max(0.5, (bbox.maxX - bbox.minX) / 2)
+  const hz = Math.max(0.5, (bbox.maxZ - bbox.minZ) / 2)
+  let yTop = bbox.maxY
+  let yBottom = bbox.minY
+  if (rt.manifest.topElevation !== null && rt.manifest.bottomElevation !== null) {
+    yTop = rt.manifest.topElevation - geologyOrigin.alt
+    yBottom = rt.manifest.bottomElevation - geologyOrigin.alt
+  }
+  if (!Number.isFinite(yTop) || !Number.isFinite(yBottom) || yTop <= yBottom) {
+    yTop = geologyBbox.maxY
+    yBottom = geologyBbox.minY
+  }
+  const ys = [yTop - 0.02, (yTop + yBottom) / 2, yBottom + 0.02]
+  // 侧立面在屏幕上的可见区域通常只有几像素宽：必须采样到非常贴近包围盒边界的位置，
+  // 否则射线会先穿过上方地层。±0.999 用于命中东 / 西 / 南 / 北侧立面。
+  const fractions = [-0.999, -0.7, -0.35, 0, 0.35, 0.7, 0.999]
+  const candidates: import('cesium').Cartesian3[] = []
+  for (const y of ys) {
+    for (const fx of fractions) {
+      for (const fz of fractions) {
+        candidates.push(
+          geologyLocalToWorld(Cesium, frame, cx + hx * fx, y, cz + hz * fz),
+        )
+      }
+    }
+    // 四边中点（立面）与四角
+    for (const [fx, fz] of [
+      [0.999, 0],
+      [-0.999, 0],
+      [0, 0.999],
+      [0, -0.999],
+      [0.999, 0.999],
+      [0.999, -0.999],
+      [-0.999, 0.999],
+      [-0.999, -0.999],
+    ]) {
+      candidates.push(geologyLocalToWorld(Cesium, frame, cx + hx * fx, y, cz + hz * fz))
+    }
+  }
+  candidates.push(Cesium.Cartesian3.clone(rt.model.boundingSphere.center))
+  return scanClientPointForPick(
+    candidates,
+    (hit) => hit.kind === 'stratum' && hit.stratumCode === stratumCode,
+    true,
+  )
+}
+
+/** 调试定位：返回一个可点击到指定钻孔柱的客户端坐标（用于 E2E 稳定拾取）。 */
+function screenPointForBorehole(holeId: string): { x: number; y: number } | null {
+  if (
+    !Cesium ||
+    !viewer ||
+    viewer.isDestroyed() ||
+    !geologyReady.value ||
+    !geologyEnuFrame ||
+    !geologyBoreholesVisible.value
+  ) {
+    return null
+  }
+  const zScale = geologyZScale.value
+  const entries = geologyBoreholeEntries.filter((entry) => entry.hole.holeId === holeId)
+  if (!entries.length) return null
+  const rect = viewer.scene.canvas.getBoundingClientRect()
+  const candidates: Array<{ x: number; y: number }> = []
+  for (const entry of entries) {
+    const display = resolveBoreholeStratumDisplay(entry.stratum, entry.stratumIndex)
+    if (!display.visible || display.opacity <= 0.001) continue
+    const center = projectWorldToCanvas(
+      boreholeWorldCenter(Cesium, entry.hole, entry.topY, entry.bottomY, zScale),
+    )
+    if (center) candidates.push(center)
+    const [topWorld, bottomWorld] = boreholeWorldTopBottom(entry, zScale)
+    const top = projectWorldToCanvas(topWorld)
+    const bottom = projectWorldToCanvas(bottomWorld)
+    if (top) candidates.push(top)
+    if (bottom) candidates.push(bottom)
+  }
+  for (const point of candidates) {
+    if (point.x < 0 || point.y < 0 || point.x > rect.width || point.y > rect.height) continue
+    const picked = findBoreholeAtCanvasPosition(new Cesium.Cartesian2(point.x, point.y))
+    if (picked && picked.hole.holeId === holeId) {
+      const client = { x: rect.left + point.x, y: rect.top + point.y }
+      const topElement = document.elementFromPoint(client.x, client.y)
+      if (topElement && topElement !== viewer.scene.canvas) continue
+      return client
+    }
+  }
+  return null
+}
+
+function pickAtClient(clientX: number, clientY: number): GeologyPickState | null {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return null
+  const rect = viewer.scene.canvas.getBoundingClientRect()
+  handleSceneClick(new Cesium.Cartesian2(clientX - rect.left, clientY - rect.top))
+  return geologyPick.value
+}
+
+function installGeologyDebugHandle(): void {
+  if (typeof window === 'undefined') return
+  const handle: GeologyDebugApi = {
+    getState: () => getComponentState(),
+    getViewer: () => viewer,
+    getCesium: () => Cesium,
+    pickAt: pickAtClient,
+    screenPointForStratum,
+    screenPointForBorehole,
+    retry: retryGeology,
+  }
+  geologyDebugHandle = handle
+  ;(window as unknown as { __gisGeologyCesiumDebug?: GeologyDebugApi }).__gisGeologyCesiumDebug =
+    handle
+}
+
+function removeGeologyDebugHandle(): void {
+  if (typeof window === 'undefined') return
+  const host = window as unknown as { __gisGeologyCesiumDebug?: GeologyDebugApi }
+  if (host.__gisGeologyCesiumDebug === geologyDebugHandle) {
+    try {
+      delete host.__gisGeologyCesiumDebug
+    } catch {
+      host.__gisGeologyCesiumDebug = undefined
+    }
+  }
+  geologyDebugHandle = null
+}
+
 function handleSceneClick(position: import('cesium').Cartesian2) {
   if (!viewer || viewer.isDestroyed()) return
+  if (tryGeologyPickAt(position)) return
+  if (geologyPick.value) geologyPick.value = null
   if (tryGravityPickAt(position)) return
   handlePicked(viewer.scene.pick(position))
 }
@@ -1532,11 +3203,13 @@ async function initScene() {
     handleSceneClick(movement.position)
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 
+  installGeologyDebugHandle()
   ready.value = true
   engineLoading.value = false
   emit('ready')
   void refreshSceneLayers()
   void loadActiveGravity()
+  void loadActiveGeology()
 }
 
 // ---------------------------------------------------------------------------
@@ -1544,6 +3217,8 @@ async function initScene() {
 // ---------------------------------------------------------------------------
 watch(isLight, () => {
   applySceneTheme()
+  // applySceneTheme 会恢复 depthTestAgainstTerrain=true；地质激活时需在其后重新应用地下视图状态
+  if (geologySceneApplied) applyGeologySceneOverrides()
   if (gravityReady.value && gravityMode.value === '3d') {
     // 3D 轮廓线颜色跟随主题重建
     if (!renderGravityForCurrentMode()) return
@@ -1600,48 +3275,33 @@ watch(gravityMode, () => {
   if (tilesetMap.size === 0) fitGravityCamera(true)
 })
 
+// ---------------------------------------------------------------------------
+// geology watchers
+// ---------------------------------------------------------------------------
+watch(geologyLayerSignature, () => {
+  if (ready.value) void loadActiveGeology()
+})
+watch(geologyZScale, () => {
+  updateGeologyModelMatrices()
+  updateGeologyBoreholeTransforms()
+})
+watch(geologyExplode, () => {
+  updateGeologyModelMatrices()
+})
+watch(geologyBoreholesVisible, (visible) => {
+  if (geologyBoreholePrimitive) geologyBoreholePrimitive.show = visible
+  viewer?.scene.requestRender()
+})
+watch(geologyGlobeOpacity, () => {
+  if (geologySceneApplied) applyGeologySceneOverrides()
+})
+
 onMounted(() => {
   void initScene()
 })
 
-onBeforeUnmount(() => {
-  unmounted = true
-  refreshSeq += 1
-  gravityGeneration += 1
-  gravityFrameSeq += 1
-  abortGravityRequests()
-  stopGravityPlayback()
-  clearGravityPlayTimer()
-  gravityPick.value = null
-  gravityFrameCache.clear()
-  clearHighlight()
-  try {
-    clickHandler?.destroy()
-  } catch {
-    // ignore
-  }
-  clickHandler = null
-  try {
-    if (viewer && !viewer.isDestroyed()) viewer.destroy()
-  } catch {
-    // ignore
-  }
-  viewer = null
-  Cesium = null
-  tilesetMap.clear()
-  osmLayer = null
-  gravity2dDataSource = null
-  gravity3dDataSource = null
-  gravityRectMaterial = null
-})
-
-defineExpose({
-  flyToBbox,
-  resetCamera,
-  handlePicked,
-  pickFeatureAt,
-  retryGravity,
-  getState: () => ({
+function getComponentState() {
+  return {
     ready: ready.value,
     layerLoading: layerLoading.value,
     tilesetCount: tilesetMap.size,
@@ -1682,7 +3342,105 @@ defineExpose({
       speed: gravitySpeed.value,
       loop: gravityLoop.value,
     },
-  }),
+    geology: {
+      ready: geologyReady.value,
+      loading: geologyLoading.value,
+      error: geologyError.value,
+      manifestUrl: geologyManifestUrl,
+      layer: activeGeologyLayer.value
+        ? {
+            id: activeGeologyLayer.value.id,
+            slug: activeGeologyLayer.value.slug,
+            name: activeGeologyLayer.value.name,
+            serviceUrl: activeGeologyLayer.value.serviceUrl || '',
+            styleVersion: activeGeologyLayer.value.styleVersion,
+            bbox: activeGeologyLayer.value.bbox ?? null,
+          }
+        : null,
+      layerName: geologyLayerName.value,
+      manifestName: geologyManifest.value?.name || '',
+      mode: geologyDisplayMode.value,
+      displayMode: geologyDisplayMode.value,
+      zScale: geologyZScale.value,
+      explode: geologyExplode.value,
+      boreholesVisible: geologyBoreholesVisible.value,
+      globeOpacity: geologyGlobeOpacity.value,
+      strataCount: geologyStrataUi.value.length,
+      loadedStrata: geologyLoadedStrata.value,
+      failedStrata: geologyFailedStrata.value,
+      boreholeCount: geologyBoreholeCount.value,
+      boreholesRendered: geologyBoreholeRendered.value,
+      pick: geologyPick.value ? { ...geologyPick.value } : null,
+      schemeSource: geologySchemeSource.value,
+      schemeName: geologySchemeName.value,
+      usingFallback: geologyUsingFallback.value,
+      contextNote: geologyContextNote.value,
+      warnings: [...geologyWarnings.value],
+      degradedStrata: geologyDegradedStrata.value,
+      degradedCount: geologyDegradedStrata.value.length,
+      visibleCount: geologyVisibleCount.value,
+      strata: geologyStrataUi.value.map((item) => ({ ...item })),
+      origin: geologyOrigin ? { ...geologyOrigin } : null,
+      bboxEnu: geologyBbox ? { ...geologyBbox } : null,
+      globeTranslucent: Boolean(
+        viewer && !viewer.isDestroyed() && viewer.scene.globe.translucency.enabled,
+      ),
+      collisionDetection:
+        viewer && !viewer.isDestroyed()
+          ? viewer.scene.screenSpaceCameraController.enableCollisionDetection
+          : null,
+      cameraFitKey: geologyCameraFitKey,
+      debug: Boolean(geologyDebugHandle),
+    },
+  }
+}
+
+onBeforeUnmount(() => {
+  unmounted = true
+  refreshSeq += 1
+  gravityGeneration += 1
+  gravityFrameSeq += 1
+  geologyGeneration += 1
+  geologyStyleGeneration += 1
+  abortGravityRequests()
+  abortGeologyRequests()
+  stopGravityPlayback()
+  clearGravityPlayTimer()
+  gravityPick.value = null
+  gravityFrameCache.clear()
+  clearHighlight()
+  removeGeologyDebugHandle()
+  teardownGeology()
+  geologyBoreholePrimitive = null
+  geologyBoreholes = []
+  try {
+    clickHandler?.destroy()
+  } catch {
+    // ignore
+  }
+  clickHandler = null
+  try {
+    if (viewer && !viewer.isDestroyed()) viewer.destroy()
+  } catch {
+    // ignore
+  }
+  viewer = null
+  Cesium = null
+  tilesetMap.clear()
+  osmLayer = null
+  gravity2dDataSource = null
+  gravity3dDataSource = null
+  gravityRectMaterial = null
+})
+
+defineExpose({
+  flyToBbox,
+  resetCamera,
+  handlePicked,
+  pickFeatureAt,
+  retryGravity,
+  retryGeology,
+  getState: getComponentState,
   getViewer: () => viewer,
 })
 </script>
@@ -1703,7 +3461,33 @@ defineExpose({
     :data-gravity-time-varying="gravityTimeVarying ? 'true' : 'false'"
     :data-gravity-relief-cells="gravityReliefCells"
     :data-gravity-downsampled="gravityDownsampled ? 'true' : 'false'"
-    aria-label="Cesium 三维与重力数据场景"
+    data-geology-workbench
+    data-geology-engine="cesium"
+    :data-geology-theme="isLight ? 'light' : 'dark'"
+    :data-geology-ready="geologyReady ? 'true' : 'false'"
+    :data-geology-loading="geologyLoading ? 'true' : 'false'"
+    :data-geology-mode="geologyDisplayMode"
+    :data-geology-strata-count="geologyStrataCount"
+    :data-geology-loaded-strata="geologyLoadedStrata"
+    :data-geology-failed-strata="geologyFailedStrata"
+    :data-geology-visible-count="geologyVisibleCount"
+    :data-geology-borehole-count="geologyBoreholeCount"
+    :data-geology-boreholes-count="geologyBoreholeCount"
+    :data-geology-boreholes-visible="geologyBoreholesVisible ? 'true' : 'false'"
+    :data-geology-degraded-count="geologyDegradedStrata.length"
+    :data-geology-warning-count="geologyWarnings.length"
+    :data-geology-z-scale="geologyZScale"
+    :data-geology-explode-state="geologyExplode"
+    :data-geology-globe-opacity-state="geologyGlobeOpacity"
+    :data-geology-layer="String(activeGeologyLayer?.id ?? '')"
+    :data-geology-layer-id="activeGeologyLayer?.id ?? ''"
+    :data-geology-layer-count="visibleGeologyLayers.length"
+    :data-geology-manifest-url="geologyManifestUrl"
+    :data-geology-scheme-source="geologySchemeSource"
+    :data-geology-using-fallback="geologyUsingFallback ? 'true' : 'false'"
+    :data-geology-error="geologyError ? 'true' : 'false'"
+    :data-geology-error-message="geologyError"
+    aria-label="Cesium 三维、重力数据与地质模型场景"
   >
     <div ref="containerRef" class="gis-cesium-container h-full w-full" />
 
@@ -1749,7 +3533,7 @@ defineExpose({
       </NAlert>
     </div>
 
-    <!-- 3D 空态卡片：没有可见的地形 / 3D Tiles / 重力数据图层 -->
+    <!-- 3D 空态卡片：没有可见的地形 / 3D Tiles / 重力数据 / 地质模型图层 -->
     <div
       v-if="ready && !hasVisible3dLayers && !layerLoading"
       class="gis-scene-empty absolute inset-x-4 top-1/2 z-10 mx-auto max-w-md -translate-y-1/2 rounded-lg border border-cyan-500/20 bg-[#0b1120]/85 px-4 py-4 text-center text-xs leading-relaxed text-slate-300 shadow-lg backdrop-blur"
@@ -1758,7 +3542,7 @@ defineExpose({
     >
       <div class="gis-scene-empty-title text-sm font-semibold text-cyan-200">暂无可预览的三维场景图层</div>
       <p class="mt-1.5 mb-0">
-        当前没有可见的地形、3D Tiles 或重力数据图层。请在左侧勾选 terrain / 3D Tiles / gravity_field 图层后再查看 Cesium 场景。
+        当前没有可见的地形、3D Tiles、重力数据或地质模型图层。请在左侧勾选 terrain / 3D Tiles / gravity_field / geology_model 图层后再查看 Cesium 场景。
       </p>
       <div v-if="showSwitchOpenLayers" class="mt-3 flex justify-center">
         <button
@@ -1778,7 +3562,10 @@ defineExpose({
     <aside
       v-if="showGravityUi"
       class="gis-gravity-panel absolute right-3 top-12 z-20 flex max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-lg border shadow-xl backdrop-blur"
-      :class="{ 'gis-gravity-panel--with-player': gravityTimeVarying }"
+      :class="{
+        'gis-gravity-panel--with-player': gravityTimeVarying,
+        'gis-gravity-panel--with-geology': showGeologyUi,
+      }"
       data-gravity-panel
       aria-label="重力数据控制面板"
     >
@@ -2027,10 +3814,339 @@ defineExpose({
       </div>
     </aside>
 
+    <!-- 地质模型控制面板（左侧；重力面板固定在右侧，二者互不遮挡） -->
+    <aside
+      v-if="showGeologyUi"
+      class="gis-geology-panel absolute left-3 top-12 z-20 flex max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-lg border shadow-xl backdrop-blur"
+      :class="{
+        'gis-geology-panel--with-gravity': showGravityUi,
+        'gis-geology-panel--with-legend': Boolean(gravityManifest && gravityReady),
+      }"
+      data-geology-panel
+      :data-geology-mode="geologyDisplayMode"
+      aria-label="地质模型控制面板"
+    >
+      <div class="gis-geology-panel-head flex shrink-0 items-start justify-between gap-2 px-3 py-2">
+        <div class="min-w-0">
+          <div class="gis-geology-kicker font-mono-code text-[10px] uppercase tracking-[0.12em]">
+            地质模型
+          </div>
+          <div class="gis-geology-name truncate text-sm font-semibold">
+            {{ geologyLayerName || geologyManifest?.name || '地质模型' }}
+          </div>
+        </div>
+        <span
+          v-if="geologyReady"
+          class="gis-geology-state is-ready mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+        >READY</span>
+        <span
+          v-else-if="geologyError"
+          class="gis-geology-state is-error mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+        >ERROR</span>
+        <span
+          v-else
+          class="gis-geology-state mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+        >LOADING</span>
+      </div>
+
+      <div
+        v-if="geologyLoading"
+        class="gis-geology-loading flex shrink-0 items-center gap-2"
+        data-geology-loading
+        role="status"
+      >
+        <NSpin size="small" />
+        <span>{{ geologyLoadingLabel }}</span>
+      </div>
+
+      <div
+        v-if="geologyError"
+        class="gis-geology-error shrink-0"
+        data-geology-error
+        role="alert"
+      >
+        <div class="flex items-start gap-2">
+          <NIcon class="mt-0.5 shrink-0 text-sm"><WarningOutline /></NIcon>
+          <div class="min-w-0 space-y-1">
+            <div class="font-medium">地质模型加载失败</div>
+            <div class="break-words text-[11px] leading-relaxed">{{ geologyError }}</div>
+            <button
+              type="button"
+              class="gis-geology-retry mt-1"
+              data-geology-retry
+              @click="retryGeology"
+            >重试</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="gis-geology-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2.5">
+        <!-- manifest 摘要 -->
+        <div v-if="geologyManifest" class="gis-geology-summary">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+            <span class="gis-geology-title truncate text-[13px] font-semibold">
+              {{ geologyManifest.name || geologyLayerName || '地质模型' }}
+            </span>
+            <span class="gis-geology-unit font-mono-code text-xs">v{{ geologyManifest.schemaVersion }}</span>
+          </div>
+          <div v-if="geologyOriginText" class="gis-geology-sub mt-0.5 font-mono-code text-[10px] leading-relaxed">
+            {{ geologyOriginText }}
+          </div>
+          <div class="gis-geology-meta mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px]">
+            <span>地层 <b class="font-mono-code" data-geology-strata-loaded>{{ geologyLoadedStrata }} / {{ geologyStrataCount }}</b></span>
+            <span v-if="geologyFailedStrata > 0" class="gis-geology-warn">失败 <b class="font-mono-code">{{ geologyFailedStrata }}</b></span>
+            <span>钻孔 <b class="font-mono-code">{{ geologyBoreholeCount }}</b></span>
+          </div>
+          <div class="gis-geology-meta mt-0.5 text-[11px]">
+            配色：{{ geologySchemeName || '—' }}
+            <span class="gis-geology-muted">· {{ geologySchemeSourceLabel }}</span>
+          </div>
+          <div v-if="geologyUsingFallback" class="gis-geology-warn mt-0.5 text-[10px] leading-relaxed" data-geology-fallback>
+            方案未生效：当前使用内置兜底纯色规则（未登录公开浏览或方案库不可用）。
+          </div>
+          <div v-if="geologyContextNote" class="gis-geology-muted mt-0.5 text-[10px] leading-relaxed">
+            {{ geologyContextNote }}
+          </div>
+        </div>
+
+        <!-- 告警（钻孔缺失 / 贴图降级 / GLB 失败等） -->
+        <div v-if="geologyWarnings.length" class="gis-geology-warnings" data-geology-warnings>
+          <div
+            v-for="(message, index) in geologyWarnings"
+            :key="index"
+            class="gis-geology-warning"
+            data-geology-warning
+          >{{ message }}</div>
+        </div>
+
+        <template v-if="geologyManifest">
+          <!-- 配色模式：scheme / solid -->
+          <div class="gis-geology-section">
+            <div class="gis-geology-section-head">
+              <span>配色模式</span>
+              <span class="gis-geology-muted font-mono-code text-[10px]">
+                {{ geologyDisplayMode === 'scheme' ? 'SCHEME' : 'SOLID' }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="gis-geology-mode-btn mt-1.5"
+              :class="{ 'is-solid': geologyDisplayMode === 'solid' }"
+              :data-geology-mode-btn="geologyDisplayMode"
+              :data-geology-mode-target="geologyDisplayMode === 'scheme' ? 'solid' : 'scheme'"
+              :aria-pressed="geologyDisplayMode === 'solid' ? 'true' : 'false'"
+              :aria-label="`当前${geologyDisplayMode === 'scheme' ? '配色方案' : '纯色模式'}，点击切换到${geologyModeTargetLabel}`"
+              @click="toggleGeologyMode"
+            >
+              <span class="gis-geology-mode-track"><span class="gis-geology-mode-dot" /></span>
+              <span class="gis-geology-mode-current">
+                {{ geologyDisplayMode === 'scheme' ? '配色方案' : '纯色模式' }}
+              </span>
+              <span class="gis-geology-mode-hint">切换到{{ geologyModeTargetLabel }}</span>
+            </button>
+            <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
+              配色方案按方案规则显示纯色 / 贴图 / 底色+花纹；纯色模式忽略贴图，仅使用每层生效颜色。贴图失败会自动降级纯色。
+            </div>
+          </div>
+
+          <!-- Z-Scale 与垂直爆炸 -->
+          <div class="gis-geology-section">
+            <div class="gis-geology-section-head">
+              <span>Z-Scale 垂直放大</span>
+              <span class="gis-geology-muted font-mono-code text-[10px]" data-geology-zscale-value>{{ geologyZScale.toFixed(2) }}×</span>
+            </div>
+            <input
+              type="range"
+              class="gis-geology-range mt-1 w-full"
+              data-geology-zscale
+              :min="GEOLOGY_ZSCALE_MIN"
+              :max="GEOLOGY_ZSCALE_MAX"
+              step="0.05"
+              aria-label="Z-Scale 垂直放大"
+              :value="geologyZScale"
+              @input="onGeologyZScaleInput"
+            >
+            <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
+              仅拉伸局部 +Y（高度）方向；钻孔柱位置与长度同步缩放。
+            </div>
+          </div>
+
+          <div class="gis-geology-section">
+            <div class="gis-geology-section-head">
+              <span>垂直爆炸</span>
+              <span class="gis-geology-muted font-mono-code text-[10px]" data-geology-explode-value>{{ geologyExplode.toFixed(0) }} m</span>
+            </div>
+            <input
+              type="range"
+              class="gis-geology-range mt-1 w-full"
+              data-geology-explode
+              min="0"
+              :max="GEOLOGY_EXPLODE_MAX"
+              step="1"
+              aria-label="垂直爆炸位移"
+              :value="geologyExplode"
+              @input="onGeologyExplodeInput"
+            >
+            <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
+              沿局部 +Y（天向）逐层抬升地层模型，不移动钻孔柱。
+            </div>
+          </div>
+
+          <!-- 地表半透明与钻孔柱 -->
+          <div class="gis-geology-section">
+            <div class="gis-geology-section-head">
+              <span>地表半透明</span>
+              <span class="gis-geology-muted font-mono-code text-[10px]" data-geology-globe-opacity-value>{{ Math.round(geologyGlobeOpacity * 100) }}%</span>
+            </div>
+            <input
+              type="range"
+              class="gis-geology-range mt-1 w-full"
+              data-geology-globe-opacity
+              :min="GEOLOGY_GLOBE_OPACITY_MIN"
+              :max="GEOLOGY_GLOBE_OPACITY_MAX"
+              step="0.01"
+              aria-label="地表半透明程度"
+              :value="geologyGlobeOpacity"
+              @input="onGeologyGlobeOpacityInput"
+            >
+            <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
+              开启地表半透明并关闭相机碰撞检测，可旋转 / 缩放进入地下查看地层。
+            </div>
+            <div class="mt-2 flex items-center justify-between gap-2">
+              <span class="text-[11px]">3D 钻孔柱</span>
+              <button
+                type="button"
+                class="gis-geology-toggle"
+                :class="{ 'is-on': geologyBoreholesVisible }"
+                role="switch"
+                data-geology-boreholes-toggle
+                :aria-checked="geologyBoreholesVisible ? 'true' : 'false'"
+                :aria-label="geologyBoreholesVisible ? '隐藏 3D 钻孔柱' : '显示 3D 钻孔柱'"
+                @click="toggleGeologyBoreholes"
+              >
+                <span class="gis-geology-switch-track"><span class="gis-geology-switch-dot" /></span>
+                <span class="font-mono-code text-[10px]">{{ geologyBoreholesVisible ? 'ON' : 'OFF' }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 地层列表 -->
+          <div class="gis-geology-section">
+            <div class="gis-geology-section-head">
+              <span>地层（{{ geologyStrataCount }}）</span>
+              <span class="gis-geology-muted font-mono-code text-[10px]">
+                {{ geologyLoadedStrata }} / {{ geologyStrataCount }} 已加载
+              </span>
+            </div>
+            <div v-if="geologyStrataCount === 0" class="gis-geology-muted mt-1.5 text-[11px] leading-relaxed">
+              清单未包含地层 GLB，暂无可渲染地层。
+            </div>
+            <div
+              v-for="(stratum, index) in geologyStrataUi"
+              :key="`${stratum.stratumCode}:${index}`"
+              class="gis-geology-stratum"
+              :class="{
+                'is-hidden': !stratum.visible,
+                'is-error': Boolean(stratum.error),
+                'is-degraded': stratum.degraded,
+              }"
+              :data-geology-stratum="stratum.stratumCode"
+              :data-geology-stratum-index="index"
+              :data-geology-stratum-loaded="stratum.loaded ? 'true' : 'false'"
+              :data-geology-stratum-degraded="stratum.degraded ? 'true' : 'false'"
+              :data-geology-stratum-state="geologyStratumState(stratum)"
+              :data-geology-stratum-color="stratum.color"
+              :data-geology-stratum-fill-mode="stratum.fillMode"
+              :data-geology-stratum-requested-fill-mode="stratum.requestedFillMode"
+              :data-geology-stratum-name="stratum.stratumName"
+            >
+              <div class="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  class="gis-geology-check shrink-0"
+                  :data-geology-stratum-visible="stratum.stratumCode"
+                  :data-geology-stratum-visible-index="index"
+                  :data-geology-stratum-index="index"
+                  :checked="stratum.visible"
+                  :aria-label="`显示地层 ${stratum.stratumName}`"
+                  @change="onGeologyStratumVisible(index, $event)"
+                >
+                <span
+                  class="gis-geology-swatch shrink-0"
+                  :style="{ background: stratum.color }"
+                  :data-geology-stratum-swatch="stratum.stratumCode"
+                  :data-color="stratum.color"
+                  aria-hidden="true"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="truncate text-[12px] font-medium" :title="stratum.stratumName">{{ stratum.stratumName }}</span>
+                    <span class="gis-geology-code shrink-0 font-mono-code text-[10px]">{{ stratum.stratumCode }}</span>
+                  </div>
+                  <div class="gis-geology-stratum-meta flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px]">
+                    <span>{{ GEOLOGY_FILL_MODE_LABELS[stratum.requestedFillMode] }}</span>
+                    <span v-if="stratum.matched">· {{ stratum.ruleLabel }}</span>
+                    <span v-else>· 兜底色</span>
+                    <span v-if="stratum.degraded" class="gis-geology-warn" :title="stratum.degradedReason">· 已降级纯色</span>
+                    <span v-if="stratum.pending" class="gis-geology-muted">· 加载中…</span>
+                    <span v-else-if="stratum.error" class="gis-geology-error-text" :title="stratum.error">· 加载失败</span>
+                    <span v-else-if="!stratum.loaded" class="gis-geology-muted">· 未加载</span>
+                  </div>
+                </div>
+              </div>
+              <div class="mt-1 flex items-center gap-2 pl-[22px]">
+                <span class="gis-geology-muted shrink-0 text-[10px]">不透明度</span>
+                <input
+                  type="range"
+                  class="gis-geology-range gis-geology-stratum-opacity min-w-0 flex-1"
+                  :data-geology-stratum-opacity="stratum.stratumCode"
+                  :data-geology-stratum-opacity-index="index"
+                  :data-geology-stratum-index="index"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  :aria-label="`${stratum.stratumName} 不透明度`"
+                  :value="stratum.opacity"
+                  @input="onGeologyStratumOpacityInput(index, $event)"
+                >
+                <span class="gis-geology-muted w-8 shrink-0 text-right font-mono-code text-[10px]">
+                  {{ Math.round(stratum.opacity * 100) }}%
+                </span>
+              </div>
+              <div
+                v-if="stratum.degraded"
+                class="gis-geology-degrade mt-1 pl-[22px] text-[10px] leading-relaxed"
+                :data-geology-degraded="stratum.degraded ? stratum.stratumCode : undefined"
+                data-geology-degraded-reason
+              >
+                {{ stratum.degradedReason || '贴图不可用，已降级纯色' }}
+              </div>
+              <div
+                v-else-if="stratum.error"
+                class="gis-geology-error-text mt-1 pl-[22px] text-[10px] leading-relaxed"
+                data-geology-stratum-error
+              >
+                {{ stratum.error }}
+              </div>
+            </div>
+          </div>
+
+          <div class="gis-geology-hint">
+            左键点击地层或钻孔柱查看属性（优先于重力与白模点查）；开启地表半透明后可旋转进入地下；重置视角回到当前地质体适配视角。
+          </div>
+        </template>
+
+        <div v-else-if="!geologyError" class="gis-geology-muted py-3 text-[11px] leading-relaxed">
+          正在准备地质模型…
+        </div>
+      </div>
+    </aside>
+
     <!-- 鼠标点查卡片 -->
     <div
       v-if="gravityPick"
       class="gis-gravity-pick absolute z-30 overflow-hidden rounded-lg border shadow-2xl backdrop-blur"
+      :class="{ 'gis-gravity-pick--with-geology': showGeologyUi }"
       data-gravity-pick
       role="dialog"
       aria-label="重力数据点查结果"
@@ -2086,11 +4202,179 @@ defineExpose({
       </div>
     </div>
 
+    <!-- 地质模型点查卡片（地层 / 钻孔柱） -->
+    <div
+      v-if="geologyPick"
+      class="gis-geology-pick absolute z-30 overflow-hidden rounded-lg border shadow-2xl backdrop-blur"
+      :class="{ 'gis-geology-pick--with-gravity': showGravityUi }"
+      data-geology-pick
+      :data-geology-pick-kind="geologyPick.kind"
+      :data-geology-pick-code="geologyPick.stratumCode"
+      :data-geology-pick-hole="geologyPickBorehole?.holeId"
+      :data-geology-pick-name="geologyPick.stratumName"
+      :data-geology-pick-fill-mode="geologyPick.fillMode"
+      :data-geology-pick-degraded="geologyPick.degraded ? 'true' : 'false'"
+      :data-geology-pick-rule="geologyPick.rule ? geologyRuleLabel(geologyPick.rule) : 'fallback'"
+      role="dialog"
+      aria-label="地质模型点查结果"
+    >
+      <div class="gis-geology-pick-head flex items-center justify-between gap-2 px-2.5 py-1.5">
+        <span class="gis-geology-kicker font-mono-code text-[10px] uppercase tracking-[0.1em]">
+          {{ geologyPick.kind === 'borehole' ? '钻孔柱点查' : '地层点查' }}
+        </span>
+        <button
+          type="button"
+          class="gis-geology-close"
+          data-geology-pick-close
+          aria-label="关闭地质点查"
+          title="关闭"
+          @click="closeGeologyPick"
+        >
+          <NIcon><CloseOutline /></NIcon>
+        </button>
+      </div>
+      <div class="gis-geology-pick-body px-2.5 pb-2.5 pt-1">
+        <div class="flex items-center gap-2">
+          <span class="gis-geology-pick-dot shrink-0" :style="{ background: geologyPick.color }" />
+          <span class="gis-geology-pick-title truncate text-sm font-semibold" data-geology-pick-title>
+            {{ geologyPick.stratumName || geologyPick.stratumCode }}
+          </span>
+          <span class="gis-geology-code shrink-0 font-mono-code text-[10px]">{{ geologyPick.stratumCode }}</span>
+        </div>
+        <div class="gis-geology-pick-sub mt-0.5 text-[11px] leading-relaxed">
+          {{ geologyPick.layerName || geologyPick.manifestName || '地质模型' }}
+          <template v-if="geologyPickBorehole">
+            · 钻孔 {{ geologyPickBorehole.holeName }}（{{ geologyPickBorehole.holeId }}）
+          </template>
+        </div>
+
+        <div class="gis-geology-pick-rows mt-1.5">
+          <template v-if="geologyPickBorehole">
+            <div class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">钻孔编号</span>
+              <span class="gis-geology-popup-value font-mono-code" data-geology-pick-hole-id>{{ geologyPickBorehole.holeId }}</span>
+            </div>
+            <div class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">钻孔名称 / 类型</span>
+              <span class="gis-geology-popup-value">{{ geologyPickBorehole.holeName }} · {{ geologyPickBorehole.holeType || '—' }}</span>
+            </div>
+            <div class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">孔口高程 / 孔深</span>
+              <span class="gis-geology-popup-value font-mono-code">
+                {{ formatGeologyNumber(geologyPickBorehole.elevation, 1, 'm') }} / {{ formatGeologyNumber(geologyPickBorehole.totalDepth, 1, 'm') }}
+              </span>
+            </div>
+            <div class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">孔位经纬度</span>
+              <span class="gis-geology-popup-value font-mono-code">
+                {{ geologyPickBorehole.lng !== null && geologyPickBorehole.lat !== null ? `${geologyPickBorehole.lng.toFixed(5)}°, ${geologyPickBorehole.lat.toFixed(5)}°` : '—' }}
+              </span>
+            </div>
+          </template>
+          <div class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">地层名称 / 编码</span>
+            <span class="gis-geology-popup-value">{{ geologyPick.stratumName }} · <span class="font-mono-code">{{ geologyPick.stratumCode }}</span></span>
+          </div>
+          <div class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">岩性</span>
+            <span class="gis-geology-popup-value">{{ geologyPick.lithologyCode || '—' }}</span>
+          </div>
+          <template v-if="geologyPickBorehole">
+            <div class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">层顶 / 层底埋深</span>
+              <span class="gis-geology-popup-value font-mono-code">
+                {{ formatGeologyNumber(geologyPickBorehole.topDepth, 2, 'm') }} / {{ formatGeologyNumber(geologyPickBorehole.bottomDepth, 2, 'm') }}
+              </span>
+            </div>
+            <div class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">层厚</span>
+              <span class="gis-geology-popup-value font-mono-code">{{ formatGeologyNumber(geologyPickBorehole.thickness, 2, 'm') }}</span>
+            </div>
+            <div v-if="geologyPickBorehole.geologicAge || geologyPickBorehole.genesis" class="gis-geology-popup-row">
+              <span class="gis-geology-popup-label">地质年代 / 成因</span>
+              <span class="gis-geology-popup-value">
+                {{ geologyPickBorehole.geologicAge || '—' }} / {{ geologyPickBorehole.genesis || '—' }}
+              </span>
+            </div>
+          </template>
+          <div class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">层顶 / 层底高程</span>
+            <span class="gis-geology-popup-value font-mono-code">
+              {{ formatGeologyNumber(geologyPick.topElevation, 1, 'm') }} / {{ formatGeologyNumber(geologyPick.bottomElevation, 1, 'm') }}
+            </span>
+          </div>
+          <div v-if="geologyPickStratum" class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">平均厚度 / 钻孔数</span>
+            <span class="gis-geology-popup-value font-mono-code">
+              {{ formatGeologyNumber(geologyPickStratum.thickness, 1, 'm') }} / {{ geologyPickStratum.holeCount ?? '—' }}
+            </span>
+          </div>
+          <div class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">填充 / 颜色</span>
+            <span class="gis-geology-popup-value">
+              <span class="gis-geology-swatch inline-block align-middle" :style="{ background: geologyPick.color }" />
+              {{ GEOLOGY_FILL_MODE_LABELS[geologyPick.fillMode] }}
+              <span class="font-mono-code">{{ geologyPick.color }}</span>
+              <span v-if="geologyPick.degraded" class="gis-geology-warn">（已降级纯色）</span>
+            </span>
+          </div>
+          <div class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">不透明度 / 粗糙度</span>
+            <span class="gis-geology-popup-value font-mono-code">
+              {{ Math.round(geologyPick.opacity * 100) }}% / {{ geologyPick.roughness.toFixed(2) }}
+            </span>
+          </div>
+          <div class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">配色规则</span>
+            <span class="gis-geology-popup-value">
+              {{ geologyPick.rule ? geologyRuleLabel(geologyPick.rule) : '兜底调色板' }}
+              <span v-if="geologyPick.rule" class="gis-geology-muted font-mono-code"> · {{ geologyPick.rule.fillMode }}</span>
+            </span>
+          </div>
+          <div v-if="geologyPick.degraded" class="gis-geology-popup-row">
+            <span class="gis-geology-popup-label">降级原因</span>
+            <span class="gis-geology-popup-value gis-geology-warn">{{ geologyPick.degradedReason || '贴图不可用，已降级纯色' }}</span>
+          </div>
+          <div v-if="geologyPick.description" class="gis-geology-pick-desc mt-1.5 text-[11px] leading-relaxed">
+            {{ geologyPick.description }}
+          </div>
+        </div>
+
+        <div v-if="geologyPickBorehole" class="gis-geology-borehole-strata mt-2">
+          <div class="gis-geology-section-head">
+            <span>全部分层（{{ geologyPickBorehole.strata.length }}）</span>
+            <span class="gis-geology-muted font-mono-code text-[10px]">埋深 m</span>
+          </div>
+          <div
+            v-for="(layer, layerIndex) in geologyPickBorehole.strata"
+            :key="`${layer.layerSeq}:${layerIndex}`"
+            class="gis-geology-borehole-stratum"
+            :class="{ 'is-picked': layer.layerSeq === geologyPickBorehole.layerSeq && layer.stratumCode === geologyPickBorehole.stratumCode }"
+            :data-geology-borehole-stratum="layer.stratumCode"
+          >
+            <span class="gis-geology-swatch shrink-0" :style="{ background: resolveBoreholeStratumDisplay(layer, layerIndex).color }" />
+            <span class="truncate">{{ layer.stratumName }}</span>
+            <span class="gis-geology-code shrink-0 font-mono-code">{{ layer.stratumCode }}</span>
+            <span class="ml-auto shrink-0 font-mono-code">
+              {{ layer.topDepth.toFixed(2) }}–{{ layer.bottomDepth.toFixed(2) }}
+            </span>
+          </div>
+        </div>
+
+        <div class="gis-geology-muted mt-1.5 text-[10px] leading-relaxed">
+          左键点击其他地质体切换点查；点击空白处关闭。
+        </div>
+      </div>
+    </div>
+
     <!-- 色标图例（DOM 悬浮；与渲染共用同一 LUT 与当前值域） -->
     <div
       v-if="gravityManifest && gravityReady && !sceneFeatureOpen"
       class="gis-gravity-legend absolute z-20 rounded-lg border shadow-lg backdrop-blur"
-      :class="{ 'gis-gravity-legend--with-player': gravityTimeVarying }"
+      :class="{
+        'gis-gravity-legend--with-player': gravityTimeVarying,
+        'gis-gravity-legend--with-geology': showGeologyUi,
+      }"
       data-gravity-legend
     >
       <div class="flex items-baseline justify-between gap-2">
@@ -2209,7 +4493,7 @@ defineExpose({
       v-if="ready && !gravityTimeVarying"
       class="gis-scene-hint pointer-events-none absolute bottom-2 right-2 z-10 rounded border border-cyan-500/20 bg-[#0b1120]/80 px-2 py-1 font-mono-code text-[10px] text-slate-400 shadow"
     >
-      {{ gravityManifest ? '左键点击重力数据采样 · bbox 外沿用白模点查' : '左键点击白模要素高亮并查看横向属性表' }}
+      {{ sceneHintText }}
     </div>
 
     <!-- 白模要素横向属性表（复用 GetFeatureInfo 横向属性表样式与交互，保留原行为） -->
@@ -3002,6 +5286,539 @@ html.light .gis-gravity-state.is-ready {
     width: calc(100% - 16px);
     left: 8px;
     top: 52px;
+  }
+}
+
+/* ==========================================================================
+   v1.10 地质模型：控制面板 / 地层列表 / 点查卡片
+   （复用 gravity 主题变量，dark / light 自动适配；不修改既有 gravity 样式）
+   ========================================================================== */
+.gis-geology-panel {
+  width: 280px;
+  left: 12px;
+  top: 48px;
+  max-height: calc(100% - 64px);
+  background: var(--gg-panel-bg);
+  border-color: var(--gg-panel-border);
+  color: var(--gg-text);
+  box-shadow: var(--gg-shadow);
+}
+
+/* 同时存在重力图例（左下）时，为图例留出空间，面板内部滚动 */
+.gis-geology-panel--with-legend {
+  max-height: calc(100% - 172px);
+}
+
+.gis-geology-panel-head {
+  border-bottom: 1px solid var(--gg-border-soft);
+}
+
+.gis-geology-kicker {
+  color: var(--gg-accent);
+}
+
+.gis-geology-name {
+  color: var(--gg-text-strong);
+}
+
+.gis-geology-state {
+  background: var(--gg-accent-soft);
+  color: var(--gg-accent);
+}
+
+.gis-geology-state.is-ready {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+}
+
+.gis-geology-state.is-error {
+  background: var(--gg-error-bg);
+  color: var(--gg-error-text);
+}
+
+html.light .gis-geology-state.is-ready {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+
+.gis-geology-loading {
+  margin: 8px 12px 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--gg-accent-soft);
+  color: var(--gg-accent);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.gis-geology-error {
+  margin: 8px 12px 0;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-error-border);
+  background: var(--gg-error-bg);
+  color: var(--gg-error-text);
+  font-size: 11px;
+}
+
+.gis-geology-retry {
+  padding: 3px 10px;
+  border-radius: 5px;
+  border: 1px solid var(--gg-error-border);
+  background: rgba(248, 113, 113, 0.16);
+  color: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.gis-geology-retry:hover {
+  background: rgba(248, 113, 113, 0.28);
+}
+
+.gis-geology-summary {
+  padding-bottom: 9px;
+  border-bottom: 1px dashed var(--gg-border-soft);
+}
+
+.gis-geology-title {
+  color: var(--gg-text-strong);
+}
+
+.gis-geology-unit {
+  color: var(--gg-accent);
+}
+
+.gis-geology-sub,
+.gis-geology-muted {
+  color: var(--gg-muted);
+}
+
+.gis-geology-meta {
+  color: var(--gg-text);
+}
+
+.gis-geology-meta b {
+  color: var(--gg-text-strong);
+  font-weight: 600;
+}
+
+.gis-geology-warn {
+  color: var(--gg-warn);
+}
+
+.gis-geology-error-text {
+  color: var(--gg-error-text);
+}
+
+.gis-geology-degrade {
+  color: var(--gg-warn);
+  overflow-wrap: anywhere;
+}
+
+.gis-geology-stratum.is-degraded {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.gis-geology-warnings {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(120, 53, 15, 0.18);
+}
+
+html.light .gis-geology-warnings {
+  background: rgba(254, 243, 199, 0.9);
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+.gis-geology-warning {
+  color: var(--gg-warn);
+  font-size: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.gis-geology-warning + .gis-geology-warning {
+  margin-top: 3px;
+}
+
+.gis-geology-section {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--gg-border-soft);
+}
+
+.gis-geology-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--gg-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 配色模式切换按钮 */
+.gis-geology-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border-soft);
+  background: var(--gg-control-bg);
+  color: var(--gg-text);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.gis-geology-mode-btn:hover {
+  border-color: var(--gg-accent);
+  color: var(--gg-text-strong);
+}
+
+.gis-geology-mode-btn.is-solid {
+  border-color: var(--gg-accent);
+  box-shadow: inset 0 0 0 1px var(--gg-accent-soft);
+}
+
+.gis-geology-mode-track {
+  position: relative;
+  display: inline-block;
+  width: 28px;
+  height: 15px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--gg-accent-soft);
+  border: 1px solid var(--gg-border-soft);
+  transition: background 0.15s ease;
+}
+
+.gis-geology-mode-dot {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--gg-accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.gis-geology-mode-btn.is-solid .gis-geology-mode-dot {
+  transform: translateX(13px);
+  background: var(--gg-warn);
+}
+
+.gis-geology-mode-current {
+  flex: none;
+  color: var(--gg-text-strong);
+  font-weight: 600;
+}
+
+.gis-geology-mode-hint {
+  margin-left: auto;
+  color: var(--gg-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* 滑块 */
+.gis-geology-range {
+  height: 18px;
+  accent-color: var(--gg-accent);
+  cursor: pointer;
+  background: transparent;
+}
+
+/* 开关（钻孔柱） */
+.gis-geology-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--gg-border-soft);
+  background: var(--gg-control-bg);
+  color: var(--gg-text);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.gis-geology-toggle:hover,
+.gis-geology-toggle.is-on {
+  border-color: var(--gg-accent);
+  color: var(--gg-text-strong);
+}
+
+.gis-geology-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 26px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--gg-border-soft);
+  transition: background 0.15s ease;
+}
+
+.gis-geology-toggle.is-on .gis-geology-switch-track {
+  background: var(--gg-accent);
+}
+
+.gis-geology-switch-dot {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.gis-geology-toggle.is-on .gis-geology-switch-dot {
+  transform: translateX(12px);
+}
+
+/* 地层列表 */
+.gis-geology-stratum {
+  margin-top: 7px;
+  padding: 6px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--gg-border-soft);
+  background: var(--gg-control-bg);
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.gis-geology-stratum.is-hidden {
+  opacity: 0.55;
+}
+
+.gis-geology-stratum.is-error {
+  border-color: var(--gg-error-border);
+}
+
+.gis-geology-check {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--gg-accent);
+  cursor: pointer;
+}
+
+.gis-geology-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--gg-border-soft);
+}
+
+.gis-geology-code {
+  color: var(--gg-accent);
+}
+
+.gis-geology-stratum-meta {
+  color: var(--gg-muted);
+}
+
+.gis-geology-hint {
+  margin-top: 9px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--gg-border-soft);
+  color: var(--gg-muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+/* 点查卡片：默认在右侧（与左侧地质面板错开）；重力面板可见时居中于两面板之间 */
+.gis-geology-pick {
+  top: 52px;
+  right: 12px;
+  width: 284px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 70px);
+  border-color: var(--gg-panel-border);
+  background: var(--gg-panel-bg);
+  color: var(--gg-text);
+  box-shadow: var(--gg-shadow);
+}
+
+.gis-geology-pick--with-gravity {
+  left: 300px;
+  right: 292px;
+  width: auto;
+  max-width: none;
+}
+
+.gis-geology-pick-head {
+  border-bottom: 1px solid var(--gg-border-soft);
+}
+
+.gis-geology-pick-body {
+  max-height: min(64vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gis-geology-pick-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid var(--gg-border-soft);
+}
+
+.gis-geology-pick-title {
+  color: var(--gg-text-strong);
+  line-height: 1.2;
+}
+
+.gis-geology-pick-sub {
+  color: var(--gg-muted);
+}
+
+.gis-geology-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: var(--gg-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gis-geology-close:hover {
+  color: var(--gg-accent);
+}
+
+.gis-geology-popup-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 1.5px 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.gis-geology-popup-label {
+  flex: none;
+  color: var(--gg-muted);
+}
+
+.gis-geology-popup-value {
+  min-width: 0;
+  color: var(--gg-text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.gis-geology-pick-desc {
+  padding: 5px 7px;
+  border-radius: 5px;
+  border: 1px dashed var(--gg-border-soft);
+  color: var(--gg-text);
+}
+
+.gis-geology-borehole-strata {
+  padding-top: 7px;
+  border-top: 1px dashed var(--gg-border-soft);
+}
+
+.gis-geology-borehole-stratum {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--gg-text);
+}
+
+.gis-geology-borehole-stratum.is-picked {
+  border-color: var(--gg-accent);
+  background: var(--gg-accent-soft);
+}
+
+/* 重力点查卡片在左侧地质面板存在时右移，避免遮挡 */
+.gis-gravity-pick--with-geology {
+  left: 300px;
+}
+
+@media (max-width: 900px) {
+  .gis-geology-pick--with-gravity {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+  }
+  .gis-gravity-pick--with-geology {
+    left: 8px;
+  }
+}
+
+/* 窄容器：地质面板改底部抽屉，重力面板收紧高度，二者上下错开 */
+@media (max-width: 640px) {
+  .gis-geology-panel {
+    left: 8px;
+    right: 8px;
+    top: auto;
+    bottom: 8px;
+    width: auto;
+    max-width: none;
+    max-height: 46%;
+  }
+  .gis-geology-panel--with-legend {
+    max-height: 46%;
+  }
+  .gis-gravity-panel--with-geology {
+    max-height: 42%;
+  }
+  .gis-gravity-legend--with-geology {
+    display: none;
+  }
+  .gis-geology-pick,
+  .gis-geology-pick--with-gravity {
+    left: 8px;
+    right: 8px;
+    top: 52px;
+    width: auto;
+    max-width: none;
+    max-height: 62%;
+  }
+  .gis-geology-pick-body {
+    max-height: 52vh;
+  }
+  .gis-gravity-pick--with-geology {
+    left: 8px;
+    top: 52px;
+  }
+}
+
+@media (max-height: 640px) {
+  .gis-geology-section {
+    margin-top: 7px;
+    padding-top: 7px;
+  }
+  .gis-geology-panel {
+    max-height: calc(100% - 60px);
+  }
+  .gis-geology-panel--with-legend {
+    max-height: calc(100% - 168px);
   }
 }
 </style>

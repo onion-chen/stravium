@@ -9,10 +9,7 @@ import { useTheme } from '@/composables/useTheme'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
 import { copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
-import {
-  collectFeatureInfoColumns,
-  formatFeatureInfoGridTsv,
-} from '@/utils/ogcRequests'
+import { formatFeatureInfoGridTsv } from '@/utils/ogcRequests'
 import type { FeatureInfoFeatureView, FeatureInfoPropertyRow } from '@/utils/ogcRequests'
 import {
   TILES_FEATURE_HIGHLIGHT_COLOR,

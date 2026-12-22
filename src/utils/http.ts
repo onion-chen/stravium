@@ -85,7 +85,7 @@ function handleBusinessError(
     if (code === 50000 || code >= 50000 || (code !== 40101 && !backendMessage)) {
       showErrorMessage(displayMsg, traceId)
     } else if (code === 40001 || code === 40901 || code === 40301 || code === 40401 || code === 41301 || code === 41501 || code === 42901 || code === 40101) {
-      showErrorMessage(displayMsg, code === 50000 ? traceId : undefined)
+      showErrorMessage(displayMsg)
     } else {
       showErrorMessage(displayMsg, traceId)
     }

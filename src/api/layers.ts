@@ -1,4 +1,5 @@
 import { http } from '@/utils/http'
+import type { AxiosRequestConfig } from 'axios'
 import type { PageQuery, PageResult } from '@/types/api'
 import type { GisLayer, LayerVisibility, SaveLayerRequest, ServiceType } from '@/types/domain'
 
@@ -12,8 +13,8 @@ export function listLayers(params: LayerListQuery = {}): Promise<PageResult<GisL
   return http.get<PageResult<GisLayer>>('/api/v1/admin/layers', { params })
 }
 
-export function getLayer(id: number): Promise<GisLayer> {
-  return http.get<GisLayer>(`/api/v1/admin/layers/${id}`)
+export function getLayer(id: number, config?: AxiosRequestConfig): Promise<GisLayer> {
+  return http.get<GisLayer>(`/api/v1/admin/layers/${id}`, config)
 }
 
 export function createLayer(payload: SaveLayerRequest): Promise<GisLayer> {

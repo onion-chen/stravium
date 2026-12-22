@@ -7,6 +7,8 @@
  *     瓦片数 / 文件数 / 模型文件数 / 文件格式 / 几何误差 / 资源版本 / 打包模式 / 总大小 / 瓦片集键；
  *   - 具体展示哪一组由 metaJson 内容（kind / 字段信号）自适应判定，不再依赖已移除的 three_model 类别。
  * - gravity_field：物理量 / 单位 / 网格尺寸 / 是否时变 / 历元数 / 时间范围
+ * - geology：钻孔地质模型（build_geology_model）：钻孔数 / 地层数 / 插值算法 / 网格分辨率 /
+ *   缓冲比例 / 配色方案 / 警告 / 地理锚点 / 高程范围 / 模型产物路径
  *
  * 上游 processor 的字段命名尚未最终冻结，这里统一做健壮解析：
  * 1. camelCase 与 snake_case 互为别名；
@@ -73,6 +75,17 @@ const CONTAINER_KEYS = [
   'gravity_field',
   'gravity',
   'field',
+  'geology',
+  'geologyModel',
+  'geology_model',
+  'geologyMeta',
+  'geology_meta',
+  'geologyInfo',
+  'geology_info',
+  'geologySummary',
+  'geology_summary',
+  'geologyArtifact',
+  'geology_artifact',
   'metadata',
   'meta',
   'data',
@@ -1197,8 +1210,8 @@ function parseFileFormats(meta: JsonRecord): string[] {
   return []
 }
 
-function parseWarningList(meta: JsonRecord): string[] {
-  for (const candidate of collectCandidates(meta, WARNING_ALIASES)) {
+function warningItemsFromCandidates(candidates: unknown[]): string[] {
+  for (const candidate of candidates) {
     const items: string[] = []
     if (typeof candidate === 'string') {
       if (candidate.trim()) items.push(candidate.trim())
@@ -1227,6 +1240,10 @@ function parseWarningList(meta: JsonRecord): string[] {
     if (unique.length > 0) return unique
   }
   return []
+}
+
+function parseWarningList(meta: JsonRecord): string[] {
+  return warningItemsFromCandidates(collectCandidates(meta, WARNING_ALIASES))
 }
 
 function parseTilesModelMetaRecord(meta: JsonRecord): TilesModelMeta {
@@ -1580,6 +1597,714 @@ export function parseGravityFieldMeta(metaJson: unknown): GravityFieldMeta {
     timeRangeStart: start,
     timeRangeEnd: end,
     timeRangeText,
+    hasAny,
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* geology（钻孔地质模型，build_geology_model）                                 */
+/* -------------------------------------------------------------------------- */
+
+export interface GeologyOrigin {
+  lng: number
+  lat: number
+  alt: number | null
+}
+
+export interface GeologyElevationRange {
+  min: number | null
+  max: number | null
+}
+
+export interface GeologyMeta {
+  /** metaJson 中的 kind（通常为 geology_model） */
+  kind: string | null
+  boreholeCount: number | null
+  strataCount: number | null
+  interpolation: string | null
+  gridSize: number | null
+  /** 网格展示文本（`100 × 100`）；缺失返回 `—` */
+  gridText: string
+  bufferRatio: number | null
+  schemeId: number | null
+  schemeName: string | null
+  /** 配色方案展示文本（`#3 · 方案名` / `#3` / `方案名`）；缺失返回 `—` */
+  schemeText: string
+  warnings: string[]
+  origin: GeologyOrigin | null
+  /** 地理锚点展示文本（`lng, lat[, alt m]`）；缺失返回 `—` */
+  originText: string
+  elevationRange: GeologyElevationRange | null
+  /** 高程范围展示文本（`min ~ max m`）；缺失返回 `—` */
+  elevationRangeText: string
+  artifactKey: string | null
+  manifestKey: string | null
+  modelGlb: string | null
+  boreholesFile: string | null
+  surfacesFile: string | null
+  manifestFile: string | null
+  fileCount: number | null
+  totalBytes: number | null
+  /** metaJson 中是否解析到任意 geology 扩展字段 */
+  hasAny: boolean
+}
+
+/**
+ * geology 额外容器：建模参数、网格 / 曲面统计、配色方案对象等。
+ * 仅由 geology 解析器使用（不并入共享 CONTAINER_KEYS，避免影响 model_3d / gravity_field）。
+ */
+const GEOLOGY_EXTRA_CONTAINER_KEYS = [
+  'parameters',
+  'params',
+  'build',
+  'buildInfo',
+  'build_info',
+  'buildParams',
+  'build_params',
+  'modeling',
+  'modelingInfo',
+  'modeling_info',
+  'modelingParams',
+  'modeling_params',
+  'grid',
+  'surfaces',
+  'scheme',
+  'colorScheme',
+  'color_scheme',
+  'palette',
+  'colorPalette',
+  'color_palette',
+  'artifact',
+  'artifacts',
+]
+
+const GEOLOGY_KIND_ALIASES = ['kind', 'modelKind', 'model_kind', 'artifactKind', 'artifact_kind']
+
+const GEOLOGY_GENERATOR_ALIASES = ['generator', 'generatedBy', 'generated_by', 'jobType', 'job_type']
+
+const GEOLOGY_BOREHOLE_COUNT_ALIASES = [
+  'boreholeCount',
+  'holeCount',
+  'boreholesCount',
+  'holesCount',
+  'boreholeTotal',
+  'holeTotal',
+  'numBoreholes',
+  'numHoles',
+  'boreholeNum',
+  'holeNum',
+  'drillholeCount',
+  'drillHoleCount',
+  'boreholes',
+  'holes',
+]
+
+const GEOLOGY_STRATA_COUNT_ALIASES = [
+  'strataCount',
+  'stratumCount',
+  'layerCount',
+  'strataTotal',
+  'stratumTotal',
+  'layerTotal',
+  'numStrata',
+  'numStratum',
+  'numLayers',
+  'strataNum',
+  'stratumNum',
+  'layerNum',
+  'geologyLayerCount',
+  'geologicalLayerCount',
+  'strata',
+  'stratum',
+  'layers',
+]
+
+const GEOLOGY_INTERPOLATION_ALIASES = [
+  'interpolation',
+  'interpolationMethod',
+  'interpolation_method',
+  'interpMethod',
+  'interp_method',
+  'interp',
+  'method',
+  'algorithm',
+]
+
+const GEOLOGY_GRID_SIZE_ALIASES = [
+  'gridSize',
+  'grid_size',
+  'gridResolution',
+  'grid_resolution',
+  'resolution',
+  'gridN',
+  'grid_n',
+]
+
+const GEOLOGY_BUFFER_RATIO_ALIASES = [
+  'bufferRatio',
+  'buffer_ratio',
+  'bufferExtent',
+  'buffer_extent',
+  'buffer',
+  'expansionRatio',
+  'expansion_ratio',
+  'paddingRatio',
+  'padding_ratio',
+]
+
+const GEOLOGY_SCHEME_OBJECT_ALIASES = [
+  'scheme',
+  'colorScheme',
+  'color_scheme',
+  'palette',
+  'colorPalette',
+  'color_palette',
+  'styleScheme',
+  'style_scheme',
+]
+
+const GEOLOGY_SCHEME_ID_ALIASES = [
+  'schemeId',
+  'scheme_id',
+  'colorSchemeId',
+  'color_scheme_id',
+  'paletteId',
+  'palette_id',
+  'styleSchemeId',
+  'style_scheme_id',
+]
+
+const GEOLOGY_SCHEME_NAME_ALIASES = [
+  'schemeName',
+  'scheme_name',
+  'colorSchemeName',
+  'color_scheme_name',
+  'paletteName',
+  'palette_name',
+  'styleSchemeName',
+  'style_scheme_name',
+]
+
+const GEOLOGY_ORIGIN_ALIASES = [
+  'origin',
+  'geoOrigin',
+  'geo_origin',
+  'geographicOrigin',
+  'geographic_origin',
+  'anchor',
+  'anchorPoint',
+  'anchor_point',
+  'geoAnchor',
+  'geo_anchor',
+]
+
+const GEOLOGY_ELEVATION_RANGE_ALIASES = [
+  'elevationRange',
+  'elevation_range',
+  'elevRange',
+  'elev_range',
+  'heightRange',
+  'height_range',
+  'zRange',
+  'z_range',
+  'elevationExtent',
+  'elevation_extent',
+  'elevation',
+]
+
+const GEOLOGY_ELEVATION_MIN_KEYS = [
+  'min',
+  'minimum',
+  'lower',
+  'minElevation',
+  'min_elevation',
+  'elevationMin',
+  'elevation_min',
+  'minHeight',
+  'min_height',
+  'minZ',
+  'min_z',
+  'bottom',
+  'bottomElevation',
+  'bottom_elevation',
+]
+
+const GEOLOGY_ELEVATION_MAX_KEYS = [
+  'max',
+  'maximum',
+  'upper',
+  'maxElevation',
+  'max_elevation',
+  'elevationMax',
+  'elevation_max',
+  'maxHeight',
+  'max_height',
+  'maxZ',
+  'max_z',
+  'top',
+  'topElevation',
+  'top_elevation',
+]
+
+const GEOLOGY_MIN_ELEVATION_ALIASES = [
+  'minElevation',
+  'min_elevation',
+  'elevationMin',
+  'elevation_min',
+  'minHeight',
+  'min_height',
+  'minElevationMeters',
+  'min_elevation_meters',
+]
+
+const GEOLOGY_MAX_ELEVATION_ALIASES = [
+  'maxElevation',
+  'max_elevation',
+  'elevationMax',
+  'elevation_max',
+  'maxHeight',
+  'max_height',
+  'maxElevationMeters',
+  'max_elevation_meters',
+]
+
+const GEOLOGY_ARTIFACT_KEY_ALIASES = [
+  'artifactKey',
+  'artifact_key',
+  'artifactPrefix',
+  'artifact_prefix',
+  'artifactDir',
+  'artifact_dir',
+  'modelPrefix',
+  'model_prefix',
+  'outputPrefix',
+  'output_prefix',
+  'modelKey',
+  'model_key',
+]
+
+const GEOLOGY_MANIFEST_KEY_ALIASES = [
+  'manifestKey',
+  'manifest_key',
+  'manifestPath',
+  'manifest_path',
+  'manifestUrl',
+  'manifest_url',
+]
+
+const GEOLOGY_MODEL_GLB_ALIASES = [
+  'modelGlb',
+  'model_glb',
+  'glbPath',
+  'glb_path',
+  'modelPath',
+  'model_path',
+  'modelFile',
+  'model_file',
+  'modelUrl',
+  'model_url',
+]
+
+const GEOLOGY_BOREHOLES_FILE_ALIASES = [
+  'boreholesFile',
+  'boreholes_file',
+  'boreholesPath',
+  'boreholes_path',
+  'boreholesKey',
+  'boreholes_key',
+]
+
+const GEOLOGY_SURFACES_FILE_ALIASES = [
+  'surfacesFile',
+  'surfaces_file',
+  'surfacesPath',
+  'surfaces_path',
+  'surfacesKey',
+  'surfaces_key',
+]
+
+const GEOLOGY_MANIFEST_FILE_ALIASES = [
+  'manifestFile',
+  'manifest_file',
+  'manifestName',
+  'manifest_name',
+]
+
+const GEOLOGY_FILE_COUNT_ALIASES = [
+  'fileCount',
+  'file_count',
+  'filesCount',
+  'files_count',
+  'numFiles',
+  'num_files',
+  'totalFiles',
+  'total_files',
+]
+
+const GEOLOGY_TOTAL_BYTES_ALIASES = [
+  'totalBytes',
+  'total_bytes',
+  'totalSize',
+  'total_size',
+  'sizeBytes',
+  'size_bytes',
+]
+
+/**
+ * geology 专用候选收集：忽略大小写 / 下划线 / 连字符，根节点优先，再递归 geology 容器
+ * （含 parameters / grid / surfaces / scheme 等）。与共享 collectCandidates 相比，
+ * 额外覆盖建模参数与方案对象，且不受共享容器列表调整影响。
+ */
+function collectGeologyCandidates(root: unknown, aliases: string[], depth = 0): unknown[] {
+  if (!isRecord(root) || depth > MAX_NEST_DEPTH) return []
+  const map = normalizedRecord(root)
+  const out: unknown[] = []
+  const seenAliases = new Set<string>()
+  for (const alias of aliases) {
+    const key = normalizeKey(alias)
+    if (seenAliases.has(key)) continue
+    seenAliases.add(key)
+    if (map.has(key)) {
+      const value = map.get(key)
+      if (value !== null && value !== undefined) out.push(value)
+    }
+  }
+  const seenContainers = new Set<string>()
+  for (const container of [...CONTAINER_KEYS, ...GEOLOGY_EXTRA_CONTAINER_KEYS]) {
+    const key = normalizeKey(container)
+    if (seenContainers.has(key)) continue
+    seenContainers.add(key)
+    const child = map.get(key)
+    if (isRecord(child)) out.push(...collectGeologyCandidates(child, aliases, depth + 1))
+  }
+  return out
+}
+
+function firstGeologyNumber(
+  meta: JsonRecord,
+  aliases: string[],
+  coerce: (value: unknown) => number | null = toNumber,
+): number | null {
+  for (const candidate of collectGeologyCandidates(meta, aliases)) {
+    const num = coerce(candidate)
+    if (num !== null) return num
+  }
+  return null
+}
+
+function firstGeologyText(meta: JsonRecord, aliases: string[]): string | null {
+  for (const candidate of collectGeologyCandidates(meta, aliases)) {
+    const text = extractText(candidate)
+    if (text) return text
+  }
+  return null
+}
+
+function parseGeologyGrid(meta: JsonRecord): { size: number | null; shape: [number, number] | null } {
+  let size: number | null = null
+  for (const candidate of collectGeologyCandidates(meta, GEOLOGY_GRID_SIZE_ALIASES)) {
+    const num = toNumber(candidate)
+    if (num !== null) {
+      size = num
+      break
+    }
+    if (isRecord(candidate)) {
+      const width = toNumber(normalizedLookup(candidate, ['width', 'cols', 'nx']))
+      const height = toNumber(normalizedLookup(candidate, ['height', 'rows', 'ny']))
+      if (width !== null || height !== null) {
+        size = width ?? height
+        break
+      }
+    }
+  }
+
+  let shape: [number, number] | null = null
+  for (const candidate of collectGeologyCandidates(meta, ['grid', 'gridInfo', 'grid_info'])) {
+    if (!isRecord(candidate)) continue
+    const width = toNumber(normalizedLookup(candidate, ['width', 'cols', 'nx']))
+    const height = toNumber(normalizedLookup(candidate, ['height', 'rows', 'ny']))
+    if (width !== null && height !== null) {
+      shape = [width, height]
+      break
+    }
+    const rawShape = normalizedLookup(candidate, ['shape'])
+    if (Array.isArray(rawShape) && rawShape.length >= 2) {
+      const rows = toNumber(rawShape[0])
+      const cols = toNumber(rawShape[1])
+      if (rows !== null && cols !== null) {
+        // 后端 grid.shape 为 [height, width]
+        shape = [cols, rows]
+        break
+      }
+    }
+  }
+
+  if (size === null && shape) size = shape[0]
+  return { size, shape }
+}
+
+function parseGeologyScheme(meta: JsonRecord): { id: number | null; name: string | null } {
+  let id: number | null = null
+  let name: string | null = null
+
+  for (const candidate of collectGeologyCandidates(meta, GEOLOGY_SCHEME_OBJECT_ALIASES)) {
+    if (isRecord(candidate)) {
+      if (id === null) {
+        id =
+          toNumber(normalizedLookup(candidate, GEOLOGY_SCHEME_ID_ALIASES)) ??
+          toNumber(normalizedLookup(candidate, ['id']))
+      }
+      if (name === null) {
+        name =
+          extractText(normalizedLookup(candidate, GEOLOGY_SCHEME_NAME_ALIASES)) ??
+          extractText(normalizedLookup(candidate, ['name', 'title', 'label']))
+      }
+    } else if (typeof candidate === 'string' && candidate.trim()) {
+      if (name === null) name = candidate.trim()
+    } else if (candidate !== null && candidate !== undefined && id === null) {
+      id = toNumber(candidate)
+    }
+  }
+
+  if (id === null) {
+    for (const candidate of collectGeologyCandidates(meta, GEOLOGY_SCHEME_ID_ALIASES)) {
+      const num = toNumber(candidate)
+      if (num !== null) {
+        id = num
+        break
+      }
+    }
+  }
+  if (name === null) {
+    for (const candidate of collectGeologyCandidates(meta, GEOLOGY_SCHEME_NAME_ALIASES)) {
+      const text = extractText(candidate)
+      if (text) {
+        name = text
+        break
+      }
+    }
+  }
+  return { id, name }
+}
+
+function parseGeologyOrigin(meta: JsonRecord): GeologyOrigin | null {
+  for (const candidate of collectGeologyCandidates(meta, GEOLOGY_ORIGIN_ALIASES)) {
+    let lng: number | null = null
+    let lat: number | null = null
+    let alt: number | null = null
+    if (Array.isArray(candidate)) {
+      lng = toNumber(candidate[0])
+      lat = toNumber(candidate[1])
+      if (candidate.length > 2) alt = toNumber(candidate[2])
+    } else if (isRecord(candidate)) {
+      lng = toNumber(normalizedLookup(candidate, ['lng', 'lon', 'longitude', 'x']))
+      lat = toNumber(normalizedLookup(candidate, ['lat', 'latitude', 'y']))
+      alt = toNumber(normalizedLookup(candidate, ['alt', 'altitude', 'elevation', 'height', 'z']))
+    } else if (typeof candidate === 'string') {
+      const matches = candidate.match(NUMBER_GLOBAL_PATTERN)
+      if (matches && matches.length >= 2) {
+        lng = toNumber(matches[0])
+        lat = toNumber(matches[1])
+        if (matches.length > 2) alt = toNumber(matches[2])
+      }
+    }
+    if (lng !== null && lat !== null) return { lng, lat, alt }
+  }
+  return null
+}
+
+function parseGeologyElevationRange(meta: JsonRecord): GeologyElevationRange | null {
+  let min: number | null = null
+  let max: number | null = null
+  let matched = false
+  for (const candidate of collectGeologyCandidates(meta, GEOLOGY_ELEVATION_RANGE_ALIASES)) {
+    if (Array.isArray(candidate)) {
+      const first = toNumber(candidate[0])
+      const second = toNumber(candidate[1])
+      if (first !== null || second !== null) {
+        min = first
+        max = second
+        matched = true
+        break
+      }
+    } else if (isRecord(candidate)) {
+      const first = toNumber(normalizedLookup(candidate, GEOLOGY_ELEVATION_MIN_KEYS))
+      const second = toNumber(normalizedLookup(candidate, GEOLOGY_ELEVATION_MAX_KEYS))
+      if (first !== null || second !== null) {
+        min = first
+        max = second
+        matched = true
+        break
+      }
+    } else if (typeof candidate === 'string') {
+      const matches = candidate.match(NUMBER_GLOBAL_PATTERN)
+      if (matches && matches.length >= 2) {
+        min = toNumber(matches[0])
+        max = toNumber(matches[1])
+        matched = true
+        break
+      }
+    }
+  }
+  if (!matched) {
+    min = firstGeologyNumber(meta, GEOLOGY_MIN_ELEVATION_ALIASES)
+    max = firstGeologyNumber(meta, GEOLOGY_MAX_ELEVATION_ALIASES)
+    if (min !== null || max !== null) matched = true
+  }
+  return matched ? { min, max } : null
+}
+
+function parseGeologyWarnings(meta: JsonRecord): string[] {
+  return warningItemsFromCandidates(collectGeologyCandidates(meta, WARNING_ALIASES))
+}
+
+function formatGeologyScheme(id: number | null, name: string | null): string {
+  const parts: string[] = []
+  if (id !== null) parts.push(`#${formatMetaRawNumber(id)}`)
+  if (name) parts.push(name)
+  return parts.length > 0 ? parts.join(' · ') : '—'
+}
+
+function formatGeologyOrigin(origin: GeologyOrigin | null): string {
+  if (!origin) return '—'
+  const parts = [formatCoord(origin.lng), formatCoord(origin.lat)]
+  if (origin.alt !== null) parts.push(`${formatMetaRawNumber(origin.alt)} m`)
+  return parts.join(', ')
+}
+
+function formatGeologyElevationRange(range: GeologyElevationRange | null): string {
+  if (!range || (range.min === null && range.max === null)) return '—'
+  const min = range.min === null ? '—' : formatMetaRawNumber(range.min)
+  const max = range.max === null ? '—' : formatMetaRawNumber(range.max)
+  return `${min} ~ ${max} m`
+}
+
+/**
+ * 解析 geology（钻孔地质模型）的 metaJson：
+ * 兼容 build_geology_model 产物字段（camelCase / snake_case，根节点或 stats / meta / summary /
+ * parameters / grid / scheme 等容器内），非法 JSON / 空值安全返回 hasAny=false。
+ * 字段：boreholeCount / strataCount / interpolation / gridSize / bufferRatio / schemeId /
+ * schemeName / warnings / origin / elevationRange / artifactKey / manifestKey / modelGlb 等。
+ */
+export function parseGeologyMeta(metaJson: unknown): GeologyMeta {
+  const empty: GeologyMeta = {
+    kind: null,
+    boreholeCount: null,
+    strataCount: null,
+    interpolation: null,
+    gridSize: null,
+    gridText: '—',
+    bufferRatio: null,
+    schemeId: null,
+    schemeName: null,
+    schemeText: '—',
+    warnings: [],
+    origin: null,
+    originText: '—',
+    elevationRange: null,
+    elevationRangeText: '—',
+    artifactKey: null,
+    manifestKey: null,
+    modelGlb: null,
+    boreholesFile: null,
+    surfacesFile: null,
+    manifestFile: null,
+    fileCount: null,
+    totalBytes: null,
+    hasAny: false,
+  }
+  const meta = parseMetaJson(metaJson)
+  if (!meta) return empty
+
+  const kind = firstGeologyText(meta, GEOLOGY_KIND_ALIASES)
+  const generator = firstGeologyText(meta, GEOLOGY_GENERATOR_ALIASES)
+  const boreholeCount = firstGeologyNumber(meta, GEOLOGY_BOREHOLE_COUNT_ALIASES, (value) =>
+    toCount(value, true),
+  )
+  const strataCount = firstGeologyNumber(meta, GEOLOGY_STRATA_COUNT_ALIASES, (value) =>
+    toCount(value, true),
+  )
+  const interpolationText = firstGeologyText(meta, GEOLOGY_INTERPOLATION_ALIASES)
+  const interpolation = interpolationText ? interpolationText.trim().toLowerCase() : null
+  const grid = parseGeologyGrid(meta)
+  const bufferRatio = firstGeologyNumber(meta, GEOLOGY_BUFFER_RATIO_ALIASES)
+  const scheme = parseGeologyScheme(meta)
+  const warnings = parseGeologyWarnings(meta)
+  const origin = parseGeologyOrigin(meta)
+  const elevationRange = parseGeologyElevationRange(meta)
+  const artifactKey = firstGeologyText(meta, GEOLOGY_ARTIFACT_KEY_ALIASES)
+  const manifestKey = firstGeologyText(meta, GEOLOGY_MANIFEST_KEY_ALIASES)
+  const modelGlb = firstGeologyText(meta, GEOLOGY_MODEL_GLB_ALIASES)
+  const boreholesFile = firstGeologyText(meta, GEOLOGY_BOREHOLES_FILE_ALIASES)
+  const surfacesFile = firstGeologyText(meta, GEOLOGY_SURFACES_FILE_ALIASES)
+  const manifestFile = firstGeologyText(meta, GEOLOGY_MANIFEST_FILE_ALIASES)
+  const fileCount = firstGeologyNumber(meta, GEOLOGY_FILE_COUNT_ALIASES, (value) => toCount(value))
+  const totalBytes = firstGeologyNumber(meta, GEOLOGY_TOTAL_BYTES_ALIASES, (value) =>
+    toCount(value),
+  )
+
+  const gridText = grid.shape
+    ? `${formatMetaRawNumber(grid.shape[0])} × ${formatMetaRawNumber(grid.shape[1])}`
+    : grid.size !== null
+      ? `${formatMetaRawNumber(grid.size)} × ${formatMetaRawNumber(grid.size)}`
+      : '—'
+  const schemeText = formatGeologyScheme(scheme.id, scheme.name)
+  const originText = formatGeologyOrigin(origin)
+  const elevationRangeText = formatGeologyElevationRange(elevationRange)
+
+  const kindText = normalizedMetaText(kind)
+  const isGeologyKind =
+    kindText.includes('geologymodel') ||
+    kindText.includes('geologyboreholes') ||
+    normalizedMetaText(generator).includes('buildgeologymodel')
+
+  const hasAny = Boolean(
+    isGeologyKind ||
+      boreholeCount !== null ||
+      strataCount !== null ||
+      interpolation !== null ||
+      grid.size !== null ||
+      grid.shape !== null ||
+      bufferRatio !== null ||
+      scheme.id !== null ||
+      scheme.name !== null ||
+      warnings.length > 0 ||
+      origin !== null ||
+      elevationRange !== null ||
+      artifactKey !== null ||
+      manifestKey !== null ||
+      modelGlb !== null ||
+      boreholesFile !== null ||
+      surfacesFile !== null ||
+      manifestFile !== null ||
+      fileCount !== null ||
+      totalBytes !== null,
+  )
+
+  return {
+    kind,
+    boreholeCount,
+    strataCount,
+    interpolation,
+    gridSize: grid.size,
+    gridText,
+    bufferRatio,
+    schemeId: scheme.id,
+    schemeName: scheme.name,
+    schemeText,
+    warnings,
+    origin,
+    originText,
+    elevationRange,
+    elevationRangeText,
+    artifactKey,
+    manifestKey,
+    modelGlb,
+    boreholesFile,
+    surfacesFile,
+    manifestFile,
+    fileCount,
+    totalBytes,
     hasAny,
   }
 }
