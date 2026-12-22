@@ -1,20 +1,14 @@
 # gis-processor 活跃任务（TASKS.md）
 
-> 更新日期：2026-12-21（v1.5）｜控制面基线：`gis-console-server`（`V1`–`V5__mvt_service_type.sql` + `reproject` / `simplify` / `contour`）  
-> **规则**：本文件只保留当前未完成任务（目标 ≤ 120 行）。已完成任务验收后移入 `docs/archive/YYYY-MM-completed.md`。稳定契约见 [开发任务与接口契约.md](./开发任务与接口契约.md)。
+> 更新日期：2026-12-22（v1.7）｜控制面基线：`gis-console-server`（Flyway `V1`–`V7__merge_three_model_into_model_3d.sql` + `ingest_three_model` / `ingest_gravity_field` / `reproject` / `simplify` / `contour`）  
+> **规则**：本文件只保留当前未完成任务（目标 ≤ 120 行）。已完成任务验收后移入 `docs/archive/YYYY-MM-completed.md`。稳定契约见 [开发任务与接口契约.md](./开发任务与接口契约.md)（仍 v1.2）。
 
-## 1. 当前待办（v1.5 空间分析算子）
+## 当前无未完成任务
 
-- [ ] **算子 `reproject`（坐标系重投影，重队列 `gis.jobs.heavy`）**：
-  - 输入参数：`sourceDatasetId`、`targetDatasetId`、`targetSrid`（int，默认 `4490` CGCS2000，范围 `[2000, 100000]`）。
-  - 支持 `vector`（`ogr2ogr -t_srs EPSG:{targetSrid}` 导入 `gis_data.layer_{targetDatasetId}`）与 `imagery`（`gdalwarp -t_srs EPSG:{targetSrid}` 生成新 COG 上传 `gis-cog`）；回写 `targetDatasetId` 的 `srid`/`bbox`/`status=ready`（或 `artifact_key`）。
-  - 独立子进程执行、严禁透传 `/vsi*`，补齐单元测试与超时清理 `work_dir`。
-- [ ] **算子 `simplify`（矢量抽稀简化，重队列 `gis.jobs.heavy`）**：
-  - 输入参数：`sourceDatasetId`、`targetDatasetId`、`tolerance`（float > 0，默认 `0.0001`）、`preserveTopology`（bool，默认 `true`）。
-  - 从 `gis_data.layer_{sourceDatasetId}` 只读提取，使用 PostGIS `ST_SimplifyPreserveTopology` / `ST_Simplify`（或 GDAL 子进程）生成 `gis_data.layer_{targetDatasetId}` 并建 GIST 索引，回写 `bbox`/`meta_json`/`status=ready`。
-- [ ] **算子 `contour`（DEM 等高线提取，重队列 `gis.jobs.heavy`）**：
-  - 输入参数：`sourceDatasetId`、`targetDatasetId`、`interval`（float > 0，默认 `50.0`）、`elevationField`（默认 `elevation`，严格字段名白名单 `^[A-Za-z_][A-Za-z0-9_]{0,63}$`）。
-  - 从源 `terrain` 下载 DEM 至 `work_dir`，子进程调用 `gdal_contour -a {elevationField} -i {interval}` 生成等高线矢量并导入 `gis_data.layer_{targetDatasetId}`，回写 `targetDatasetId`（`category=vector`、`bbox`/`meta_json`/`status=ready`）。
+- 截至 2026-12-22 晚，本文件 **没有未完成的任务（未勾选待办数为 0）**。
+- **v1.5 增量** `reproject`、`simplify`、`contour`、**v1.6 增量** `ingest_three_model`、`ingest_gravity_field` 与 **v1.7 增量**（V7 将 `three_model` 合并进 `model_3d`、`modelFormat`、重力数据命名）已全部实现、测试并通过最终镜像真实控制面 + Worker 联调；任务要点、验收结果、关键数字、验证命令与已知限制已移入 [docs/archive/2026-12-22-completed.md](./archive/2026-12-22-completed.md)。
+- 历史归档保留：v1.4 `build_imagery_tiles`/`convert_model_3d` → [2026-12-21-completed.md](./archive/2026-12-21-completed.md)；v1.3 `extrude_3dtiles` → [2026-12-20-completed.md](./archive/2026-12-20-completed.md)。
+- 当前默认 Registry **15 个算子**（`probe` 走 `light`，其余 14 个走 `heavy`）；资产类别为 **V7 五类** `vector`/`imagery`/`terrain`/`model_3d`/`gravity_field`；`three_model` 仅保留为 `gis_layers.service_type` / 历史兼容 / 单体模型 `meta.kind`。主契约文档仍为 [开发任务与接口契约.md](./开发任务与接口契约.md) **v1.2**，v1.4–v1.7 增量的真源记录为归档文件与 [`README.md`](../README.md)。
 
 ## 已完成（已归档，保留标题索引）
 
@@ -24,8 +18,32 @@
 
 ### 2. 新增算子：`build_imagery_tiles`（影像静态 XYZ 瓦片金字塔切片）
 
-- [x] **已完成并验收（2026-12-21 晚）**：已注册（默认 Registry **10 个算子**、`heavy` 队列）；控制面预创建派生 `imagery` 目标并注入 `sourceDatasetId`/`targetDatasetId`；Worker 从源 `gis-cog` 的 `cog/...` artifact（失败/缺失回退 `gis-raw`）读取影像，容器内用 `gdal2tiles`（本地缺失时回退逐瓦片 `gdalwarp`）生成 Web Mercator XYZ 瓦片并上传 `gis-cog` 的 `tiles/{targetDatasetId}/{z}/{x}/{y}.{format}`，回写 `artifact_key=tiles/{targetDatasetId}`、`bbox`、`meta_json`、`status=ready`；源数据集只读。自动化 **11 项** + integration **1 项**，真实镜像 live 通过；详见 [归档记录](./archive/2026-12-21-completed.md)。
+- [x] **已完成并验收（2026-12-21 晚）**：已注册（当时默认 Registry **10 个算子**；当前 15 个）、`heavy` 队列；控制面预创建派生 `imagery` 目标并注入 `sourceDatasetId`/`targetDatasetId`；Worker 从源 `gis-cog` 的 `cog/...` artifact（失败/缺失回退 `gis-raw`）读取影像，容器内用 `gdal2tiles`（本地缺失时回退逐瓦片 `gdalwarp`）生成 Web Mercator XYZ 瓦片并上传 `gis-cog` 的 `tiles/{targetDatasetId}/{z}/{x}/{y}.{format}`，回写 `artifact_key=tiles/{targetDatasetId}`、`bbox`、`meta_json`、`status=ready`；源数据集只读。自动化 **11 项** + integration **1 项**，真实镜像 live 通过；详见 [归档记录](./archive/2026-12-21-completed.md)。
 
 ### 3. 新增算子：`convert_model_3d`（三维模型格式转换）
 
 - [x] **已完成并验收（2026-12-21 晚）**：已注册（`heavy` 队列）；控制面预创建派生 `model_3d` 目标并注入 `sourceDatasetId`/`targetDatasetId`；Worker 从 `gis-raw` 下载源模型（`.glb/.gltf/.obj/.zip`；ZIP 安全解包），纯标准库（无 GDAL/子进程）解析/转换，支持 `glb`/`gltf`/`obj`/`3dtiles`、`upAxis`（Y/Z）、`scale`，产物上传 `gis-models` 的 `models/{targetDatasetId}/model.{glb,gltf,obj}` 或 `tileset.json`（3D Tiles 1.1 单模型；满足条件时原样复制 3D Tiles ZIP 包）并回写目标；`draco=true` 明确拒绝（无 Draco 编码器）；源数据集只读。自动化 **120 项** + integration **4 项**，真实镜像 live 通过；详见 [归档记录](./archive/2026-12-21-completed.md)。
+
+### 4. 新增算子：`reproject`（矢量/影像坐标系重投影，v1.5）
+
+- [x] **已完成并验收（2026-12-22 晚）**：已注册（`heavy`）；控制面预创建同类别派生目标并注入 `sourceDatasetId`/`targetDatasetId`/`targetSrid`（默认 4490，严格 int 2000..100000）；vector 只读导出 4326 → `ogr2ogr -t_srs` 写 `gis_data.layer_{target}` 并回读 WGS84 bbox；imagery 优先源 COG（raw 回退）→ `gdalwarp` → COG → `cog/{target}.tif`；回写目标 `srid`/bbox/meta（矢量 `table_name`，影像 `artifact_key`）；源只读。自动化 **56 项** + integration（与 simplify/contour 共 5 项）；live job 141/142 通过；详见 [归档记录](./archive/2026-12-22-completed.md)。
+
+### 5. 新增算子：`simplify`（矢量抽稀简化，v1.5）
+
+- [x] **已完成并验收（2026-12-22 晚）**：已注册（`heavy`）；仅 `vector` 源/目标；`tolerance`（默认 0.0001，有限 >0）与 `preserveTopology`（默认 true）严格校验；通过 `PostgresRepository.simplify_vector_table()` 调用 `ST_SimplifyPreserveTopology`/`ST_Simplify` 生成 `gis_data.layer_{target}`（属性复制、通用 `geometry`、GIST 索引；目标已存在 DROP 重建）；回写 `table_name`/`srid=4326`/WGS84 bbox/meta；源表只读、无对象存储。自动化 **136 项** + integration 2 项；live job 143（顶点 1147→1014）；详见 [归档记录](./archive/2026-12-22-completed.md)。
+
+### 6. 新增算子：`contour`（DEM 等高线提取，v1.5）
+
+- [x] **已完成并验收（2026-12-22 晚）**：已注册（`heavy`）；仅源 `terrain`（只读 `raw_key` DEM，ZIP 安全解包）→ 派生 `vector` 目标；`interval`（默认 50.0，>0 有限）与 `elevationField`（默认 elevation，严格白名单/保留名拒绝）校验；**`gdal_contour -of GPKG` 保留原始 CRS** → `ogrinfo` 校验 → `ogr2ogr -t_srs EPSG:4326 -select <field>` 导入（过滤 GPKG FID `fid`）；空等高线在导入前报错；回写 `table_name`/`srid=4326`/WGS84 bbox/meta；源只读。自动化 **110 项** + integration 1 项；live job 144（29905 条，投影 DEM 修复后 bbox 正确）；详见 [归档记录](./archive/2026-12-22-completed.md)。
+
+### 7. 新增算子：`ingest_three_model`（Three.js 单体模型入库，v1.6）
+
+- [x] **已完成并验收（2026-12-22 晚）**：已注册（`heavy`，直接重任务，`job.dataset_id=dataset.id`，忽略 `params_json`）；解析 `.glb/.gltf/.obj/.fbx/.stl/.ply/.zip`（ZIP 入口优先级、安全解包/资源保留），纯 stdlib 统计局部三维 bbox/网格/顶点/三角面/材质/动画（FBX ASCII 7.x + 二进制 7000–10000、STL、PLY）；**原字节不重写**上传 `gis-models` 的 `three/{id}/{entryFile}`（`artifact_key` 指向入口）；回写同一数据集（不写 dataset bbox/center）；自动化 **132 项** + integration 2 项；live job 145 通过；详见 [归档记录](./archive/2026-12-22-completed.md)。
+
+### 8. 新增算子：`ingest_gravity_field`（重力数据入库，v1.6；V7 起文案「重力数据」）
+
+- [x] **已完成并验收（2026-12-22 晚）**：已注册（`heavy`，直接重任务，默认 `S3_GRAVITY_BUCKET=gis-cog`）；解析 NetCDF classic/NC4、GeoTIFF 多波段、GFC/SHC 静态球谐、CSV/JSON 规则网格与 ZIP 多历元；输出 `gravity/{id}/manifest.json` + `gravity/{id}/frames/{index:04d}.f32`（小端 float32、北→南、行主序、经度升序；**无预览 PNG**）；回写同一数据集 `artifact_key`/`srid=4326`/WGS84 bbox/meta（不写 center）；自动化 **137 项** + integration 2 项；live job 146（2 历元 `.nc4`）通过；详见 [归档记录](./archive/2026-12-22-completed.md)。
+
+### 9. v1.7：V7 类目收敛（`three_model` → `model_3d`）、`modelFormat` 与重力数据命名
+
+- [x] **已完成并验收（2026-12-22 晚，V7 最终 live）**：控制面 `V7__merge_three_model_into_model_3d.sql` 将 `gis_datasets.category` 六类收敛为**五类** `vector`/`imagery`/`terrain`/`model_3d`/`gravity_field`（已有 `three_model` 行 UPDATE 为 `model_3d`），`gis_layers.service_type` 仍保留 `three_model`（`model_3d` 可按协议发 `3dtiles`/`three_model`），用户文案改为「重力数据」；`model_3d` 上传按 `rawKey` 后缀自动分流（独立模型 `.glb/.gltf/.obj/.fbx/.stl/.ply`→`ingest_three_model`，其它如 `.zip`/`.osgb`→`package_3dtiles`）；`ingest_three_model` 接受 `model_3d` 与旧 `three_model`（不再拒绝 `model_3d`），`meta` 增 `modelFormat`（`kind` 仍 `three_model`）；`package_3dtiles`/`extrude_3dtiles` 增 `modelFormat:"3dtiles"`、`convert_model_3d` 增 `modelFormat=targetFormat`；无新 env/依赖/artifact Key（仍 15 算子、60 env、`netCDF4`）。`test_three_model.py` **132** 项；默认 **1133/51**、真实依赖 **1182/2**、ruff **78 files**；V7 最终 live jobs **153–158** / datasets **122–127** / worker **`gis-processor-1-3fd9f179`**（含 `category=model_3d` GLB 入库 `modelFormat=glb`）通过。详见 [归档记录](./archive/2026-12-22-completed.md)。

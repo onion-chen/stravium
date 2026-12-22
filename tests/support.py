@@ -180,6 +180,7 @@ class InMemoryRepository:
         self.vector_tables: set[str] = set()
         self.vector_features: dict[str, list[dict[str, Any]]] = {}
         self.buffer_calls: list[tuple[str, float, int]] = []
+        self.simplify_calls: list[dict[str, Any]] = []
         self._lock = threading.RLock()
 
     # ---- 测试辅助 ----
@@ -209,6 +210,8 @@ class InMemoryRepository:
                     "imagery": "raster",
                     "terrain": "raster",
                     "model_3d": "model_3d",
+                    "three_model": "model_3d",
+                    "gravity_field": "gravity_field",
                 }.get(category or "", "raster")
             state = _DatasetState(
                 id=dataset_id,
@@ -578,6 +581,29 @@ class InMemoryRepository:
                 raise RuntimeError(f"PostGIS 表 {table_name} 不存在，无法执行 buffer")
             self.buffer_calls.append((table_name, float(distance_meters), int(segments)))
 
+    def simplify_vector_table(
+        self,
+        source_table: str,
+        target_table: str,
+        *,
+        tolerance: float,
+        preserve_topology: bool = True,
+    ) -> None:
+        with self._lock:
+            if source_table not in self.vector_tables and source_table not in self.vector_metadata:
+                raise RuntimeError(f"PostGIS 表 {source_table} 不存在，无法执行 simplify")
+            self.simplify_calls.append(
+                {
+                    "source_table": source_table,
+                    "target_table": target_table,
+                    "tolerance": float(tolerance),
+                    "preserve_topology": bool(preserve_topology),
+                }
+            )
+            self.vector_tables.add(target_table)
+            if source_table in self.vector_metadata and target_table not in self.vector_metadata:
+                self.vector_metadata[target_table] = self.vector_metadata[source_table]
+
     # ---- 内部 ----
     @staticmethod
     def _owns(state: _JobState, worker_id: str, attempt: int) -> bool:
@@ -613,6 +639,7 @@ class InMemoryRepository:
             f"models/{dataset.id}/model.gltf",
             f"models/{dataset.id}/model.obj",
             f"tiles/{dataset.id}",
+            f"gravity/{dataset.id}/manifest.json",
         }
         effective_artifact = update.artifact_key
         if update.cog_key is not None:
@@ -622,7 +649,14 @@ class InMemoryRepository:
                 raise ValueError("cog_key 与 artifact_key 不一致")
             effective_artifact = update.cog_key
         if effective_artifact is not None:
-            if effective_artifact not in allowed_artifacts:
+            three_prefix = f"three/{dataset.id}/"
+            three_ok = (
+                effective_artifact.startswith(three_prefix)
+                and len(effective_artifact) > len(three_prefix)
+                and ".." not in effective_artifact.split("/")
+                and "\\" not in effective_artifact
+            )
+            if effective_artifact not in allowed_artifacts and not three_ok:
                 raise ValueError("非法 artifact_key")
             dataset.cog_key = effective_artifact
         if update.srid is not None:

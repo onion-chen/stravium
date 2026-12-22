@@ -49,6 +49,8 @@ _UNIFIED_CATEGORY_TO_DATA_TYPE: dict[str, str] = {
     "imagery": "raster",
     "terrain": "raster",
     "model_3d": "model_3d",
+    "three_model": "model_3d",
+    "gravity_field": "gravity_field",
 }
 _CENTER_COLUMNS: tuple[str, ...] = ("center_lng", "center_lat", "center_alt")
 
@@ -967,6 +969,82 @@ class PostgresRepository:
                 (float(distance_meters), int(segments)),
             )
 
+    def simplify_vector_table(
+        self,
+        source_table: str,
+        target_table: str,
+        *,
+        tolerance: float,
+        preserve_topology: bool = True,
+    ) -> None:
+        """把白名单源表按容差抽稀为白名单目标表（PostGIS，只读源表）。
+
+        ``preserve_topology=True`` 使用 ``ST_SimplifyPreserveTopology``，否则使用
+        ``ST_Simplify``；属性列原样复制，几何列统一为通用 ``geometry`` 并建立 GIST
+        索引。源表不被修改，目标表若已存在则先删除重建。
+        """
+
+        validate_spatial_table_name(source_table)
+        validate_spatial_table_name(target_table)
+        if source_table == target_table:
+            raise ValueError("source_table 与 target_table 不能相同")
+        if (
+            isinstance(tolerance, bool)
+            or not isinstance(tolerance, (int, float))
+            or not math.isfinite(float(tolerance))
+            or float(tolerance) <= 0
+        ):
+            raise ValueError("tolerance 必须是正的有限数值")
+        if not isinstance(preserve_topology, bool):
+            raise ValueError("preserve_topology 必须是布尔值")
+        source_layer = source_table.split(".", 1)[1]
+        target_layer = target_table.split(".", 1)[1]
+        source_ident = sql.Identifier("gis_data", source_layer)
+        target_ident = sql.Identifier("gis_data", target_layer)
+        function = "ST_SimplifyPreserveTopology" if preserve_topology else "ST_Simplify"
+        with self._pool.connection() as conn:
+            exists = conn.execute(
+                "SELECT to_regclass(%s) IS NOT NULL AS exists", (source_table,)
+            ).fetchone()
+            if not exists or not exists["exists"]:
+                raise RepositoryError(f"PostGIS 源表 {source_table} 不存在，无法执行 simplify")
+            column_rows = conn.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'gis_data' AND table_name = %s
+                ORDER BY ordinal_position
+                """,
+                (source_layer,),
+            ).fetchall()
+            columns = [str(row["column_name"]) for row in column_rows]
+            if "geom" not in columns:
+                raise RepositoryError(f"PostGIS 源表 {source_table} 缺少 geom 列")
+            attribute_columns = [name for name in columns if name != "geom"]
+            select_parts = [
+                sql.SQL("{}::geometry AS geom").format(
+                    sql.SQL(f"{function}(geom, %s::double precision)")
+                )
+            ]
+            if attribute_columns:
+                select_parts.append(
+                    sql.SQL(", ").join(sql.Identifier(name) for name in attribute_columns)
+                )
+            statement = sql.SQL("CREATE TABLE {} AS SELECT {} FROM {}").format(
+                target_ident,
+                sql.SQL(", ").join(select_parts),
+                source_ident,
+            )
+            # 目标表由控制面派生的 dataset 预占；若上次失败残留，删除后重建。
+            conn.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(target_ident))
+            conn.execute(statement, (float(tolerance),))
+            index_name = f"{target_layer}_geom_idx"
+            conn.execute(
+                sql.SQL("CREATE INDEX {} ON {} USING GIST (geom)").format(
+                    sql.Identifier(index_name), target_ident
+                )
+            )
+
     # ------------------------------------------------------------------
     # 内部工具
     # ------------------------------------------------------------------
@@ -1089,8 +1167,16 @@ class PostgresRepository:
                 f"models/{dataset_id}/model.gltf",
                 f"models/{dataset_id}/model.obj",
                 f"tiles/{dataset_id}",
+                f"gravity/{dataset_id}/manifest.json",
             }
-            if update.artifact_key not in allowed_artifacts:
+            three_prefix = f"three/{dataset_id}/"
+            three_ok = (
+                update.artifact_key.startswith(three_prefix)
+                and len(update.artifact_key) > len(three_prefix)
+                and ".." not in update.artifact_key.split("/")
+                and "\\" not in update.artifact_key
+            )
+            if update.artifact_key not in allowed_artifacts and not three_ok:
                 raise ValueError(
                     f"artifact_key {update.artifact_key!r} "
                     f"不符合数据集 {dataset_id} 的产物 Key 规范"

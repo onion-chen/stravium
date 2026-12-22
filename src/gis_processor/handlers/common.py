@@ -101,14 +101,16 @@ def explicit_data_type(data_type: str | None) -> VectorKind | None:
 
 
 def resolve_asset_kind(dataset: Dataset) -> str:
-    """解析数据集的资产类别：``vector`` / ``imagery`` / ``terrain`` / ``model_3d``。
+    """解析数据集的资产类别。
 
     优先使用统一资产目录的 ``category``；旧契约只有 ``data_type`` 时映射为
-    ``vector`` / ``imagery``；均缺失时返回 ``unknown``。
+    ``vector`` / ``imagery``；统一资产目录支持 ``vector`` / ``imagery`` /
+    ``terrain`` / ``model_3d`` / ``three_model`` / ``gravity_field``；均缺失时
+    返回 ``unknown``。
     """
 
     category = (dataset.category or "").strip().lower()
-    if category in ("vector", "imagery", "terrain", "model_3d"):
+    if category in ("vector", "imagery", "terrain", "model_3d", "three_model", "gravity_field"):
         return category
     data_type = (dataset.data_type or "").strip().lower()
     if data_type == "vector":

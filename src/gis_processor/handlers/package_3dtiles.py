@@ -248,6 +248,7 @@ class Package3DTilesHandler(JobHandler):
 
         meta: dict[str, Any] = {
             "kind": "model_3d",
+            "modelFormat": "3dtiles",
             "packagingMode": packaging_mode,
             "tileCount": tile_count,
             "modelFileCount": model_file_count,

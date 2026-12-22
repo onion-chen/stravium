@@ -38,6 +38,11 @@ class JobType(StrEnum):
     PACKAGE_3DTILES = "package_3dtiles"
     EXTRUDE_3DTILES = "extrude_3dtiles"
     CONVERT_MODEL_3D = "convert_model_3d"
+    INGEST_THREE_MODEL = "ingest_three_model"
+    INGEST_GRAVITY_FIELD = "ingest_gravity_field"
+    REPROJECT = "reproject"
+    SIMPLIFY = "simplify"
+    CONTOUR = "contour"
     CLIP = "clip"
     BUFFER = "buffer"
 

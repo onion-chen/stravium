@@ -47,6 +47,17 @@ CONTENT_TYPES: dict[str, str] = {
     ".terrain": "application/vnd.quantized-mesh",
     ".glb": "model/gltf-binary",
     ".gltf": "model/gltf+json",
+    ".obj": "model/obj",
+    ".mtl": "model/mtl",
+    ".fbx": "application/octet-stream",
+    ".stl": "model/stl",
+    ".ply": "application/octet-stream",
+    ".f32": "application/octet-stream",
+    ".nc": "application/x-netcdf",
+    ".nc4": "application/x-netcdf",
+    ".gfc": "text/plain; charset=utf-8",
+    ".shc": "text/plain; charset=utf-8",
+    ".csv": "text/csv; charset=utf-8",
     ".b3dm": "application/octet-stream",
     ".i3dm": "application/octet-stream",
     ".pnts": "application/octet-stream",
@@ -181,6 +192,22 @@ def build_model_tileset_key(dataset_id: int) -> str:
     return f"{build_model_prefix(dataset_id)}/tileset.json"
 
 
+def build_three_prefix(dataset_id: int) -> str:
+    """Three.js 单体模型产物前缀：``three/{dataset_id}``（不带尾部斜杠）。"""
+
+    if isinstance(dataset_id, bool) or not isinstance(dataset_id, int) or dataset_id <= 0:
+        raise ValueError("dataset_id 必须是正整数")
+    return f"three/{dataset_id}"
+
+
+def build_gravity_prefix(dataset_id: int) -> str:
+    """重力场产物前缀：``gravity/{dataset_id}``（不带尾部斜杠）。"""
+
+    if isinstance(dataset_id, bool) or not isinstance(dataset_id, int) or dataset_id <= 0:
+        raise ValueError("dataset_id 必须是正整数")
+    return f"gravity/{dataset_id}"
+
+
 def validate_cog_key(key: str, dataset_id: int) -> str:
     """校验成品 Key 与数据集 ID 精确匹配 ``cog/{dataset_id}.tif``。"""
 
@@ -225,6 +252,7 @@ class S3Storage:
         self._cog_bucket = settings.s3_cog_bucket
         self._terrain_bucket = settings.s3_terrain_bucket
         self._models_bucket = settings.s3_models_bucket
+        self._gravity_bucket = settings.s3_gravity_bucket
         self._closed = False
         self._close_lock = threading.Lock()
         if client is not None:
@@ -272,14 +300,28 @@ class S3Storage:
 
         return self._models_bucket
 
-    def _managed_buckets(self) -> tuple[str, ...]:
-        """本服务负责确保存在的 4 个桶（不包含 ``gis-styles``）。"""
+    @property
+    def gravity_bucket(self) -> str:
+        """重力场/时变场产物所在桶（默认 ``gis-cog``，读写）。"""
 
-        ordered = (self._raw_bucket, self._cog_bucket, self._terrain_bucket, self._models_bucket)
+        return self._gravity_bucket
+
+    def _managed_buckets(self) -> tuple[str, ...]:
+        """本服务负责确保存在的桶（不包含 ``gis-styles``；重力桶默认与 COG 相同）。"""
+
+        ordered = (
+            self._raw_bucket,
+            self._cog_bucket,
+            self._terrain_bucket,
+            self._models_bucket,
+            self._gravity_bucket,
+        )
         return tuple(dict.fromkeys(ordered))
 
     def _writable_buckets(self) -> frozenset[str]:
-        return frozenset({self._cog_bucket, self._terrain_bucket, self._models_bucket})
+        return frozenset(
+            {self._cog_bucket, self._terrain_bucket, self._models_bucket, self._gravity_bucket}
+        )
 
     def _bucket_exists(self, bucket: str) -> bool:
         try:

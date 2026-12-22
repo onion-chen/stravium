@@ -12,6 +12,7 @@ license = { text = "MIT" }
 authors = [{ name = "gis-processor maintainers" }]
 dependencies = [
     "boto3>=1.35,<2",
+    "netCDF4>=1.7,<2",
     "pika>=1.3,<2",
     "prometheus-client>=0.21,<1",
     "psycopg[binary]>=3.2,<4",

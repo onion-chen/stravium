@@ -43,11 +43,16 @@ def build_default_registry() -> HandlerRegistry:
     from gis_processor.handlers.build_imagery_tiles import BuildImageryTilesHandler
     from gis_processor.handlers.build_terrain import BuildTerrainHandler
     from gis_processor.handlers.clip import ClipHandler
+    from gis_processor.handlers.contour import ContourHandler
     from gis_processor.handlers.convert_model_3d import ConvertModel3DHandler
     from gis_processor.handlers.extrude_3dtiles import Extrude3DTilesHandler
+    from gis_processor.handlers.ingest_gravity_field import IngestGravityFieldHandler
+    from gis_processor.handlers.ingest_three_model import IngestThreeModelHandler
     from gis_processor.handlers.ingest_vector import IngestVectorHandler
     from gis_processor.handlers.package_3dtiles import Package3DTilesHandler
     from gis_processor.handlers.probe import ProbeHandler
+    from gis_processor.handlers.reproject import ReprojectHandler
+    from gis_processor.handlers.simplify import SimplifyHandler
 
     registry = HandlerRegistry()
     registry.register(ProbeHandler())
@@ -58,6 +63,11 @@ def build_default_registry() -> HandlerRegistry:
     registry.register(Package3DTilesHandler())
     registry.register(Extrude3DTilesHandler())
     registry.register(ConvertModel3DHandler())
+    registry.register(IngestThreeModelHandler())
+    registry.register(IngestGravityFieldHandler())
+    registry.register(ReprojectHandler())
+    registry.register(SimplifyHandler())
+    registry.register(ContourHandler())
     registry.register(ClipHandler())
     registry.register(BufferHandler())
     return registry

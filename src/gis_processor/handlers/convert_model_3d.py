@@ -321,6 +321,7 @@ def _build_meta(
     meta: dict[str, Any] = {
         "kind": "model_3d",
         "generator": "convert_model_3d",
+        "modelFormat": result.target_format,
         "sourceDatasetId": source_id,
         "targetDatasetId": target_id,
         "sourceFormat": result.source_format,

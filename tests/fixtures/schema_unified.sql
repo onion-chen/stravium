@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS gis_core.gis_datasets (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   tenant_id bigint NOT NULL DEFAULT 0,
   name varchar(160) NOT NULL,
-  category varchar(20) NOT NULL CHECK (category IN ('vector', 'imagery', 'terrain', 'model_3d')),
+  category varchar(20) NOT NULL CHECK (category IN ('vector', 'imagery', 'terrain', 'model_3d', 'gravity_field')),
   raw_key varchar(500) NOT NULL,
   artifact_key varchar(500),
   table_name varchar(120),
@@ -52,3 +52,10 @@ CREATE INDEX IF NOT EXISTS idx_gis_jobs_lease ON gis_core.gis_jobs (lease_until)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_gis_jobs_idempotency
   ON gis_core.gis_jobs (tenant_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL;
+
+-- 已存在的旧测试库不会因 CREATE TABLE IF NOT EXISTS 更新 category CHECK；显式刷新以
+-- 对齐控制面 V6（three_model / gravity_field）。
+ALTER TABLE gis_core.gis_datasets DROP CONSTRAINT IF EXISTS gis_datasets_category_check;
+ALTER TABLE gis_core.gis_datasets
+  ADD CONSTRAINT gis_datasets_category_check
+  CHECK (category IN ('vector', 'imagery', 'terrain', 'model_3d', 'gravity_field'));

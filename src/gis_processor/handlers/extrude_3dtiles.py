@@ -464,6 +464,7 @@ class Extrude3DTilesHandler(JobHandler):
         meta: dict[str, Any] = {
             "kind": "model_3d",
             "generator": "extrude_3dtiles",
+            "modelFormat": "3dtiles",
             "extrusion": True,
             "sourceDatasetId": source_id,
             "targetDatasetId": target_id,

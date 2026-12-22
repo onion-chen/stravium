@@ -108,6 +108,7 @@ class Settings(BaseSettings):
     s3_cog_bucket: str = Field(default="gis-cog", min_length=1)
     s3_terrain_bucket: str = Field(default="gis-terrain", min_length=1)
     s3_models_bucket: str = Field(default="gis-models", min_length=1)
+    s3_gravity_bucket: str = Field(default="gis-cog", min_length=1)
     s3_upload_concurrency: int = Field(default=4, ge=1, le=32)
     s3_path_style: bool = True
     s3_connect_timeout_seconds: float = Field(default=10.0, gt=0)
@@ -223,4 +224,5 @@ class Settings(BaseSettings):
             "s3Endpoint": self.s3_endpoint_url,
             "s3TerrainBucket": self.s3_terrain_bucket,
             "s3ModelsBucket": self.s3_models_bucket,
+            "s3GravityBucket": self.s3_gravity_bucket,
         }
