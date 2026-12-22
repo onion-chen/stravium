@@ -1,12 +1,12 @@
 # gis-map-server
 
-`gis-map-server` 是 `gis-console-server`（控制面）与 `gis-processor`（计算面）之后的无状态、只读 Serving Plane：基于 **FastAPI + Gunicorn/UvicornWorker + Mapnik**，提供 XYZ/WMTS 栅格瓦片、WMS 1.3.0 / 1.1.1（含图例）、只读 WFS 2.0.0 / 1.1.0、MVT 矢量瓦片、Terrain（地形 `layer.json`/切片）、3D Tiles、Three.js 模型与重力数据只读分发。
+`gis-map-server` 是 `gis-console-server`（控制面）与 `gis-processor`（计算面）之后的无状态、只读 Serving Plane：基于 **FastAPI + Gunicorn/UvicornWorker + Mapnik**，提供 XYZ/WMTS 栅格瓦片（含预切片影像直出）、WMS 1.3.0 / 1.1.1（含图例）、只读 WFS 2.0.0 / 1.1.0、MVT 矢量瓦片、Terrain（地形 `layer.json`/切片）、3D Tiles、Three.js 模型、重力数据、地质模型与地质贴图只读分发。
 
 它**只负责读取与出图**：不接收控制面写请求、不做登录鉴权。私有图层由前置 Nginx / APISIX / Ingress 通过 `auth_request` 统一鉴权；本服务不保存会话状态，可通过 HPA 横向扩缩容，也可单机部署。
 
 ## 主要能力
 
-- `GET /tiles/{slug}/{z}/{x}/{y}.png`（以及 `{y}@2x.png`）：Web Mercator XYZ 瓦片，`?v={styleVersion}` 命中当前样式版本时返回一年 `immutable` 缓存头与 `ETag`；无版本时短缓存 60 秒。
+- `GET /tiles/{slug}/{z}/{x}/{y}.{ext}`：Web Mercator XYZ 瓦片。矢量与普通影像由 Mapnik 渲染 PNG（支持 `{y}@2x.png`）；`category='imagery'` 且 `artifact_key` 以 `tiles/` 开头的预切片影像直接从 `S3_COG_BUCKET` 读取 `{artifact_key}/{z}/{x}/{y}.{ext}`（`png`/`webp`/`jpg`，兼容 `meta_json.tileFormat` 回退），不依赖 `style_key`、不经过 Mapnik。`?v={styleVersion}` 命中当前样式版本时返回一年 `immutable` 缓存头与 `ETag`；无版本时短缓存 60 秒。
 - `GET /ogc/wms`：WMS **1.3.0 / 1.1.1** `GetCapabilities`、`GetMap`（多图层叠加、`EPSG:3857`/`EPSG:4326`、透明 PNG）、`GetFeatureInfo`（只读 PostGIS 空间点查，按版本适配 CRS/SRS、BBOX 轴序与 I/J 或 X/Y）与 `GetLegendGraphic`（基础图例 PNG；无样式返回透明 PNG）。
 - `GET /ogc/wfs`：WFS **2.0.0 / 1.1.0** `GetCapabilities`、`GetFeature`（`application/geo+json`；2.0.0 支持 `TYPENAMES`/`COUNT`/`STARTINDEX`，1.1.0 支持 `TYPENAME`/`MAXFEATURES`/按 `SRSNAME` 归一化的 `BBOX`）。
 - `GET /terrain/{slug}/layer.json` 与 `GET /terrain/{slug}/{path:path}`：从 `gis-terrain` 只读桶流式返回地形 `layer.json`、`.terrain`（gzip 透传 `Content-Encoding: gzip`）、Terrain-RGB PNG/WebP 等切片资源；支持 `?v={styleVersion}`、HEAD、ETag 与版本化缓存头。
@@ -14,12 +14,14 @@
 - `GET /mvt/{slug}/{z}/{x}/{y}.pbf`：只读白名单要素表，经 PostGIS 原生 `ST_TileEnvelope` / `ST_AsMVTGeom`（extent=4096、buffer=64）/ `ST_AsMVT` 输出 MVT 瓦片；支持 gzip、ETag/304、空瓦片 204 与 `?v={styleVersion}` 缓存；宽表属性按白名单裁剪（主键优先，最多 32 列）。
 - `GET /models/{path:path}`：Three.js 单体模型（`three_model`）及其同目录 `.glb`/`.gltf`/`.obj`/`.mtl`/`.fbx`/`.stl`/`.ply`/`.bin` 与贴图资源；支持 `?v={styleVersion}`、HEAD、ETag、CORS 与单段 HTTP `Range`（206/416）。
 - `GET /gravity/{slug}/manifest.json` 与 `GET /gravity/{slug}/frames/{filename}`：从 `S3_GRAVITY_BUCKET`（默认 `gis-cog`）`gravity/{datasetId}/` 分发重力数据清单与帧；帧文件名严格匹配 `^[0-9]{4}\\.(f32|png|json)$`，支持 `?v={styleVersion}`、HEAD、ETag 与 CORS。
+- `GET/HEAD /geology/{layerId}/{path:path}`：按数字 `gis_layers.id` 读取已发布 `geology_model` 图层，从 `S3_MODELS_BUCKET` 的 `geology/{datasetId}/{path}` 流式返回 `manifest.json`、`boreholes.json`、`model.glb`、`strata/*.glb`、`surfaces.bin` 等；支持 `?v={styleVersion}`、HEAD/ETag/304、CORS 与私有图层 `auth_request` 接入（Nginx 示例）。
+- `GET/HEAD /styles/geology-textures/{path:path}`：从 `S3_STYLES_BUCKET` 的 `geology-textures/{path}` 流式返回地质贴图（`png`/`webp`/`jpg`/`jpeg`/`svg`），严格扩展名白名单、路径穿越防护、ETag/304、短缓存、CORS 与 SVG 防御性 CSP。
 - `GET /healthz`、`GET /readyz`、`GET /metrics`：存活/就绪探针与 Prometheus 指标。
 - **多进程安全**：每个 Gunicorn Worker 内部有独立的 `(layer_id, style_version)` Map LRU；Map 的加载、视口变更与渲染在同一把进程内锁下串行执行，规避 Mapnik `Map` 非线程安全问题。
 - **安全样式装载**：从 RustFS `gis-styles` 拉取 XML 与相对路径 SVG；拦截 XXE/DTD/外部实体、未授权数据源与外部文件路径；只读 PG 口令通过 `${PG_READ_*}` 占位符在内存中注入，明文不进入样式 XML、日志或本地缓存。
 - **按版本自然失效**：控制面更新样式/数据时只递增 `style_version`；新 URL 自然加载新样式并命中新的缓存键，无需重启或跨节点广播。
 - **COG 直读**：栅格样式只允许读取当前图层 `artifact_key` 对应的 `/vsis3/{S3_COG_BUCKET}/{artifact_key}`，由 GDAL `/vsis3/` 执行 HTTP Range 读取。
-- **桶隔离**：`gis-styles`、`gis-cog`、`gis-terrain`、`gis-models`（另可选写 `gis-tiles` 二级缓存）各司其职；重力数据默认复用 `gis-cog`（`S3_GRAVITY_BUCKET` 可独立）；无任何代码路径读取 `gis-raw` 原始上传桶。
+- **桶隔离**：`gis-styles`、`gis-cog`、`gis-terrain`、`gis-models`（另可选写 `gis-tiles` 二级缓存）各司其职；`gis-styles` 额外承载 `geology-textures/` 贴图，`gis-models` 额外承载 `geology/{datasetId}/` 地质模型，`gis-cog` 承载 `tiles/{datasetId}/` 预切片；重力数据默认复用 `gis-cog`（`S3_GRAVITY_BUCKET` 可独立）；无任何代码路径读取 `gis-raw` 原始上传桶。
 
 ## 目录结构
 
@@ -37,7 +39,7 @@ gis-map-server/
 │   ├── models.py               # 图层/要素/表白名单模型
 │   ├── app_state.py            # 依赖容器
 │   ├── gunicorn_conf.py        # 多进程与 CFS 配额感知 Worker 数
-│   ├── api/{tiles,wms,wfs,terrain,tiles3d,objects,common}.py
+│   ├── api/{tiles,wms,wfs,terrain,tiles3d,three_models,gravity,geology,geology_textures,mvt,objects,common}.py
 │   ├── cache/metadata.py       # memory/Redis 元数据缓存与发布目录
 │   ├── db/catalog_repo.py      # 只读 PostGIS SQL
 │   ├── render/{projection,style_loader,mapnik_engine}.py
@@ -101,6 +103,9 @@ curl -i "http://127.0.0.1:8080/terrain/<terrain-slug>/layer.json?v=<style_versio
 curl -i "http://127.0.0.1:8080/terrain/<terrain-slug>/0/0/0.terrain"
 curl -i "http://127.0.0.1:8080/3dtiles/models/<dataset_id>/tileset.json?v=<style_version>"
 curl -i "http://127.0.0.1:8080/3dtiles/models/<dataset_id>/0/0/0.b3dm"
+curl -i "http://127.0.0.1:8080/geology/<layer_id>/manifest.json?v=<style_version>"
+curl -i "http://127.0.0.1:8080/geology/<layer_id>/model.glb?v=<style_version>"
+curl -i "http://127.0.0.1:8080/styles/geology-textures/0/1.png"
 ```
 
 容器内是非 root 用户 UID/GID `10001`；运行时根文件系统只读，`/tmp` 与 `/var/cache/gis-map-server` 为 `tmpfs`。Nginx 缓存卷为 `nginx-cache`。`map-server` 未直接发布到宿主机端口，只有 Nginx 暴露 `127.0.0.1:8080`。
@@ -112,7 +117,7 @@ curl -i "http://127.0.0.1:8080/3dtiles/models/<dataset_id>/0/0/0.b3dm"
 若本机已有运行中的 `gis-dev-postgis`、`gis-dev-rustfs`、`gis-dev-redis`（通常由控制面 `gis-console-server` 的本地编排启动），不要再用本仓库的完整 `docker-compose.yml` 启动同名依赖，以免端口冲突：
 
 - `gis-map-server` 只读取 `PG_READ_*` 连接只读数据库；**不会读取控制面的 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`**。复用控制面的 `.env` 时，`S3_ENDPOINT`、`S3_REGION`、`S3_ACCESS_KEY/SECRET_KEY`、`S3_PATH_STYLE`、`S3_TERRAIN_BUCKET`、`S3_MODELS_BUCKET`、`S3_COG_BUCKET`、`S3_STYLES_BUCKET` 可直接复用（`S3_GRAVITY_BUCKET` 默认 `gis-cog`），请在部署环境或同一 `.env` 中另补充 `PG_READ_HOST/PORT/DB/USER/PASSWORD`（指向 PgBouncer/只读账号）以及 `S3_TILES_BUCKET`、`FONT_DIRECTORY`、`STYLE_CACHE_DIR` 等本服务配置。`PG_READ_DB` 默认已对齐为 `gis_console`。为了保证只读边界，不要用控制面的管理员 `DB_*` 账号替代 `PG_READ_*`。
-- 本服务读取的契约已对齐 `gis-console-server` 的 `V1`–`V4__layer_service_version.sql`：V3 三层 Schema 隔离后，业务元数据位于 `gis_core.gis_layers`（`service_type`、`service_version`、可空 `style_key`、`style_version`、`visibility`、`min_zoom`、`max_zoom`、`enabled`）与 `gis_core.gis_datasets`（`category`、`artifact_key`、`table_name`、`srid`、`bbox`、`center_lng/center_lat/center_alt`、`meta_json`、`status`），空间表位于 `gis_data.layer_{dataset_id}`；`public` 仅保留认证/API Key 表，本服务**不访问 public 业务表**。V4 的 `service_version`（`wms_wmts` 1.3.0/1.1.1、`wfs` 2.0.0/1.1.0、`terrain` 1.0.0、`3dtiles` 1.0/1.1）决定图层默认协议版本。控制面与管理员数据库账号仍需按最小权限提供只读角色；本服务不读取 `gis-raw`，不需要也不应授予该桶权限。
+- 本服务读取的契约已对齐 `gis-console-server` 的 `V1`–`V8` 及 v1.9 地质模型/预切片契约：V3 三层 Schema 隔离后，业务元数据位于 `gis_core.gis_layers`（`service_type`、`service_version`、可空 `style_key`、`style_version`、`visibility`、`min_zoom`、`max_zoom`、`enabled`）与 `gis_core.gis_datasets`（`category`、`artifact_key`、`table_name`、`srid`、`bbox`、`center_lng/center_lat/center_alt`、`meta_json`、`status`），空间表位于 `gis_data.layer_{dataset_id}`；`public` 仅保留认证/API Key 表，本服务**不访问 public 业务表**。`service_version`（`wms_wmts` 1.3.0/1.1.1、`wfs` 2.0.0/1.1.0、`terrain` 1.0.0、`3dtiles` 1.0/1.1、`three_model` 1.0、`gravity_field` 1.0、`geology_model` 1.0）决定图层默认协议版本。控制面与管理员数据库账号仍需按最小权限提供只读角色；本服务不读取 `gis-raw`，不需要也不应授予该桶权限。
 - 仅启动本服务时，可在 Linux/容器中设置上述环境变量后运行 `gunicorn --config python:gis_map_server.gunicorn_conf gis_map_server.main:app`，按已有服务地址覆盖 `S3_ENDPOINT`、`PG_READ_HOST` 等；Nginx 可单独使用 `deploy/nginx/gis-map-server.conf` 并按需调整 `upstream`。
 
 ### 本机常驻开发容器（自动重启）
@@ -137,7 +142,7 @@ docker logs -f gis-map-server
 | 服务 / 容器 | 端口 | 说明 |
 |---|---|---|
 | `gis-console-server`（控制面 Java） | `8081` | 前端代理 `/api/v1`；内部鉴权 `/internal/auth/check-layer` |
-| `gis-map-server`（本服务） | `8082` | 本机联调固定 `PORT=8082` / `GUNICORN_BIND=0.0.0.0:8082`；前端代理 `/tiles`、`/ogc`、`/terrain`、`/3dtiles` |
+| `gis-map-server`（本服务） | `8082` | 本机联调固定 `PORT=8082` / `GUNICORN_BIND=0.0.0.0:8082`；前端代理 `/tiles`、`/ogc`、`/mvt`、`/terrain`、`/3dtiles`、`/models`、`/gravity`、`/geology`、`/styles/geology-textures` |
 | `gis-processor`（GDAL 计算面） | `9090` | 仅内部 `/healthz`、`/readyz`、`/metrics` 探针，无公网业务端口 |
 | `gis-console-web`（Vite 开发服务） | `5173` | 代理 `/api/v1` → `127.0.0.1:8081`，地图/WMS/WFS 路径 → `127.0.0.1:8082` |
 | `gis-dev-postgis` | `5432` | `gis_console` 库；只读角色连接 `127.0.0.1:5432` |
@@ -154,8 +159,8 @@ docker logs -f gis-map-server
 
 连接 `PG_READ_HOST:PG_READ_PORT`（生产为 PgBouncer，事务级连接池；仓储关闭自动 prepared statement）上的只读数据库：
 
-- 读 `gis_core.gis_layers`：`id, slug, name, dataset_id, service_type, service_version, style_key, style_version, visibility, min_zoom, max_zoom, enabled`；其中 `style_key` 允许为 NULL，`wfs`/`terrain`/`3dtiles` 无 Mapnik 样式，仅 `wms_wmts` 使用并校验该 Key；`service_version` 为 V4 的协议标准版本（缺失/非法时按类型回退默认值）。
-- 读 `gis_core.gis_datasets`：`id, category（vector|imagery|terrain|model_3d|gravity_field；V7 起 model_3d 统一承载 3dtiles 与 three_model 两类服务）, artifact_key, table_name, srid, bbox, center_lng, center_lat, center_alt, meta_json, status`
+- 读 `gis_core.gis_layers`：`id, slug, name, dataset_id, service_type, service_version, style_key, style_version, visibility, min_zoom, max_zoom, enabled`；其中 `style_key` 允许为 NULL，`wfs`/`terrain`/`3dtiles`/`three_model`/`gravity_field`/`geology_model` 及预切片 `imagery` 无 Mapnik 样式，仅非预切片 `wms_wmts` 使用并校验该 Key；`service_version` 为 V4 及后续版本的协议标准版本（缺失/非法时按类型回退默认值）。
+- 读 `gis_core.gis_datasets`：`id, category（vector|imagery|terrain|model_3d|gravity_field|geology；V7 起 model_3d 统一承载 3dtiles 与 three_model 两类服务）, artifact_key, table_name, srid, bbox, center_lng, center_lat, center_alt, meta_json, status`
 - 读 `gis_data.layer_{dataset_id}`（`dataset_id` 为整型；**SQL 中的要素表名永远由整型主键生成**，不信任 `gis_datasets.table_name` 中的自由文本）
 
 只读角色权限示例（生产由 DBA/控制面管理）：
@@ -246,13 +251,15 @@ GetFeatureInfo 空间点查使用 `ST_DWithin` 做点击容差邻域检索，并
 
 ## HTTP 接口契约
 
-### 1. 瓦片 `GET /tiles/{slug}/{z}/{x}/{y}.png`
+### 1. 瓦片 `GET /tiles/{slug}/{z}/{x}/{y}.{ext}`（渲染 PNG 与预切片直出）
 
+- 仅服务 `service_type='wms_wmts'` 的已发布图层。普通矢量/影像图层只接受小写 `png`（`webp`/`jpg` 等返回 `400 INVALID_PARAMETER`，`locator='ext'`），PNG 由 Mapnik 渲染并保持下述既有的 `@2x`、透明空瓦片与 S3 二级缓存语义。
 - 可选 `?v={styleVersion}`（规范非负十进制整数）。`v` 等于当前 `style_version` 时：
   `Cache-Control: public, max-age=31536000, immutable` + 强 `ETag`；未带 `v`：`Cache-Control: public, max-age=60`（同样带 `ETag`）。`If-None-Match` 匹配时返回 `304`。
 - `v` 与当前版本不一致返回 `404 STYLE_VERSION_UNAVAILABLE`（`Cache-Control: no-store`），视为过期 URL，客户端应重新获取图层元数据。带 `v` 时目录缓存会跳过旧版本缓存回源 PG 确认当前版本。
-- 可选 `@2x`：路径最后一段写 `{y}@2x.png`，输出 **512×512** PNG；地图范围与对应 z 级瓦片完全一致，`buffer_size` 同比放大。其他倍率（如 `@3x`）返回 400。`@2x` 不使用 S3 二级缓存（S3 Key 契约只定义 1x），但仍有正确的 `Cache-Control`/`ETag`。
-- `z` 必须为非负整数、不超过 `MAX_TILE_ZOOM`（硬上限 20），且在图层 `[min_zoom, max_zoom]` 内；`x/y` 必须在 `[0, 2^z - 1]` 内。**格式非法**（非数字、`-1`、未知倍率、z 超 `MAX_TILE_ZOOM` 等）返回 `400 INVALID_PARAMETER`；**格式合法但不在图层数据范围**（不在图层缩放范围、x/y 越界）不再返回 404，而是返回 **`200 OK` 透明 PNG**（256×256；`@2x` 为 512×512，所有像素 alpha=0），沿用版本化缓存头/ETag/`304` 语义且不触发引擎渲染；不存在或未发布（`enabled=false` 或数据集非 `ready`）的 `slug` 仍返回 `404 LAYER_NOT_FOUND`，过期 `v` 仍返回 `404 STYLE_VERSION_UNAVAILABLE`。
+- 渲染分支可选 `@2x`：路径最后一段写 `{y}@2x.png`，输出 **512×512** PNG；地图范围与对应 z 级瓦片完全一致，`buffer_size` 同比放大。其他倍率（如 `@3x`）返回 400。`@2x` 不使用 S3 二级缓存（S3 Key 契约只定义 1x），但仍有正确的 `Cache-Control`/`ETag`。
+- `z` 必须为非负整数、不超过 `MAX_TILE_ZOOM`（硬上限 20），且在图层 `[min_zoom, max_zoom]` 内；`x/y` 必须在 `[0, 2^z - 1]` 内。**格式非法**（非数字、`-1`、未知倍率、z 超 `MAX_TILE_ZOOM` 等）返回 `400 INVALID_PARAMETER`；渲染分支**格式合法但不在图层数据范围**（不在图层缩放范围、x/y 越界）返回 **`200 OK` 透明 PNG**（256×256；`@2x` 为 512×512，所有像素 alpha=0），沿用版本化缓存头/ETag/`304` 语义且不触发引擎渲染；不存在或未发布（`enabled=false` 或数据集非 `ready`）的 `slug` 仍返回 `404 LAYER_NOT_FOUND`，过期 `v` 仍返回 `404 STYLE_VERSION_UNAVAILABLE`。
+- **预切片影像直出**：当 `layer.category='imagery'` 且 `artifact_key` 以 `tiles/` 开头（`layer.is_pretiled_imagery`）时，不读取 `style_key`、不调用 Mapnik、不读写 `gis-tiles` 二级缓存，直接从 `S3_COG_BUCKET` 流式读取 `{artifact_key}/{z}/{x}/{y}.{ext}`。请求允许小写 `png`/`webp`/`jpg`（其它扩展 400）；`meta_json.tileFormat`（缺失/非法时兼容 `format`；`jpeg` 兼容 `.jpeg`/`.jpg`）是权威主格式，URL 扩展名仅在主格式对象不存在时回退，响应 MIME 以实际命中的对象扩展名为准，绝不信任对象元数据里的 `Content-Type`。预切片图层 `@2x` 返回 400；坐标越界或候选对象全部不存在返回 `404 TILE_NOT_FOUND`；`artifact_key` 非法返回 `404 LAYER_NOT_FOUND`，均不访问对象存储；存储故障返回 503 且不触发回退。透传 S3 `ETag`、支持 `If-None-Match`→304（含 HEAD）、CORS，版本缓存语义与普通瓦片相同；指标在判定预切片后使用 `cache_status='bypass'`。
 - 可选二级缓存 `TILE_CACHE_BACKEND=s3`：Key 严格为 `{layerId}/{styleVersion}/{z}/{x}/{y}.png`（`{layerId}` 是 `gis_layers.id`）。命中且 PNG 魔数合法则直接回传；未命中或 S3 对象损坏则渲染并写入；S3 读/写失败 fail-open 到渲染，不使瓦片请求失败。缓存对象不存在时按未命中处理。
 - 缓存响应头不受 S3 缓存是否启用影响；无 S3 缓存时 `If-None-Match` 需要重新渲染当前表示来计算 ETag，但返回 304 空正文。
 - 指标 `gis_tile_requests_total{endpoint="tiles",cache_status="s3_hit|s3_miss|bypass|none",http_status="..."}` 记录所有进入瓦片路由的请求（含错误）；`gis_render_duration_seconds{endpoint="tiles"}` 只在实际调用引擎渲染时观测。
@@ -331,7 +338,23 @@ GetFeatureInfo 空间点查使用 `ST_DWithin` 做点击容差邻域检索，并
 - 帧文件名严格白名单 `^[0-9]{4}\\.(f32|png|json)$`；不符返回 400；对象不存在返回 404；禁止 URL 编码/二次编码与路径穿越。
 - MIME：`.json`→`application/json; charset=utf-8`、`.png`→`image/png`、`.f32`→`application/octet-stream`；支持 HEAD、ETag、CORS 与 `?v={styleVersion}` 缓存（匹配 immutable，否则短缓存）。
 
-### 9. 探针、指标与日志
+### 9. 地质模型 `GET/HEAD /geology/{layerId}/{path:path}`
+
+- `layerId` 为规范正整数 `gis_layers.id`（`^[1-9][0-9]{0,18}$`，不超过 BIGINT 上限），不接受 slug；非法/0/前导零/负数等返回 `400 INVALID_PARAMETER`（`locator='layerId'`），且不访问目录或对象存储。可选 `?v={styleVersion}` 格式非法同样返回 400。
+- 只服务 `enabled=true`、数据集 `status='ready'` 且 `service_type='geology_model'` 的图层；缺失、下线、未就绪、ID 不匹配或其它服务类型返回 `404 LAYER_NOT_FOUND`，不读取对象存储。`?v=` 与缓存版本不一致时按 slug 回源刷新，刷新后的图层仍须可发布、服务类型为 `geology_model` 且 ID 相同。
+- 对象固定从 `S3_MODELS_BUCKET`（默认 `gis-models`）读取 `geology/{layer.dataset_id}/{path}`；`dataset_id` 必须是正整数，请求路径不参与数据集选择。相对路径先拒绝原始路径中的 `%` 编码（`%2e%2e`、`%2f`、`%5c`、二次编码等），再拒绝 `..`、前导 `/`、反斜杠、空段/`.` 段、控制字符/NUL、`/vsi`（含位于相对路径开头的 `vsi`/`vsis3`），非法返回 400 且不访问存储。
+- MIME：`.glb`→`model/gltf-binary`、`.gltf`→`model/gltf+json`、`.json`→`application/json; charset=utf-8`、`.bin`→`application/octet-stream`、常见图片扩展→对应 `image/*`；未知扩展回退对象 `Content-Type` 或 `application/octet-stream`。
+- 流式 GET/HEAD，透传 S3 `ETag`、`Content-Length`、`X-Content-Type-Options: nosniff` 与 CORS（暴露 `ETag`）。`?v=` 与当前 `style_version` 一致时一年 `immutable`，无版本或提示与刷新后版本仍不一致时短缓存 60 秒；`If-None-Match`（精确/弱/列表/`*`）匹配返回 `304`（GET/HEAD，空正文，保留 ETag/Cache-Control/CORS）。对象不存在返回 `404 NOT_FOUND`，存储故障返回 `503 UPSTREAM_UNAVAILABLE`；不提供 Range。
+- 私有 `geology_model` 图层由网关 `auth_request` 鉴权：URL 直接携带数字 `layerId`，Nginx 示例按 `/geology/{layerId}/...` 捕获并调用控制面 `check-layer?layer={layerId}`；控制面需扩展 `check-layer` 接受数字图层 ID（并应在网关放行不带凭据的 CORS `OPTIONS` 预检）。本服务不解析 JWT/API Key，也不根据 `visibility` 拒绝请求（由网关负责）。
+
+### 10. 地质贴图 `GET/HEAD /styles/geology-textures/{path:path}`
+
+- 固定从 `S3_STYLES_BUCKET`（默认 `gis-styles`）读取 `geology-textures/{path}`，不读取图层目录，不能访问 `styles/layer_*.xml` 等其它对象；原始请求路径只要包含 `%` 即 400，随后严格校验相对路径（`..`、前导 `/`、反斜杠、空段/`.` 段、控制字符/NUL、`/vsi`）。旧式 `geology-textures/../../styles/...` 与编码/二次编码穿越均在访问存储前被拒绝。
+- 严格扩展名白名单：`.png`/`.webp`/`.jpg`/`.jpeg`/`.svg`（大小写不敏感）；缺失或其它扩展（`.gif`/`.txt`/`.html`/无扩展等）返回 `400 INVALID_PARAMETER`（`locator='path'`），即使对象存在也不分发。MIME 由白名单扩展名精确确定（`image/png`、`image/webp`、`image/jpeg`、`image/svg+xml`），不信任 S3 对象 `Content-Type`。
+- 流式 GET/HEAD，透传 S3 `ETag`、`Content-Length`、nosniff 与 CORS；`If-None-Match`（精确/弱/列表/`*`）匹配返回 `304`。`?v=` 仅做规范整数格式校验与 URL 维度缓存隔离（非法 400）；贴图可能在同一 Key 覆盖更新且无图层版本可校验，故带/不带 `v` 均使用短缓存 `public, max-age=60`，不签发 `immutable`，依赖 ETag 再验证。SVG 响应额外附带 `Content-Security-Policy: default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox`。
+- 对象不存在返回 `404 NOT_FOUND`，存储故障返回 503；该路由默认公开只读、不启用图层 `auth_request`。
+
+### 11. 探针、指标与日志
 
 - `GET /healthz`：进程存活即 200，`{"status":"ok","service":"gis-map-server","version":"1.0.0"}`；不访问外部依赖。
 - `GET /readyz`：并发检查只读 DB `SELECT 1`、样式桶 `head_bucket`、Mapnik 绑定可导入；全部通过 200，`checks` 各项 `ok`；任一失败 503 `{"status":"not_ready","checks":...}`，不暴露异常细节。超时由 `READINESS_TIMEOUT_S` 控制。K8s startup/liveness 使用 `/healthz`，readiness 使用 `/readyz`。
@@ -405,7 +428,7 @@ server {
 }
 ```
 
-Nginx 按上游 `Cache-Control` 决定新鲜度：`?v=` 匹配时一年不可变、无版本时 60 秒；错误响应 `no-store` 不缓存；OGC 与 `/metrics` 显式绕过缓存。`/metrics` 建议只允许内网网段访问。`/terrain/` 与 `/3dtiles/` 小对象缓存 Key 必须保留 `$is_args$args`（版本化 `?v=` 互不污染）；大体积 `.b3dm`/`.glb` 等使用独立 regex location 关闭 `proxy_buffering`/`proxy_request_buffering` 并流式透传，不进入共享缓存。完整配置还包含调用控制面 `GET /internal/auth/check-layer?layer={slug}` 的 `auth_request /_auth` 示例：在子请求中转发 `Authorization` 与 `X-API-Key`，通过 `auth_request_set $gis_tenant_id $upstream_http_x_tenant_id` 捕获 `X-Tenant-Id` 后同时透传给上游与客户端；3D Tiles 需按 `models/{dataset_id}/` 前缀映射图层 slug，或由控制面扩展按前缀校验。该示例默认注释，避免本地联调控制面不在线时 Nginx 启动失败。变更缓存目录权限/磁盘容量后执行 `nginx -t && nginx -s reload`。
+Nginx 按上游 `Cache-Control` 决定新鲜度：`?v=` 匹配时一年不可变、无版本时 60 秒；错误响应 `no-store` 不缓存；OGC 与 `/metrics` 显式绕过缓存。`/metrics` 建议只允许内网网段访问。`/terrain/`、`/3dtiles/`、`/geology/` 与 `/styles/geology-textures/` 小对象缓存 Key 必须保留 `$is_args$args`（版本化 `?v=` 互不污染）；大体积 `.b3dm`/`.glb`/`.gltf`/`.bin` 等使用独立 regex location 关闭 `proxy_buffering`/`proxy_request_buffering` 并流式透传，不进入共享缓存。完整配置还包含调用控制面 `GET /internal/auth/check-layer?layer={slug}` 的 `auth_request /_auth` 示例：在子请求中转发 `Authorization` 与 `X-API-Key`，通过 `auth_request_set $gis_tenant_id $upstream_http_x_tenant_id` 捕获 `X-Tenant-Id` 后同时透传给上游与客户端；3D Tiles 需按 `models/{dataset_id}/` 前缀映射图层 slug，或由控制面扩展按前缀校验；`/geology/{layerId}/...` 直接把数字 `layerId` 作为 `layer` 传给 `check-layer`，要求控制面扩展接受数字 `gis_layers.id`。启用 `auth_request` 时，浏览器 CORS 预检 `OPTIONS` 不带凭据，应由网关显式放行（或由内网策略处理），否则会被 401/403 拒绝。上述鉴权示例默认注释，避免本地联调控制面不在线时 Nginx 启动失败。变更缓存目录权限/磁盘容量后执行 `nginx -t && nginx -s reload`。
 
 ### Kubernetes 与 HPA 示例
 
@@ -467,9 +490,9 @@ spec:
 
 ## 验证范围与已知约束
 
-- 已包含并可离线运行的测试覆盖：投影与 WMS 1.3.0/1.1.1 轴序、XYZ 网格；V4 `service_version` 映射/默认回退/旧缓存兼容；对齐 `gis_console` 的目录字段/可空 `style_key`/兼容旧缓存；直接按 `gis_layers.style_key` 加载与非法 Key 拦截、控制面 XML 样例；样式占位符/XXE/路径/数据源白名单与 `artifact_key` GDAL 校验；SVG 安全与本地缓存；Mapnik 引擎注入替身的 LRU/`style_version`/背景恢复/错误脱敏；Tiles/WMS/WFS 双版本参数与响应（1.3.0/1.1.1、2.0.0/1.1.0）；地形 `layer.json`/`.terrain` gzip/PNG/WebP/HEAD/版本缓存/前缀隔离与穿越防护；3D Tiles `tileset.json`/`.b3dm`/`.glb`/纹理 MIME、前缀归属与下线 404、编码穿越拒绝、版本刷新、HEAD/ETag；GetMap 尺寸与 WFS/GFI 要素数上限；TraceId 与日志上下文；S3 客户端相对 Key 校验与只读流、只读 Repository SQL 构造、内存/Redis 元数据缓存、Gunicorn 配额换算。
+- 已包含并可离线运行的测试覆盖：投影与 WMS 1.3.0/1.1.1 轴序、XYZ 网格；V4 `service_version` 映射/默认回退/旧缓存兼容；对齐 `gis_console` 的目录字段/可空 `style_key`/兼容旧缓存；直接按 `gis_layers.style_key` 加载与非法 Key 拦截、控制面 XML 样例；样式占位符/XXE/路径/数据源白名单与 `artifact_key` GDAL 校验；SVG 安全与本地缓存；Mapnik 引擎注入替身的 LRU/`style_version`/背景恢复/错误脱敏；Tiles/WMS/WFS 双版本参数与响应（1.3.0/1.1.1、2.0.0/1.1.0）；预切片影像 `png`/`webp`/`jpg` 直出、`tileFormat` 主格式与回退、ETag/304/HEAD、版本缓存、路径与 artifact 安全、指标；地形 `layer.json`/`.terrain` gzip/PNG/WebP/HEAD/版本缓存/前缀隔离与穿越防护；3D Tiles `tileset.json`/`.b3dm`/`.glb`/纹理 MIME、前缀归属与下线 404、编码穿越拒绝、版本刷新、HEAD/ETag；地质模型 `manifest`/`boreholes`/`glb`/`bin` MIME、数字 layerId 与 datasetId 隔离、版本刷新、304/HEAD/CORS、穿越防护与 Nginx 配置；地质贴图扩展名白名单、路径/前缀隔离、ETag/304/HEAD/CORS、SVG CSP；GetMap 尺寸与 WFS/GFI 要素数上限；TraceId 与日志上下文；S3 客户端相对 Key 校验与只读流、只读 Repository SQL 构造、内存/Redis 元数据缓存、Gunicorn 配额换算。
 - 真实 `python-mapnik` 出图、真实 PostGIS/RustFS/Redis 与容器镜像构建属于部署环境验证；本机无 `python3-mapnik` 时只能验证 Mock 路由层。首次在目标环境启动后，请至少用真实矢量/栅格样式各请求一张瓦片、一次 WMS GetMap、一次 WFS GetFeature，并检查 `/readyz` 与 `/metrics`。
-- 当前约束：WMS 仅支持 `image/png` 与默认样式；WFS 每次仅支持单个要素类型（`TYPENAMES` / `TYPENAME`），不实现 `DescribeFeatureType`；本服务只实现 WMS 1.3.0/1.1.1 与 WFS 2.0.0/1.1.0 的 KVP GET 子集，不实现 SOAP/XML 请求体与 WMS SLD；外部符号只支持相对 `.svg`（不支持样式引用 `.png` 图标）；`@2x` 不写入 S3 二级缓存；`gis_layers.visibility` 不参与本服务的访问控制（由前置网关 `auth_request` 根据控制面策略判定），服务仅按 `enabled` 与数据集 `status='ready'` 发布；`gis_datasets.bbox` 按 WGS84 经纬度解释。WMS/WFS 自身响应均为 `no-store`。Terrain/3D Tiles 仅做路径与发布归属校验，不做 3D Tiles 内容解析或瓦片重打包；3D Tiles 私有鉴权依赖网关按 artifact 前缀映射图层 slug 后调用 `check-layer`（或控制面后续扩展前缀校验）。`STYLE_XML_KEY_TEMPLATE` 已弃用，仅保留配置兼容。
+- 当前约束：WMS 仅支持 `image/png` 与默认样式；WFS 每次仅支持单个要素类型（`TYPENAMES` / `TYPENAME`），不实现 `DescribeFeatureType`；本服务只实现 WMS 1.3.0/1.1.1 与 WFS 2.0.0/1.1.0 的 KVP GET 子集，不实现 SOAP/XML 请求体与 WMS SLD；外部符号只支持相对 `.svg`（不支持样式引用 `.png` 图标）；`@2x` 仅用于渲染 PNG、不写入 S3 二级缓存，预切片图层不支持 `@2x`；`gis_layers.visibility` 不参与本服务的访问控制（由前置网关 `auth_request` 根据控制面策略判定），服务仅按 `enabled` 与数据集 `status='ready'` 发布；`gis_datasets.bbox` 按 WGS84 经纬度解释。WMS/WFS 自身响应均为 `no-store`。Terrain/3D Tiles 仅做路径与发布归属校验，不做 3D Tiles 内容解析或瓦片重打包；3D Tiles 私有鉴权依赖网关按 artifact 前缀映射图层 slug 后调用 `check-layer`（或控制面后续扩展前缀校验）；地质模型私有鉴权由网关按数字 `layerId` 调用 `check-layer`（控制面需扩展接受数字 `gis_layers.id`）。`STYLE_XML_KEY_TEMPLATE` 已弃用，仅保留配置兼容。
 - 日志安全：启动日志只输出脱敏配置摘要；5xx 对客户端统一返回通用文案；Mapnik 异常日志会对 PG 口令与 S3 密钥做替换脱敏，不输出样式 XML 或请求 SQL 参数。
 
 ## 许可证

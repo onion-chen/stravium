@@ -51,3 +51,22 @@
 - 文案：README、[.env.example](../../.env.example)、配置/源码注释、FastAPI summary、404/400 错误文案及归档统一改称「重力数据」；技术编码仍为 `gravity_field`、路由仍为 `/gravity`，日志事件名 `gravity_manifest`/`gravity_frame` 不变。
 - 验证：`883 passed`；`ruff check .`、`ruff format --check .` 通过；镜像 `gis-map-server:local` 已重建并 force-recreate，容器 `healthy`。
 - 真实 V7 联调（库内 Flyway 已至 V7，`category='three_model'` 被 CHECK 约束拒绝）：临时插入两条 `category='model_3d'` 数据集/图层（分别 `service_type='3dtiles'` 与 `three_model`）并上传临时产物——`/3dtiles` 的 `tileset.json`/`.glb`/`.b3dm`（MIME、immutable、CORS、HEAD、OPTIONS 预检）与 `/models` 的 `.glb`/贴图（MIME、immutable、Range 206、CORS、HEAD、OPTIONS 预检）均通过；两条路由互串均 404；未知重力图层返回 404「重力数据图层不存在或尚未就绪」。临时 DB 行与 S3 对象已清理。
+
+## 2026-12-23：v1.9 地质模型、地质贴图与预切片影像瓦片直出
+
+### 地质模型产物 `GET/HEAD /geology/{layerId}/{path:path}`
+
+- `models.py` 新增 `geology_model` 服务类型（默认协议 `1.0`）、`is_geology_model` 与 `is_pretiled_imagery`；`objects.py` 新增 `mime_type_for_geology_model`、`mime_type_for_geology_texture` 及 `stream_object_response(..., allow_not_modified=True)` 条件请求支持。
+- [api/geology.py](../../src/gis_map_server/api/geology.py)：按规范正整数 `gis_layers.id`（不接受 slug，非法 400）选择已发布 `geology_model` 图层；固定从 `S3_MODELS_BUCKET` 读取 `geology/{dataset_id}/{path}`；严格校验相对路径、拒绝 URL 编码、`..`、绝对路径、反斜杠、控制字符、空段/`.` 段与 `/vsi`；支持 `?v=` 回源刷新、`immutable`/短缓存、HEAD、ETag/If-None-Match→304、CORS；`.glb`/`.gltf`/`.json`/`.bin` 精确 MIME；对象不存在 404、存储故障 503，校验/未发布层不访问对象存储。
+- 私有图层鉴权：Nginx 示例新增 `/geology/(?<gis_geology_layer_id>[0-9]+)/` 的 `$gis_auth_layer` 捕获，以及 `/geology/` 大二进制流式直传与小对象缓存两个 location 的 `auth_request /_auth` + `X-Tenant-Id` 透传示例；控制面 `check-layer` 需扩展接受数字 `gis_layers.id`。
+
+### 地质贴图素材 `GET/HEAD /styles/geology-textures/{path:path}`
+
+- [api/geology_textures.py](../../src/gis_map_server/api/geology_textures.py)：固定从 `S3_STYLES_BUCKET` 读取 `geology-textures/{path}`；原始路径含 `%` 一律 400，并严格校验相对路径/前缀；扩展名白名单 `.png/.webp/.jpg/.jpeg/.svg`（未知在访问存储前 400），MIME 由白名单扩展名精确确定，不信任对象 `Content-Type`；SVG 附防御性 CSP；所有成功响应短缓存（`?v=` 仅校验格式与 URL 隔离，不签发 immutable）、支持 ETag/If-None-Match→304、HEAD 与 CORS。
+
+### 预切片影像瓦片 `GET/HEAD /tiles/{slug}/{z}/{x}/{y}.{ext}`
+
+- [api/tiles.py](../../src/gis_map_server/api/tiles.py)：路由改为 `.{ext}`；仅服务 `wms_wmts` 已发布图层。非预切片分支保持原 PNG 渲染、`@2x`、透明空瓦片、S3 二级缓存与内容 ETag/304 语义不变；非 PNG 扩展在渲染前 400。
+- 预切片分支（`category='imagery'` 且安全 `artifact_key` 以 `tiles/` 开头）从 `S3_COG_BUCKET` 读取 `{artifact_key}/{z}/{x}/{y}.{ext}`，不读 `style_key`、不调用 Mapnik、不读写 `gis-tiles`。请求扩展名 `png/webp/jpg`；合法 `meta_json.tileFormat`（缺失/非法时兼容 `format`，忽略空白/前导点/大小写，`jpeg` 兼容 `.jpeg`/`.jpg`）为权威主格式，URL 扩展名仅在主格式对象不存在时回退；MIME 以实际命中对象为准。支持 `?v=` immutable/短缓存/陈旧 404、S3 ETag 透传与 If-None-Match→304、HEAD、CORS；对象不存在或坐标越界返回 `404 TILE_NOT_FOUND`，非法 artifact 返回 `404 LAYER_NOT_FOUND`，预切片 `@2x` 返回 400，存储故障 503 且不触发回退；指标按 `cache_status='bypass'` 记录。
+- Nginx 瓦片 regex 同步允许 `webp`/`jpg`（`@2x` 仍仅 PNG），新增 `/styles/geology-textures/` 公开缓存 location；README 与 [开发任务与接口契约.md](../开发任务与接口契约.md) 更新至 v1.9。
+- 验证：`1159 passed`；`ruff check .`、`ruff format --check .` 通过。新增 [test_geology.py](../../tests/test_geology.py)、[test_geology_textures.py](../../tests/test_geology_textures.py)、[test_pretiled_tiles.py](../../tests/test_pretiled_tiles.py)，并扩展 [test_models.py](../../tests/test_models.py)。真实计算面产物（`build_geology_model` / 预切片 ZIP 入库）上线后按上述契约复测。
