@@ -1,0 +1,1587 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --gis-bg: #070b14;
+  --gis-surface: #0b1120;
+  --gis-card: #10192c;
+  --gis-card-elevated: #142036;
+  --gis-border: rgba(56, 189, 248, 0.16);
+  --gis-border-strong: rgba(34, 211, 238, 0.42);
+  --gis-accent: #22d3ee;
+  --gis-accent-soft: rgba(34, 211, 238, 0.12);
+  --gis-text: #f1f5f9;
+  --gis-text-secondary: #94a3b8;
+  --gis-text-muted: #64748b;
+  --gis-grid-line: rgba(56, 189, 248, 0.045);
+  --gis-hud-bg: linear-gradient(180deg, rgba(20, 32, 54, 0.88) 0%, rgba(13, 21, 38, 0.94) 100%);
+  --gis-hud-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.65);
+  --gis-hud-bracket: rgba(34, 211, 238, 0.55);
+  --gis-hud-bracket-hover: rgba(34, 211, 238, 0.95);
+  --gis-hud-glow: 0 10px 32px -12px rgba(34, 211, 238, 0.22);
+  --gis-scroll-track: #070b14;
+  --gis-scroll-thumb: #1e3250;
+  --gis-scroll-thumb-hover: #22d3ee;
+  --gis-map-control-bg: rgba(11, 17, 32, 0.92);
+  --gis-map-control-border: rgba(56, 189, 248, 0.25);
+  --gis-map-control-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --gis-map-icon-filter: invert(0.9) hue-rotate(175deg) brightness(1.1);
+  --gis-map-control-hover: rgba(34, 211, 238, 0.15);
+  --gis-map-scale-bg: rgba(11, 17, 32, 0.85);
+  --gis-map-scale-border: rgba(34, 211, 238, 0.45);
+  --gis-map-scale-color: #cbd5e1;
+  --gis-health-ok: #34d399;
+  --gis-health-ok-bg: rgba(16, 185, 129, 0.12);
+  --gis-health-ok-border: rgba(16, 185, 129, 0.38);
+  --gis-health-ok-text: #6ee7b7;
+  --gis-health-warn: #fbbf24;
+  --gis-health-warn-bg: rgba(245, 158, 11, 0.13);
+  --gis-health-warn-border: rgba(245, 158, 11, 0.4);
+  --gis-health-warn-text: #fcd34d;
+  --gis-health-bad: #fb7185;
+  --gis-health-bad-bg: rgba(244, 63, 94, 0.12);
+  --gis-health-bad-border: rgba(244, 63, 94, 0.4);
+  --gis-health-bad-text: #fda4af;
+}
+
+html.light {
+  color-scheme: light;
+  --gis-bg: #f2f6fb;
+  --gis-surface: #ffffff;
+  --gis-card: #ffffff;
+  --gis-card-elevated: #f8fafc;
+  --gis-border: rgba(8, 145, 178, 0.16);
+  --gis-border-strong: rgba(8, 145, 178, 0.45);
+  --gis-accent: #0891b2;
+  --gis-accent-soft: rgba(8, 145, 178, 0.09);
+  --gis-text: #0f172a;
+  --gis-text-secondary: #475569;
+  --gis-text-muted: #64748b;
+  --gis-grid-line: rgba(8, 145, 178, 0.055);
+  --gis-hud-bg: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  --gis-hud-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 36px -28px rgba(15, 23, 42, 0.35);
+  --gis-hud-bracket: rgba(8, 145, 178, 0.45);
+  --gis-hud-bracket-hover: rgba(8, 145, 178, 0.92);
+  --gis-hud-glow: 0 10px 28px -14px rgba(8, 145, 178, 0.25);
+  --gis-scroll-track: #eef3f8;
+  --gis-scroll-thumb: #cbd5e1;
+  --gis-scroll-thumb-hover: #0891b2;
+  --gis-map-control-bg: rgba(255, 255, 255, 0.95);
+  --gis-map-control-border: rgba(8, 145, 178, 0.24);
+  --gis-map-control-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.3);
+  --gis-map-icon-filter: none;
+  --gis-map-control-hover: rgba(8, 145, 178, 0.08);
+  --gis-map-scale-bg: rgba(255, 255, 255, 0.9);
+  --gis-map-scale-border: rgba(8, 145, 178, 0.42);
+  --gis-map-scale-color: #334155;
+  --gis-health-ok: #059669;
+  --gis-health-ok-bg: rgba(5, 150, 105, 0.09);
+  --gis-health-ok-border: rgba(5, 150, 105, 0.32);
+  --gis-health-ok-text: #047857;
+  --gis-health-warn: #d97706;
+  --gis-health-warn-bg: rgba(217, 119, 6, 0.1);
+  --gis-health-warn-border: rgba(217, 119, 6, 0.34);
+  --gis-health-warn-text: #b45309;
+  --gis-health-bad: #e11d48;
+  --gis-health-bad-bg: rgba(225, 29, 72, 0.08);
+  --gis-health-bad-border: rgba(225, 29, 72, 0.3);
+  --gis-health-bad-text: #be123c;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: 'Fira Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  color: var(--gis-text);
+  background-color: var(--gis-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* NConfigProvider 根节点默认不继承高度，显式撑满以让控制台侧边栏/内容区通栏布局 */
+#app > .n-config-provider {
+  height: 100%;
+}
+
+code {
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.font-mono-code {
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    'Liberation Mono', 'Courier New', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Faint aerospace coordinate grid background */
+.tech-canvas {
+  background-color: var(--gis-bg);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(14, 165, 233, 0.14), transparent 70%),
+    linear-gradient(var(--gis-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--gis-grid-line) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+
+/* HUD corner bracket card accent */
+.hud-card {
+  position: relative;
+  border: 1px solid var(--gis-border) !important;
+  background: var(--gis-hud-bg) !important;
+  box-shadow: var(--gis-hud-shadow);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.hud-card::before,
+.hud-card::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  border-color: var(--gis-hud-bracket);
+  border-style: solid;
+  transition: border-color 200ms ease;
+}
+
+.hud-card::before {
+  top: -1px;
+  left: -1px;
+  border-width: 2px 0 0 2px;
+  border-top-left-radius: 8px;
+}
+
+.hud-card::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 8px;
+}
+
+.hud-card-hover:hover {
+  border-color: var(--gis-border-strong) !important;
+  box-shadow: var(--gis-hud-glow);
+}
+
+.hud-card-hover:hover::before,
+.hud-card-hover:hover::after {
+  border-color: var(--gis-hud-bracket-hover);
+}
+
+/* ===== 三服务连通性（顶栏徽章 / 明细浮层 / 工作台状态卡片） ===== */
+.health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card-elevated);
+  color: var(--gis-text-secondary);
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease,
+    color 180ms ease;
+}
+
+.health-pill:hover {
+  border-color: var(--gis-border-strong);
+  box-shadow: var(--gis-hud-glow);
+}
+
+.health-pill:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 2px;
+}
+
+.health-pill--healthy {
+  color: var(--gis-health-ok-text);
+  background: var(--gis-health-ok-bg);
+  border-color: var(--gis-health-ok-border);
+}
+
+.health-pill--degraded {
+  color: var(--gis-health-warn-text);
+  background: var(--gis-health-warn-bg);
+  border-color: var(--gis-health-warn-border);
+}
+
+.health-pill--offline {
+  color: var(--gis-health-bad-text);
+  background: var(--gis-health-bad-bg);
+  border-color: var(--gis-health-bad-border);
+}
+
+.health-pill--checking {
+  color: var(--gis-text-secondary);
+  background: var(--gis-card-elevated);
+  border-color: var(--gis-border);
+}
+
+.health-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+  flex: none;
+}
+
+.health-pill--healthy .health-pill__dot,
+.health-pill--degraded .health-pill__dot {
+  animation: health-pulse 2s ease-in-out infinite;
+}
+
+.health-pill--probing .health-pill__dot {
+  animation: health-pulse 0.9s ease-in-out infinite;
+}
+
+.health-pill__caret {
+  font-size: 10px;
+  line-height: 1;
+  opacity: 0.6;
+  transform: translateY(-1px);
+}
+
+@keyframes health-pulse {
+  0%,
+  100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.health-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.health-state__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+  flex: none;
+}
+
+.health-state.is-online {
+  color: var(--gis-health-ok-text);
+}
+
+.health-state.is-warning {
+  color: var(--gis-health-warn-text);
+}
+
+.health-state.is-offline {
+  color: var(--gis-health-bad-text);
+}
+
+.health-state.is-checking {
+  color: var(--gis-text-secondary);
+}
+
+.health-detail-item {
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card-elevated);
+  border-radius: 8px;
+  padding: 9px 11px;
+}
+
+.health-detail-item__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--gis-text-muted);
+}
+
+.health-detail-item__dot.is-online {
+  background: var(--gis-health-ok);
+  box-shadow: 0 0 6px var(--gis-health-ok);
+}
+
+.health-detail-item__dot.is-offline {
+  background: var(--gis-health-bad);
+  box-shadow: 0 0 6px var(--gis-health-bad);
+}
+
+.health-detail-item__dot.is-checking {
+  animation: health-pulse 1.2s ease-in-out infinite;
+}
+
+.service-card {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  margin: 0;
+  appearance: none;
+  text-align: left;
+  font: inherit;
+  color: var(--gis-text);
+  cursor: pointer;
+}
+
+.service-card:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 2px;
+}
+
+.service-card[aria-busy='true'] {
+  cursor: progress;
+}
+
+/* Tech subtle pulsing indicator */
+@keyframes tech-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  50% {
+    opacity: 0.75;
+    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0);
+  }
+}
+
+.pulse-dot-online {
+  animation: tech-pulse 2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot-online {
+    animation: none;
+  }
+  .hud-card,
+  .hud-card::before,
+  .hud-card::after {
+    transition: none;
+  }
+}
+
+/* OpenLayers theme-aware map & controls polish */
+.gis-ol-map {
+  background: transparent;
+}
+
+.gis-ol-map .ol-viewport {
+  background: transparent;
+}
+
+.gis-ol-map .ol-control {
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.gis-ol-map .ol-zoom {
+  top: 12px !important;
+  right: 12px !important;
+  left: auto !important;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gis-ol-map .ol-zoom button {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--gis-map-control-border) !important;
+  background: var(--gis-map-control-bg) !important;
+  color: var(--gis-map-scale-color) !important;
+  box-shadow: var(--gis-map-control-shadow);
+  font-family: 'Fira Code', monospace;
+  font-size: 19px !important;
+  font-weight: 500;
+  line-height: 1 !important;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.gis-ol-map .ol-zoom button:hover,
+.gis-ol-map .ol-zoom button:focus {
+  outline: none;
+  background: var(--gis-map-control-hover) !important;
+  border-color: var(--gis-map-scale-border) !important;
+  color: var(--gis-map-scale-color) !important;
+}
+
+.gis-ol-map .ol-scale-line {
+  left: 10px !important;
+  bottom: 10px !important;
+  padding: 3px 5px !important;
+  border-radius: 2px;
+  background: var(--gis-map-scale-bg) !important;
+}
+
+.gis-ol-map .ol-scale-line-inner {
+  margin: 0;
+  border: 1px solid var(--gis-map-scale-border) !important;
+  border-top: none !important;
+  color: var(--gis-map-scale-color) !important;
+  font-family: 'Fira Code', monospace;
+  font-size: 10px;
+}
+
+/* Feature query popup follows the same light/dark theme tokens as the map */
+.gis-feature-popup {
+  background: rgba(11, 17, 32, 0.95) !important;
+  border-color: rgba(34, 211, 238, 0.35) !important;
+}
+
+.gis-feature-popup-header {
+  background: #111d35 !important;
+  border-color: rgba(34, 211, 238, 0.2) !important;
+}
+
+html.light .gis-feature-popup {
+  background: rgba(255, 255, 255, 0.97) !important;
+  border-color: rgba(8, 145, 178, 0.28) !important;
+  box-shadow: 0 18px 42px -22px rgba(15, 23, 42, 0.38) !important;
+}
+
+html.light .gis-feature-popup-header {
+  background: #eff7fc !important;
+  border-color: rgba(8, 145, 178, 0.16) !important;
+}
+
+html.light .gis-feature-popup .text-rose-300 {
+  color: #be123c !important;
+}
+
+/* Feature query popup: structured property table, multi-feature tabs, copy actions & collapsed debug */
+.gis-feature-popup {
+  /* 横向属性表需要足够宽度一次展示更多字段列，并保证窄屏自适应 */
+  width: min(1280px, calc(100% - 24px));
+  max-width: calc(100% - 24px);
+}
+
+.gis-feature-popup-body {
+  max-height: min(68vh, 620px);
+}
+
+.gis-feature-entry + .gis-feature-entry {
+  border-top: 1px dashed rgba(34, 211, 238, 0.16);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+
+.gis-empty-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 500 12px/1.4 'Fira Code', monospace;
+  color: #94a3b8;
+  cursor: pointer;
+  user-select: none;
+}
+
+.gis-empty-toggle input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: #06b6d4;
+}
+
+html.light .gis-empty-toggle {
+  color: #475569;
+}
+
+.gis-hit-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.25);
+  background: rgba(34, 211, 238, 0.1);
+  white-space: nowrap;
+}
+
+html.light .gis-hit-count {
+  border-color: rgba(8, 145, 178, 0.22);
+  background: rgba(8, 145, 178, 0.08);
+}
+
+.gis-feature-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.gis-feature-tab {
+  flex: 0 0 auto;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(34, 211, 238, 0.22);
+  background: rgba(15, 27, 49, 0.85);
+  color: #a5f3fc;
+  font: 500 12px/1.5 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gis-feature-tab:hover {
+  border-color: rgba(34, 211, 238, 0.5);
+  background: rgba(34, 211, 238, 0.14);
+}
+
+.gis-feature-tab.is-active,
+.gis-feature-tab[aria-selected='true'] {
+  background: #0e7490;
+  border-color: #22d3ee;
+  color: #ecfeff;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.25);
+}
+
+html.light .gis-feature-tab {
+  background: #f0f9ff;
+  border-color: rgba(8, 145, 178, 0.22);
+  color: #155e75;
+}
+
+html.light .gis-feature-tab:hover {
+  background: #e0f2fe;
+  border-color: rgba(8, 145, 178, 0.45);
+}
+
+html.light .gis-feature-tab.is-active,
+html.light .gis-feature-tab[aria-selected='true'] {
+  background: #0891b2;
+  border-color: #0e7490;
+  color: #ffffff;
+}
+
+.gis-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(34, 211, 238, 0.38);
+  background: rgba(8, 25, 43, 0.75);
+  color: #cffafe;
+  font: 500 12px/1.4 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gis-copy-btn:hover {
+  background: rgba(34, 211, 238, 0.16);
+  border-color: rgba(34, 211, 238, 0.5);
+  color: #ecfeff;
+}
+
+html.light .gis-copy-btn {
+  background: #e0f2fe;
+  border-color: rgba(14, 116, 144, 0.35);
+  color: #0c4a6e;
+}
+
+html.light .gis-copy-btn:hover {
+  background: #bae6fd;
+  border-color: #0284c7;
+  color: #082f49;
+}
+
+.gis-cell-copy-btn {
+  opacity: 0.45;
+  transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gis-feature-popup .gis-feature-table td:hover .gis-cell-copy-btn,
+.gis-cell-copy-btn:focus-visible {
+  opacity: 1;
+}
+
+.gis-copy-btn:focus-visible,
+.gis-feature-tab:focus-visible,
+.gis-debug-toggle:focus-visible {
+  outline: 2px solid rgba(34, 211, 238, 0.7);
+  outline-offset: 1px;
+}
+
+.gis-feature-table-wrap {
+  border: 1px solid rgba(34, 211, 238, 0.18);
+  border-radius: 8px;
+  overflow: auto;
+  max-height: 190px;
+  background: rgba(8, 15, 29, 0.62);
+}
+
+.gis-feature-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  font-size: 11px;
+}
+
+.gis-feature-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px;
+  text-align: left;
+  font: 600 10px/1.5 'Fira Code', monospace;
+  letter-spacing: 0.02em;
+  color: #67e8f9;
+  background: #0f1b31;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.2);
+}
+
+.gis-feature-table th:first-child {
+  width: 36%;
+}
+
+.gis-feature-table td {
+  padding: 6px 8px;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.1);
+}
+
+.gis-feature-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.gis-feature-table tbody tr:hover td {
+  background: rgba(34, 211, 238, 0.05);
+}
+
+.gis-feature-table-key {
+  color: #a5f3fc;
+  font-family: 'Fira Code', monospace;
+  font-size: 10.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gis-feature-table-val {
+  color: #e2e8f0;
+  font-family: 'Fira Code', monospace;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.gis-feature-value-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.gis-feature-value-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gis-feature-table-empty {
+  text-align: center;
+  color: #94a3b8;
+  font-family: 'Fira Code', monospace;
+  font-size: 10.5px;
+  padding: 12px 8px !important;
+}
+
+html.light .gis-feature-table-wrap {
+  background: rgba(248, 251, 255, 0.96);
+  border-color: rgba(8, 145, 178, 0.2);
+}
+
+html.light .gis-feature-table th {
+  color: #0e7490;
+  background: #e6f2fa;
+  border-bottom-color: rgba(8, 145, 178, 0.18);
+}
+
+html.light .gis-feature-table td {
+  border-bottom-color: rgba(8, 145, 178, 0.1);
+}
+
+html.light .gis-feature-table tbody tr:hover td {
+  background: rgba(8, 145, 178, 0.05);
+}
+
+html.light .gis-feature-table-key {
+  color: #155e75;
+}
+
+html.light .gis-feature-table-val {
+  color: #1e293b;
+}
+
+html.light .gis-feature-table-empty {
+  color: #64748b;
+}
+
+.gis-feature-debug {
+  border-top: 1px dashed rgba(34, 211, 238, 0.16);
+  padding-top: 6px;
+}
+
+.gis-debug-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font: 500 12px/1.5 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+  text-align: left;
+}
+
+.gis-debug-toggle:hover {
+  color: #a5f3fc;
+}
+
+.gis-debug-caret {
+  display: inline-block;
+  width: 10px;
+  color: #67e8f9;
+}
+
+html.light .gis-debug-toggle {
+  color: #475569;
+}
+
+html.light .gis-debug-toggle:hover {
+  color: #0e7490;
+}
+
+html.light .gis-debug-caret {
+  color: #0891b2;
+}
+
+.gis-feature-debug-body {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(34, 211, 238, 0.16);
+  background: rgba(8, 15, 29, 0.78);
+}
+
+.gis-debug-url {
+  color: #bae6fd;
+  line-height: 1.55;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  word-break: normal;
+  overflow-wrap: normal;
+  padding-bottom: 2px;
+  scrollbar-width: thin;
+}
+
+.gis-debug-raw {
+  color: #cffafe;
+  line-height: 1.55;
+}
+
+html.light .gis-feature-debug-body {
+  background: #f8fafc;
+  border-color: rgba(8, 145, 178, 0.18);
+}
+
+html.light .gis-debug-url {
+  color: #0c4a6e;
+}
+
+html.light .gis-debug-raw {
+  color: #0f172a;
+}
+
+/* Scrollbar refinement */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--gis-scroll-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--gis-scroll-thumb);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gis-scroll-thumb-hover);
+}
+
+/* High contrast primary text button readability */
+.n-button--primary-type:not(.n-button--secondary):not(.n-button--quaternary):not(.n-button--text) {
+  font-weight: 600;
+}
+
+/* =====================================================================
+ * Explore / 三引擎预览：智能推荐徽标、空态「切回 OpenLayers」按钮
+ * ===================================================================== */
+.gis-engine-recommend {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.1);
+  color: #a5f3fc;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* 白色主题：深青文字 + 实色边框（对白底 / 浅灰底对比度 ≥ 6:1，满足 WCAG AA 4.5:1） */
+html.light .gis-engine-recommend,
+html.light [data-engine-recommendation][class] {
+  border-color: #0e7490;
+  background: rgba(8, 145, 178, 0.08);
+  color: #155e75;
+}
+
+.gis-switch-openlayers-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  background: rgba(34, 211, 238, 0.1);
+  color: #a5f3fc;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.gis-switch-openlayers-btn:hover {
+  border-color: #22d3ee;
+  background: rgba(34, 211, 238, 0.18);
+  color: #cffafe;
+}
+
+.gis-switch-openlayers-btn:active {
+  transform: translateY(1px);
+}
+
+.gis-switch-openlayers-btn:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 3px;
+}
+
+html.light .gis-switch-openlayers-btn {
+  border-color: #0e7490;
+  background: rgba(8, 145, 178, 0.08);
+  color: #155e75;
+}
+
+html.light .gis-switch-openlayers-btn:hover {
+  border-color: #155e75;
+  background: rgba(8, 145, 178, 0.15);
+  color: #0e4f63;
+}
+
+html.light .gis-switch-openlayers-btn:focus-visible {
+  outline-color: #0891b2;
+}
+
+/* Cesium 空态卡片：浅色主题保持浅底深字（避免深色卡片底 + 浅色主题深字） */
+html.light .gis-scene-empty {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(8, 145, 178, 0.28);
+  color: #334155;
+  box-shadow: 0 14px 34px -22px rgba(15, 23, 42, 0.38);
+}
+
+/* =====================================================================
+ * White theme: adapt component-level dark utility palette to light UI
+ * ===================================================================== */
+html.light .tech-canvas {
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(14, 165, 233, 0.1), transparent 70%),
+    linear-gradient(var(--gis-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--gis-grid-line) 1px, transparent 1px);
+}
+
+/* --- Text scale: light foregrounds become ink tones --- */
+html.light .text-slate-50,
+html.light .text-slate-100 {
+  color: #0f172a;
+}
+html.light .text-slate-200 {
+  color: #1e293b;
+}
+html.light .text-slate-300 {
+  color: #334155;
+}
+html.light .text-slate-400 {
+  color: #475569;
+}
+html.light .text-slate-500 {
+  color: #64748b;
+}
+html.light .text-slate-600 {
+  color: #94a3b8;
+}
+html.light [class~='!text-slate-300'] {
+  color: #334155 !important;
+}
+html.light [class~='!text-slate-400'] {
+  color: #475569 !important;
+}
+html.light [class~='text-white/[0.035]'] {
+  color: rgba(8, 145, 178, 0.08);
+}
+
+/* --- Accent text: use accessible teal/amber/emerald tones on white --- */
+html.light [class~='text-cyan-100'],
+html.light [class~='text-cyan-100/90'],
+html.light [class~='text-cyan-200'],
+html.light .text-cyan-300,
+html.light [class~='text-cyan-300/90'],
+html.light [class~='text-cyan-300/80'],
+html.light .text-cyan-400,
+html.light [class~='text-cyan-400/70'],
+html.light [class~='text-cyan-400/75'],
+html.light [class~='text-cyan-400/80'],
+html.light [class~='text-cyan-400/85'],
+html.light [class~='text-cyan-400/90'] {
+  color: #0e7490;
+}
+html.light [class~='!text-cyan-300'] {
+  color: #0e7490 !important;
+}
+html.light [class~='hover:text-cyan-200']:hover,
+html.light [class~='hover:text-cyan-300']:hover,
+html.light [class~='hover:!text-cyan-300']:hover {
+  color: #155e75 !important;
+}
+html.light [class~='hover:text-slate-200']:hover {
+  color: #0f172a;
+}
+html.light .text-amber-300 {
+  color: #b45309;
+}
+html.light .text-emerald-300 {
+  color: #047857;
+}
+html.light .text-emerald-400 {
+  color: #059669;
+}
+html.light .text-indigo-300 {
+  color: #4338ca;
+}
+html.light .text-sky-300 {
+  color: #0369a1;
+}
+html.light .text-sky-400 {
+  color: #0284c7;
+}
+html.light .text-rose-300 {
+  color: #be123c;
+}
+html.light .text-rose-400 {
+  color: #e11d48;
+}
+
+/* --- Surfaces: dark arbitrary backgrounds become white / pale blue --- */
+html.light [class~='bg-[#070b14]'] {
+  background-color: var(--gis-bg);
+}
+html.light [class~='!bg-[#0a1020]'] {
+  background-color: #ffffff !important;
+}
+html.light [class~='bg-[#0a1020]/90'] {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+html.light [class~='bg-[#0b1222]/95'] {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+html.light [class~='bg-[#10192c]/90'] {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+html.light [class~='bg-[#070d19]'] {
+  background-color: #f1f5f9;
+}
+html.light [class~='bg-[#0f1a2e]'] {
+  background-color: #e8eef6;
+}
+html.light [class~='bg-[#09111f]'] {
+  background-color: #eef4fa;
+}
+html.light [class~='bg-[#0b1120]/90'] {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+html.light [class~='bg-[#0b1120]/95'] {
+  background-color: rgba(255, 255, 255, 0.96);
+}
+html.light [class~='bg-[#111d35]'] {
+  background-color: #f1f5f9;
+}
+html.light [class~='!bg-[#0b1120]/90'] {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+}
+
+/* --- Dot / accent backgrounds: deepen for contrast on white --- */
+html.light [class~='bg-cyan-300'] {
+  background-color: #0e7490;
+}
+html.light [class~='bg-cyan-400'] {
+  background-color: #0891b2;
+}
+html.light [class~='bg-amber-300'] {
+  background-color: #d97706;
+}
+html.light [class~='bg-emerald-300'] {
+  background-color: #059669;
+}
+html.light [class~='bg-emerald-400'] {
+  background-color: #10b981;
+}
+html.light [class~='bg-indigo-300'] {
+  background-color: #4f46e5;
+}
+html.light [class~='bg-rose-400'] {
+  background-color: #e11d48;
+}
+html.light [class~='bg-sky-400'] {
+  background-color: #0284c7;
+}
+html.light [class~='bg-slate-400'] {
+  background-color: #94a3b8;
+}
+
+/* --- Borders --- */
+html.light [class~='!border-cyan-500/25'] {
+  border-color: rgba(8, 145, 178, 0.25) !important;
+}
+html.light [class~='hover:!border-cyan-400']:hover {
+  border-color: #0891b2 !important;
+}
+html.light [class~='border-slate-700/80'] {
+  border-color: #cbd5e1;
+}
+html.light [class~='hover:border-slate-500']:hover {
+  border-color: #94a3b8;
+}
+
+/* --- Glow shadows: soften neon into daylight elevation --- */
+html.light [class~='shadow-[0_0_16px_rgba(34,211,238,0.2)]'] {
+  box-shadow: 0 6px 18px -10px rgba(8, 145, 178, 0.35);
+}
+html.light [class~='shadow-[0_0_28px_rgba(34,211,238,0.28)]'] {
+  box-shadow: 0 10px 28px -14px rgba(8, 145, 178, 0.35);
+}
+html.light [class~='shadow-[0_0_20px_rgba(34,211,238,0.22)]'] {
+  box-shadow: 0 8px 20px -12px rgba(8, 145, 178, 0.3);
+}
+html.light [class~='shadow-[0_0_10px_rgba(34,211,238,0.7)]'] {
+  box-shadow: 0 0 10px rgba(8, 145, 178, 0.25);
+}
+html.light [class~='shadow-[0_12px_36px_-16px_rgba(0,0,0,0.8)]'] {
+  box-shadow: 0 16px 36px -22px rgba(15, 23, 42, 0.32);
+}
+html.light .group:hover [class~='group-hover:shadow-[0_0_22px_rgba(34,211,238,0.4)]'] {
+  box-shadow: 0 8px 22px -10px rgba(8, 145, 178, 0.35);
+}
+
+/* Horizontal standard GIS attribute table (2026-12-20 revision):
+   headers are field-name columns on thead, each hit feature is a tbody row;
+   sticky header + sticky first feature-ID column, horizontal & vertical scroll. */
+.gis-feature-popup .gis-feature-table-wrap {
+  max-height: min(48vh, 420px);
+  overflow: auto;
+  background: #0b1629;
+  border-color: rgba(34, 211, 238, 0.2);
+}
+
+.gis-feature-popup .gis-feature-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.gis-feature-popup .gis-feature-table th,
+.gis-feature-popup .gis-feature-table td {
+  min-width: 160px;
+  max-width: 320px;
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.1);
+  border-right: 1px solid rgba(34, 211, 238, 0.08);
+}
+
+.gis-feature-popup .gis-feature-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #0f1b31;
+  color: #67e8f9;
+  font: 600 13px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(34, 211, 238, 0.22);
+}
+
+.gis-feature-popup .gis-feature-table td {
+  background: #0b1629;
+  color: #e2e8f0;
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Fira Code', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.gis-feature-popup .gis-feature-table th:first-child,
+.gis-feature-popup .gis-feature-table td:first-child {
+  position: sticky;
+  left: 0;
+  width: 210px;
+  min-width: 210px;
+  max-width: 280px;
+  z-index: 1;
+  border-right: 1px solid rgba(34, 211, 238, 0.22);
+  box-shadow: 6px 0 10px -8px rgba(0, 0, 0, 0.7);
+}
+
+.gis-feature-popup .gis-feature-table th:first-child {
+  z-index: 4;
+  background: #0f1b31;
+}
+
+.gis-feature-popup .gis-feature-table td:first-child {
+  background: #0c192e;
+}
+
+.gis-feature-popup .gis-feature-table th:last-child,
+.gis-feature-popup .gis-feature-table td:last-child {
+  border-right: none;
+}
+
+.gis-feature-popup .gis-feature-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.gis-feature-popup .gis-feature-table tbody tr:hover td {
+  background: #102238;
+}
+
+.gis-feature-popup .gis-feature-table tbody tr:hover td:first-child {
+  background: #102238;
+}
+
+.gis-feature-id-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gis-feature-row-index {
+  flex: 0 0 auto;
+  color: #38bdf8;
+  opacity: 0.85;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.gis-feature-id {
+  flex: 1;
+  min-width: 0;
+  color: #a5f3fc;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gis-feature-value-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 140px;
+  max-width: 300px;
+}
+
+.gis-feature-value-text {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gis-empty-value {
+  color: #64748b;
+}
+
+.gis-feature-popup .gis-feature-table-empty {
+  display: block;
+  padding: 6px 2px !important;
+  text-align: left;
+  color: #94a3b8;
+  font-family: 'Fira Code', monospace;
+  font-size: 13px;
+}
+
+html.light .gis-feature-popup .gis-feature-table-wrap {
+  background: #f8fbff;
+  border-color: rgba(8, 145, 178, 0.2);
+}
+
+html.light .gis-feature-popup .gis-feature-table th {
+  background: #e6f2fa;
+  color: #0e7490;
+  border-bottom-color: rgba(8, 145, 178, 0.18);
+  border-right-color: rgba(8, 145, 178, 0.12);
+}
+
+html.light .gis-feature-popup .gis-feature-table td {
+  background: #f8fbff;
+  color: #1e293b;
+  border-bottom-color: rgba(8, 145, 178, 0.1);
+  border-right-color: rgba(8, 145, 178, 0.08);
+}
+
+html.light .gis-feature-popup .gis-feature-table th:first-child {
+  background: #e6f2fa;
+  border-right-color: rgba(8, 145, 178, 0.2);
+}
+
+html.light .gis-feature-popup .gis-feature-table td:first-child {
+  background: #f2f8fd;
+  border-right-color: rgba(8, 145, 178, 0.2);
+  box-shadow: 6px 0 10px -8px rgba(15, 23, 42, 0.16);
+}
+
+html.light .gis-feature-popup .gis-feature-table tbody tr:hover td {
+  background: #eef7fd;
+}
+
+html.light .gis-feature-popup .gis-feature-table tbody tr:hover td:first-child {
+  background: #e8f3fb;
+}
+
+html.light .gis-feature-row-index {
+  color: #0284c7;
+}
+
+html.light .gis-feature-id {
+  color: #155e75;
+}
+
+html.light .gis-empty-value {
+  color: #94a3b8;
+}
+
+html.light .gis-feature-popup .gis-feature-table-empty {
+  color: #64748b;
+}
+
+/* Cesium 3D scene controls / status adapt to the white theme */
+html.light .gis-scene-basemap-switch {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(8, 145, 178, 0.22);
+  box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.25);
+}
+
+html.light .gis-scene-toolbar .n-button {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(8, 145, 178, 0.22) !important;
+  color: #0e7490 !important;
+}
+
+html.light .gis-scene-status {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(8, 145, 178, 0.2);
+  color: #0e7490;
+}
+
+html.light .gis-scene-hint {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(8, 145, 178, 0.2);
+  color: #475569;
+}
+
+html.light .gis-scene-feature-popup {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(8, 145, 178, 0.35);
+}
+
+html.light .gis-scene-shell .gis-scene-loading {
+  background: rgba(232, 241, 248, 0.55);
+}
+
+/* ===== 数据工坊（/processing）：工具卡片、3 步向导与紧凑最近任务 ===== */
+.studio-tool-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 218px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-hud-bg);
+  box-shadow: var(--gis-hud-shadow);
+  cursor: pointer;
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.studio-tool-card:hover {
+  border-color: var(--gis-border-strong);
+  box-shadow: var(--gis-hud-glow);
+  transform: translateY(-1px);
+}
+
+.studio-io-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card-elevated);
+  color: var(--gis-text-secondary);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.studio-io-tag--out {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-accent-soft);
+  color: var(--gis-accent);
+}
+
+.studio-io-prefix {
+  color: var(--gis-text-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.studio-source-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card);
+  color: var(--gis-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.studio-source-option:hover {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-card-elevated);
+}
+
+.studio-source-option:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 2px;
+}
+
+.studio-source-option.is-selected {
+  border-color: var(--gis-accent);
+  background: var(--gis-accent-soft);
+  box-shadow: 0 0 0 1px var(--gis-accent);
+}
+
+.studio-radio-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid var(--gis-border-strong);
+  color: transparent;
+  background: var(--gis-card);
+}
+
+.studio-radio-dot.is-selected {
+  border-color: var(--gis-accent);
+  background: var(--gis-accent);
+  color: #06121f;
+}
+
+html.light .studio-radio-dot.is-selected {
+  color: #ffffff;
+}
+
+.studio-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card-elevated);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-hint {
+  margin-top: 2px;
+  color: var(--gis-text-muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.studio-advanced {
+  padding-top: 4px;
+}
+
+.studio-advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card-elevated);
+  color: var(--gis-text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.studio-advanced-toggle:hover {
+  border-color: var(--gis-border-strong);
+}
+
+.studio-advanced-toggle:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 2px;
+}
+
+.studio-advanced-panel {
+  padding: 10px 12px 2px;
+  border-left: 2px solid var(--gis-accent-soft);
+  border-radius: 0 8px 8px 0;
+  background: var(--gis-card-elevated);
+}
+
+.studio-summary-block {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card-elevated);
+}
+
+.studio-summary-label {
+  color: var(--gis-text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.studio-summary-output {
+  padding: 13px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--gis-border-strong);
+  background: var(--gis-accent-soft);
+}
+
+.studio-param-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.studio-recent-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 10px 4px;
+  transition: background 160ms ease;
+}
+
+.studio-recent-row:hover {
+  background: var(--gis-accent-soft);
+  border-radius: 8px;
+}
+
+.studio-recent-row.is-last-submitted {
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  background: var(--gis-accent-soft);
+  box-shadow: inset 2px 0 0 var(--gis-accent);
+}
+
+html.light .studio-success-meta {
+  background: rgba(248, 251, 255, 0.92);
+  border-color: rgba(8, 145, 178, 0.2);
+}
+
+@media (max-width: 720px) {
+  .studio-tool-card {
+    min-height: 0;
+  }
+
+  .studio-recent-row > :nth-child(2) {
+    width: 100%;
+  }
+}

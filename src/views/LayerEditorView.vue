@@ -1,0 +1,1291 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  NAlert,
+  NButton,
+  NCard,
+  NColorPicker,
+  NForm,
+  NFormItem,
+  NGrid,
+  NGridItem,
+  NIcon,
+  NInput,
+  NInputNumber,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSlider,
+  NSpace,
+  NSwitch,
+  NTag,
+  type FormInst,
+  type FormRules,
+} from 'naive-ui'
+import {
+  ArrowBackOutline,
+  ChevronDownOutline,
+  CopyOutline,
+  InformationCircleOutline,
+  OptionsOutline,
+  SaveOutline,
+  SparklesOutline,
+} from '@vicons/ionicons5'
+import { getDataset, listDatasets } from '@/api/datasets'
+import { createLayer, getLayer, updateLayer } from '@/api/layers'
+import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
+import { ApiError } from '@/types/api'
+import type {
+  BboxTuple,
+  GisDataset,
+  GisLayer,
+  LayerVisibility,
+  SaveLayerRequest,
+  ServiceType,
+} from '@/types/domain'
+import { message } from '@/utils/discrete'
+import { copyText, extractMetaFields, parseBbox, toAbsoluteUrl } from '@/utils/format'
+import {
+  buildServiceUrl,
+  CATEGORY_LABELS,
+  CATEGORY_SERVICE_TYPES,
+  DEFAULT_SERVICE_VERSION,
+  formatServiceVersionLabel,
+  normalizeServiceVersion,
+  SERVICE_TYPE_LABELS,
+  SERVICE_VERSION_OPTIONS,
+} from '@/utils/gisMeta'
+import {
+  PREVIEW_ENGINE_OPTIONS,
+  previewEngineLabel,
+  recommendedPreviewEngine,
+  type PreviewEngine,
+} from '@/utils/previewEngine'
+
+const CesiumWorkbench = defineAsyncComponent(() => import('@/components/CesiumWorkbench.vue'))
+const ThreeWorkbench = defineAsyncComponent(() => import('@/components/ThreeWorkbench.vue'))
+
+const route = useRoute()
+const router = useRouter()
+
+const isEdit = computed(() => Boolean(route.params.id))
+const layerId = computed(() => (route.params.id ? Number(route.params.id) : 0))
+
+const formRef = ref<FormInst | null>(null)
+const mapRef = ref<InstanceType<typeof MapWorkbench> | null>(null)
+/** v1.6 三引擎预览：null 表示按当前 savedLayer.serviceType 自动推荐；用户手动切换后固定。 */
+const selectedEngine = ref<PreviewEngine | null>(null)
+const loading = ref(false)
+const saving = ref(false)
+const slugConflictMsg = ref('')
+/** 左侧表单分段：① 基础配置 / ② 样式配置（仅 WMS/WMTS）；③ 高级选项为默认折叠的独立折叠区 */
+const activeSection = ref<'basic' | 'style'>('basic')
+const advancedOpen = ref(false)
+/** 新建时 slug 跟随名称自动生成；手动修改 slug 后关闭自动覆盖 */
+const slugAuto = ref(true)
+
+const readyDatasets = ref<GisDataset[]>([])
+const selectedDatasetDetail = ref<GisDataset | null>(null)
+const savedLayer = ref<GisLayer | null>(null)
+const styleRestoredFromServer = ref(false)
+
+const submitStyle = ref(false)
+let suppressStyleWatch = false
+
+const DEFAULT_LAYER_STYLE = {
+  fillColor: '#3b82f6',
+  fillOpacity: 0.45,
+  strokeColor: '#1d4ed8',
+  strokeWidth: 1.5,
+  labelField: '',
+  labelColor: '#0f172a',
+}
+
+const form = reactive({
+  name: '',
+  slug: '',
+  datasetId: null as number | null,
+  serviceType: 'wms_wmts' as ServiceType,
+  serviceVersion: DEFAULT_SERVICE_VERSION.wms_wmts,
+  visibility: 'private' as LayerVisibility,
+  enabled: true,
+  minZoom: 0,
+  maxZoom: 18,
+  style: { ...DEFAULT_LAYER_STYLE },
+})
+
+const SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,119}$/
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+const LABEL_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+
+const rules: FormRules = {
+  name: [
+    { required: true, message: '请输入图层名称', trigger: ['blur', 'input'] },
+    { max: 160, message: '名称长度不能超过 160', trigger: ['blur', 'input'] },
+  ],
+  slug: [
+    { required: true, message: '请输入图层 slug', trigger: ['blur', 'input'] },
+    {
+      validator: (_rule, val: string) => {
+        if (!val) return true
+        if (!SLUG_RE.test(val)) {
+          return new Error('slug 须为 2–120 位，以小写字母或数字开头，仅含小写字母、数字、- 或 _')
+        }
+        return true
+      },
+      trigger: ['blur', 'input'],
+    },
+  ],
+  datasetId: [
+    {
+      validator: (_rule, val) => {
+        if (val === null || val === undefined || val === '') {
+          return new Error('请选择状态为 ready 的数据集')
+        }
+        return true
+      },
+      trigger: ['change', 'blur'],
+    },
+  ],
+  serviceType: [{ required: true, message: '请选择服务类型', trigger: ['change', 'blur'] }],
+  serviceVersion: [{ required: true, message: '请选择协议版本', trigger: ['change', 'blur'] }],
+}
+
+function fallbackSlug(): string {
+  return form.datasetId !== null ? `layer-${form.datasetId}` : ''
+}
+
+/**
+ * 根据图层名称生成合法 slug：
+ * - 英文/数字名称：转小写并把空白、符号折叠为 -；
+ * - 中文等非 ASCII 名称：生成稳定的 layer-<datasetId>-<hash> 兜底，保证自动生成始终可用。
+ */
+function buildSlugFromName(rawName: string): string {
+  const trimmed = rawName.trim()
+  if (!trimmed) return ''
+  // 纯 ASCII 名称直接转写为可读 slug；含中文等非 ASCII 字符时改用稳定哈希兜底
+  if (/^[\x20-\x7E]+$/.test(trimmed)) {
+    const ascii = trimmed
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^[^a-z0-9]+/, '')
+      .slice(0, 120)
+      .replace(/-+$/g, '')
+    if (SLUG_RE.test(ascii)) return ascii
+  }
+  let hash = 0
+  for (const ch of trimmed) {
+    hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
+  }
+  return `layer-${form.datasetId ?? 'new'}-${hash.toString(36)}`.slice(0, 120).replace(/-+$/g, '')
+}
+
+const datasetOptions = computed(() =>
+  readyDatasets.value.map((d) => ({
+    label: `#${d.id} · ${d.name} (${CATEGORY_LABELS[d.category] || d.category})`,
+    value: d.id,
+  })),
+)
+
+/** 未选择数据集时可选全部服务类型（含 three_model 与 gravity_field）；选择数据集后按类别限定 */
+const DEFAULT_ALLOWED_SERVICE_TYPES: ServiceType[] = [
+  'wms_wmts',
+  'wfs',
+  'mvt',
+  'terrain',
+  '3dtiles',
+  'three_model',
+  'gravity_field',
+]
+
+function resolveAllowedServiceTypes(dataset: GisDataset | null): ServiceType[] {
+  if (!dataset) return DEFAULT_ALLOWED_SERVICE_TYPES
+  const allowed = CATEGORY_SERVICE_TYPES[dataset.category]
+  return allowed && allowed.length > 0 ? allowed : DEFAULT_ALLOWED_SERVICE_TYPES
+}
+
+const allowedServiceTypes = computed<ServiceType[]>(() =>
+  resolveAllowedServiceTypes(selectedDatasetDetail.value),
+)
+
+const serviceTypeOptions = computed(() =>
+  allowedServiceTypes.value.map((st) => ({
+    label: SERVICE_TYPE_LABELS[st],
+    value: st,
+  })),
+)
+
+const serviceVersionOptions = computed(() => {
+  const versions = SERVICE_VERSION_OPTIONS[form.serviceType] || []
+  return versions.map((version) => ({
+    label: formatServiceVersionLabel(form.serviceType, version),
+    value: version,
+  }))
+})
+
+const isWmsWmts = computed(() => form.serviceType === 'wms_wmts')
+
+const labelFieldOptions = computed(() => {
+  const fields = extractMetaFields(selectedDatasetDetail.value?.metaJson)
+  // 已回显的 labelField 即使不在当前数据集探测字段中，也保证下拉能展示该值
+  const restoredField = form.style.labelField.trim()
+  if (restoredField && !fields.includes(restoredField)) {
+    fields.push(restoredField)
+  }
+  return fields.map((f) => ({ label: f, value: f }))
+})
+
+const currentBbox = computed<BboxTuple | null>(() => {
+  const ds = selectedDatasetDetail.value
+  if (!ds) return null
+  const parsed = parseBbox(ds.bbox)
+  if (parsed) return parsed
+  if (ds.centerLng !== null && ds.centerLat !== null) {
+    return [ds.centerLng, ds.centerLat, ds.centerLng, ds.centerLat]
+  }
+  return null
+})
+
+const currentServiceUrl = computed(() => {
+  if (!savedLayer.value) return ''
+  return buildServiceUrl(savedLayer.value, selectedDatasetDetail.value?.artifactKey)
+})
+
+const previewLayers = computed<WorkbenchLayerItem[]>(() => {
+  if (!savedLayer.value) return []
+  return [
+    {
+      id: savedLayer.value.id,
+      slug: savedLayer.value.slug,
+      name: savedLayer.value.name,
+      serviceType: savedLayer.value.serviceType,
+      serviceVersion: normalizeServiceVersion(
+        savedLayer.value.serviceType,
+        savedLayer.value.serviceVersion,
+      ),
+      category: selectedDatasetDetail.value?.category,
+      serviceUrl: currentServiceUrl.value,
+      styleVersion: savedLayer.value.styleVersion,
+      visible: true,
+      opacity: 1,
+      minZoom: savedLayer.value.minZoom,
+      maxZoom: savedLayer.value.maxZoom,
+      bbox: currentBbox.value,
+    },
+  ]
+})
+
+/**
+ * v1.6 三引擎预览：按服务类型智能推荐默认引擎（three_model → Three.js；
+ * terrain / 3dtiles / gravity_field → Cesium；其余 → OpenLayers），同时支持手动切换。
+ * 保存后服务类型变化会重新回到推荐的默认引擎。
+ */
+const recommendedEngine = computed<PreviewEngine>(() =>
+  savedLayer.value ? recommendedPreviewEngine(savedLayer.value.serviceType) : 'openlayers',
+)
+const activeEngine = computed<PreviewEngine>(() => selectedEngine.value ?? recommendedEngine.value)
+const activeEngineHint = computed(
+  () => PREVIEW_ENGINE_OPTIONS.find((item) => item.value === activeEngine.value)?.hint || '',
+)
+const activeEngineStatus = computed(() =>
+  activeEngine.value === 'openlayers'
+    ? 'OpenLayers · 2D'
+    : activeEngine.value === 'cesium'
+      ? 'CesiumJS · WebGL 3D'
+      : 'Three.js · WebGL 3D',
+)
+/** Cesium 场景叠加地形、3D Tiles 与重力数据 */
+const sceneLayers = computed<WorkbenchLayerItem[]>(() =>
+  previewLayers.value.filter(
+    (layer) =>
+      layer.serviceType === 'terrain' ||
+      layer.serviceType === '3dtiles' ||
+      layer.serviceType === 'gravity_field',
+  ),
+)
+/** Three.js 引擎只加载 three_model 单体模型图层 */
+const threeLayers = computed<WorkbenchLayerItem[]>(() =>
+  previewLayers.value.filter((layer) => layer.serviceType === 'three_model'),
+)
+/** 兼容旧判断：当前图层是否属于非 OpenLayers 推荐类型 */
+const supports3dPreview = computed(() => recommendedEngine.value !== 'openlayers')
+
+function applyViewQuery(view: unknown) {
+  if (!savedLayer.value) return
+  if (view === '3d') {
+    selectedEngine.value = recommendedPreviewEngine(savedLayer.value.serviceType)
+  } else if (view === 'three' || view === 'cesium' || view === 'openlayers') {
+    selectedEngine.value = view
+  }
+}
+
+watch(
+  () => savedLayer.value?.serviceType,
+  () => {
+    selectedEngine.value = null
+    applyViewQuery(route.query.view)
+  },
+)
+
+watch(
+  () => route.query.view,
+  (view) => {
+    applyViewQuery(view)
+  },
+)
+
+watch(
+  () => form.style,
+  () => {
+    if (!suppressStyleWatch && isEdit.value && isWmsWmts.value) {
+      submitStyle.value = true
+    }
+  },
+  { deep: true },
+)
+
+// 切换服务类型时，若当前协议版本不受新类型支持则回退其默认版本
+watch(
+  () => form.serviceType,
+  (serviceType) => {
+    const allowed = SERVICE_VERSION_OPTIONS[serviceType] || []
+    if (!allowed.includes(form.serviceVersion)) {
+      form.serviceVersion = normalizeServiceVersion(serviceType, null)
+    }
+  },
+)
+
+// 新建图层：名称变化时自动同步 slug（用户手动改过 slug 后不再覆盖）
+watch(
+  () => form.name,
+  (name) => {
+    if (isEdit.value || !slugAuto.value) return
+    const next = buildSlugFromName(name) || fallbackSlug()
+    if (form.slug !== next) {
+      form.slug = next
+      if (slugConflictMsg.value) slugConflictMsg.value = ''
+    }
+  },
+)
+
+// 样式段仅对 WMS/WMTS 可见；切换为其他服务类型时回到基础配置段
+watch(isWmsWmts, (wms) => {
+  if (!wms && activeSection.value === 'style') activeSection.value = 'basic'
+})
+
+function handleSlugInput() {
+  slugAuto.value = false
+  slugConflictMsg.value = ''
+}
+
+function regenerateSlug() {
+  const next = buildSlugFromName(form.name) || fallbackSlug()
+  slugAuto.value = true
+  slugConflictMsg.value = ''
+  if (next) {
+    form.slug = next
+    return
+  }
+  message.info('请先填写图层名称或选择数据集，再自动生成 slug')
+}
+
+function resetStyleDefaults() {
+  Object.assign(form.style, DEFAULT_LAYER_STYLE)
+}
+
+function parseStyleJson(styleJson: string | null | undefined): Record<string, unknown> | null {
+  if (!styleJson) return null
+  try {
+    const raw: unknown = typeof styleJson === 'string' ? JSON.parse(styleJson) : styleJson
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    return raw as Record<string, unknown>
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 解析后端 V2 返回的 styleJson 并回填受控样式表单。
+ * 字段缺失/非法时保留默认值；返回是否至少回填了一个合法字段。
+ */
+function applySavedStyle(styleJson: string | null | undefined): boolean {
+  resetStyleDefaults()
+  const saved = parseStyleJson(styleJson)
+  if (!saved) return false
+  let restored = false
+  if (typeof saved.fillColor === 'string' && HEX_COLOR_RE.test(saved.fillColor)) {
+    form.style.fillColor = saved.fillColor
+    restored = true
+  }
+  if (typeof saved.fillOpacity === 'number' && Number.isFinite(saved.fillOpacity)) {
+    form.style.fillOpacity = Math.min(1, Math.max(0, saved.fillOpacity))
+    restored = true
+  }
+  if (typeof saved.strokeColor === 'string' && HEX_COLOR_RE.test(saved.strokeColor)) {
+    form.style.strokeColor = saved.strokeColor
+    restored = true
+  }
+  if (typeof saved.strokeWidth === 'number' && Number.isFinite(saved.strokeWidth)) {
+    form.style.strokeWidth = Math.min(20, Math.max(0, saved.strokeWidth))
+    restored = true
+  }
+  if (
+    typeof saved.labelField === 'string' &&
+    (saved.labelField === '' || LABEL_FIELD_RE.test(saved.labelField))
+  ) {
+    form.style.labelField = saved.labelField
+    restored = true
+  }
+  if (typeof saved.labelColor === 'string' && HEX_COLOR_RE.test(saved.labelColor)) {
+    form.style.labelColor = saved.labelColor
+    restored = true
+  }
+  return restored
+}
+
+async function loadReadyDatasets() {
+  const res = await listDatasets({ page: 1, size: 100, status: 'ready' })
+  readyDatasets.value = res.list ?? []
+}
+
+async function handleDatasetChange(id: number | null, preserveServiceType = false) {
+  if (id === null || id === undefined) {
+    selectedDatasetDetail.value = null
+    // 清空数据集后回到默认可选集合；若当前服务类型不在其中则回退 WMS/WMTS
+    if (!DEFAULT_ALLOWED_SERVICE_TYPES.includes(form.serviceType)) {
+      form.serviceType = DEFAULT_ALLOWED_SERVICE_TYPES[0]
+    }
+    return
+  }
+  try {
+    selectedDatasetDetail.value = await getDataset(id)
+  } catch {
+    selectedDatasetDetail.value = readyDatasets.value.find((d) => d.id === id) || null
+  }
+  if (selectedDatasetDetail.value) {
+    const allowed = resolveAllowedServiceTypes(selectedDatasetDetail.value)
+    if (!preserveServiceType || !allowed.includes(form.serviceType)) {
+      const nextServiceType = allowed[0]
+      form.serviceType = nextServiceType
+      if (!(SERVICE_VERSION_OPTIONS[nextServiceType] || []).includes(form.serviceVersion)) {
+        form.serviceVersion = normalizeServiceVersion(nextServiceType, null)
+      }
+    }
+  }
+}
+
+async function loadLayer() {
+  if (!isEdit.value || !layerId.value) return
+  loading.value = true
+  suppressStyleWatch = true
+  try {
+    const data = await getLayer(layerId.value)
+    savedLayer.value = data
+    form.name = data.name
+    form.slug = data.slug
+    slugAuto.value = false
+    activeSection.value = 'basic'
+    advancedOpen.value = false
+    form.datasetId = data.datasetId
+    form.serviceType = data.serviceType
+    form.serviceVersion = normalizeServiceVersion(data.serviceType, data.serviceVersion)
+    form.visibility = data.visibility
+    form.enabled = data.enabled
+    form.minZoom = data.minZoom ?? 0
+    form.maxZoom = data.maxZoom ?? 18
+    styleRestoredFromServer.value = applySavedStyle(data.styleJson)
+    submitStyle.value = false
+    await handleDatasetChange(data.datasetId, true)
+    await nextTick()
+  } finally {
+    loading.value = false
+    suppressStyleWatch = false
+    submitStyle.value = false
+  }
+}
+
+function validateStyleFields(): string | null {
+  if (!HEX_COLOR_RE.test(form.style.fillColor)) {
+    return '填充颜色 fillColor 必须为 #RGB 或 #RRGGBB 格式'
+  }
+  if (!HEX_COLOR_RE.test(form.style.strokeColor)) {
+    return '描边颜色 strokeColor 必须为 #RGB 或 #RRGGBB 格式'
+  }
+  if (!HEX_COLOR_RE.test(form.style.labelColor)) {
+    return '标注颜色 labelColor 必须为 #RGB 或 #RRGGBB 格式'
+  }
+  const lf = form.style.labelField.trim()
+  if (lf && !LABEL_FIELD_RE.test(lf)) {
+    return '标注字段 labelField 须以字母或下划线开头，仅含字母、数字与下划线（≤64位）'
+  }
+  return null
+}
+
+async function handleSave() {
+  slugConflictMsg.value = ''
+  const slugValid = SLUG_RE.test(form.slug.trim())
+  if (!slugValid && !advancedOpen.value) {
+    // 先校验当前可见的基础字段；基础信息未填完时不必急着展开高级选项
+    try {
+      await formRef.value?.validate()
+    } catch {
+      if (activeSection.value !== 'basic') activeSection.value = 'basic'
+      return
+    }
+    // 基础字段通过但 slug 为空/非法：展开高级选项，挂载规则并展示 slug 行内错误
+    advancedOpen.value = true
+    await nextTick()
+  }
+  try {
+    await formRef.value?.validate()
+  } catch {
+    if (activeSection.value !== 'basic') activeSection.value = 'basic'
+    return
+  }
+  if (form.minZoom > form.maxZoom) {
+    advancedOpen.value = true
+    message.warning('最小缩放层级 minZoom 不能大于最大缩放层级 maxZoom')
+    return
+  }
+  if (form.datasetId === null) return
+  if (!(SERVICE_VERSION_OPTIONS[form.serviceType] || []).includes(form.serviceVersion)) {
+    message.warning('当前服务类型不支持所选协议版本，请重新选择')
+    return
+  }
+
+  const shouldSendStyle = isWmsWmts.value && (!isEdit.value || submitStyle.value)
+  if (shouldSendStyle) {
+    const styleErr = validateStyleFields()
+    if (styleErr) {
+      message.warning(styleErr)
+      return
+    }
+  }
+
+  saving.value = true
+  try {
+    const payload: SaveLayerRequest = {
+      datasetId: form.datasetId,
+      slug: form.slug.trim(),
+      name: form.name.trim(),
+      serviceType: form.serviceType,
+      serviceVersion: form.serviceVersion,
+      visibility: form.visibility,
+      minZoom: form.minZoom,
+      maxZoom: form.maxZoom,
+      enabled: form.enabled,
+    }
+
+    if (shouldSendStyle) {
+      payload.style = {
+        fillColor: form.style.fillColor,
+        fillOpacity: form.style.fillOpacity,
+        strokeColor: form.style.strokeColor,
+        strokeWidth: form.style.strokeWidth,
+        labelField: form.style.labelField.trim() || undefined,
+        labelColor: form.style.labelColor,
+      }
+    }
+
+    let result: GisLayer
+    if (isEdit.value) {
+      result = await updateLayer(layerId.value, payload)
+      savedLayer.value = result
+      form.serviceType = result.serviceType
+      form.serviceVersion = normalizeServiceVersion(result.serviceType, result.serviceVersion)
+      styleRestoredFromServer.value = Boolean(result.styleJson)
+      submitStyle.value = false
+      mapRef.value?.resetTileWarning()
+      message.success(`图层已保存，当前版本 v${result.styleVersion}`)
+    } else {
+      result = await createLayer(payload)
+      savedLayer.value = result
+      form.serviceType = result.serviceType
+      form.serviceVersion = normalizeServiceVersion(result.serviceType, result.serviceVersion)
+      styleRestoredFromServer.value = Boolean(result.styleJson)
+      message.success(`图层创建成功，当前版本 v${result.styleVersion}`)
+      // 创建后进入编辑态：回到基础配置并收起高级选项，避免沿用新建时的展开状态
+      slugAuto.value = false
+      advancedOpen.value = false
+      activeSection.value = 'basic'
+      await router.replace(`/layers/${result.id}`)
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 40901) {
+      slugConflictMsg.value = err.message || '图层 slug 已存在，请更换其他唯一标识'
+      advancedOpen.value = true
+    }
+  } finally {
+    saving.value = false
+  }
+}
+
+function handleCopyServiceUrl() {
+  if (!currentServiceUrl.value) return
+  void copyText(toAbsoluteUrl(currentServiceUrl.value), '服务地址已复制')
+}
+
+onMounted(async () => {
+  await loadReadyDatasets()
+  if (isEdit.value) {
+    await loadLayer()
+  } else if (typeof route.query.datasetId === 'string' && route.query.datasetId.trim()) {
+    const num = Number(route.query.datasetId.trim())
+    if (Number.isFinite(num)) {
+      form.datasetId = num
+      await handleDatasetChange(num)
+    }
+  }
+})
+</script>
+
+<template>
+  <div class="space-y-4">
+    <!-- Header bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1">
+        <NButton quaternary @click="router.push('/layers')">
+          <template #icon><NIcon><ArrowBackOutline /></NIcon></template>
+          返回列表
+        </NButton>
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <h2 class="m-0 min-w-0 break-words text-base font-semibold text-slate-100">
+            {{ isEdit ? `编辑图层 · ${form.name || layerId}` : '新建图层' }}
+          </h2>
+          <NTag v-if="savedLayer" type="info" size="small" :bordered="false" class="font-mono-code">
+            styleVersion: v{{ savedLayer.styleVersion }}
+          </NTag>
+          <NTag v-if="savedLayer" type="success" size="small" :bordered="false" class="font-mono-code">
+            {{ formatServiceVersionLabel(savedLayer.serviceType, savedLayer.serviceVersion) }}
+          </NTag>
+        </div>
+      </div>
+
+      <NSpace>
+        <NButton v-if="savedLayer" size="small" secondary @click="handleCopyServiceUrl">
+          <template #icon><NIcon><CopyOutline /></NIcon></template>
+          复制服务地址
+        </NButton>
+        <NButton type="primary" :loading="saving" @click="handleSave">
+          <template #icon><NIcon><SaveOutline /></NIcon></template>
+          {{ isEdit ? '保存修改' : '创建图层' }}
+        </NButton>
+      </NSpace>
+    </div>
+
+    <!-- Split Workbench -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <!-- Left: Form & Style Config -->
+      <NCard class="lg:col-span-5 hud-card" size="small" :loading="loading">
+        <NAlert v-if="slugConflictMsg" type="error" class="mb-4" closable @close="slugConflictMsg = ''">
+          {{ slugConflictMsg }}
+        </NAlert>
+
+        <NForm ref="formRef" :model="form" :rules="rules" label-placement="top" size="small">
+          <!-- 分段导航：① 基础配置 / ② 样式配置（仅 WMS/WMTS 可见） -->
+          <div class="layer-segments" role="tablist" aria-label="图层配置分段">
+            <button
+              id="layer-tab-basic"
+              type="button"
+              role="tab"
+              class="layer-segment"
+              :class="{ 'is-active': activeSection === 'basic' }"
+              :aria-selected="activeSection === 'basic' ? 'true' : 'false'"
+              aria-controls="layer-panel-basic"
+              data-section-tab="basic"
+              @click="activeSection = 'basic'"
+            >
+              <span class="layer-segment-title">① 基础配置</span>
+              <span class="layer-segment-desc">数据集 · 名称 · 服务类型与版本</span>
+            </button>
+            <button
+              v-if="isWmsWmts"
+              id="layer-tab-style"
+              type="button"
+              role="tab"
+              class="layer-segment"
+              :class="{ 'is-active': activeSection === 'style' }"
+              :aria-selected="activeSection === 'style' ? 'true' : 'false'"
+              aria-controls="layer-panel-style"
+              data-section-tab="style"
+              @click="activeSection = 'style'"
+            >
+              <span class="layer-segment-title">② 样式配置</span>
+              <span class="layer-segment-desc">Mapnik 受控样式 · 填充 / 描边 / 标注</span>
+            </button>
+          </div>
+
+          <!-- ① 基础配置：默认首屏只露出 4 项核心字段 -->
+          <div
+            v-show="activeSection === 'basic'"
+            id="layer-panel-basic"
+            role="tabpanel"
+            aria-labelledby="layer-tab-basic"
+            class="layer-panel"
+            data-section-panel="basic"
+          >
+            <p class="layer-panel-intro">
+              填写以下信息后即可发布为图层；其余设置可按需调整。
+            </p>
+
+            <NFormItem
+              label="关联数据集（仅限 ready 状态）"
+              path="datasetId"
+              :label-props="{ for: 'layer-dataset-select' }"
+            >
+              <NSelect
+                v-model:value="form.datasetId"
+                filterable
+                placeholder="请选择已就绪的数据集"
+                :options="datasetOptions"
+                :input-props="{ id: 'layer-dataset-select' }"
+                @update:value="(val) => handleDatasetChange(val)"
+              />
+            </NFormItem>
+
+            <NFormItem label="图层名称" path="name" :label-props="{ for: 'layer-name-input' }">
+              <NInput
+                v-model:value="form.name"
+                placeholder="例如：全国主干河流"
+                :input-props="{ id: 'layer-name-input' }"
+              />
+            </NFormItem>
+
+            <NGrid :cols="2" :x-gap="12">
+              <NGridItem>
+                <NFormItem
+                  label="服务类型 serviceType"
+                  path="serviceType"
+                  :label-props="{ for: 'layer-service-type-select' }"
+                >
+                  <NSelect
+                    v-model:value="form.serviceType"
+                    placeholder="请选择服务类型"
+                    :options="serviceTypeOptions"
+                    :input-props="{ id: 'layer-service-type-select' }"
+                  />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem
+                  label="协议版本 serviceVersion"
+                  path="serviceVersion"
+                  :label-props="{ for: 'layer-service-version-select' }"
+                >
+                  <NSelect
+                    v-model:value="form.serviceVersion"
+                    placeholder="请选择协议版本"
+                    :options="serviceVersionOptions"
+                    :input-props="{ id: 'layer-service-version-select' }"
+                  />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <div class="layer-hint">
+              服务类型按数据集类别自动限定，协议版本按服务类型限定；未选择数据集时可选全部服务类型（默认 WMS/WMTS）。
+            </div>
+          </div>
+
+          <!-- ② 样式配置：仅 serviceType === 'wms_wmts' 时可见 -->
+          <div
+            v-if="isWmsWmts && activeSection === 'style'"
+            id="layer-panel-style"
+            role="tabpanel"
+            aria-labelledby="layer-tab-style"
+            class="layer-panel"
+            data-section-panel="style"
+          >
+            <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
+                  Mapnik 受控样式 // Style
+                </div>
+                <p class="layer-panel-intro layer-panel-intro--tight">
+                  按需调整填充、描边与标注；未修改时保持默认值即可。
+                </p>
+              </div>
+              <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
+                <span>提交样式（保存后 styleVersion +1）</span>
+                <NSwitch v-model:value="submitStyle" size="small" />
+              </div>
+            </div>
+
+            <div v-if="isEdit" class="layer-style-hint">
+              <template v-if="styleRestoredFromServer">
+                已从图层 styleJson 回显上次保存的受控样式；修改任意样式项将自动开启「提交样式」，保存后 styleVersion +1。
+              </template>
+              <template v-else>
+                暂无已保存样式可回显（styleJson 为空或无法解析），当前展示默认样式；修改任意样式项将自动开启「提交样式」。
+              </template>
+            </div>
+
+            <NGrid :cols="2" :x-gap="12">
+              <NGridItem>
+                <NFormItem label="填充颜色 fillColor">
+                  <NColorPicker v-model:value="form.style.fillColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem :label="`填充透明度 fillOpacity (${form.style.fillOpacity.toFixed(2)})`">
+                  <NSlider v-model:value="form.style.fillOpacity" :min="0" :max="1" :step="0.05" />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <NGrid :cols="2" :x-gap="12">
+              <NGridItem>
+                <NFormItem label="描边颜色 strokeColor">
+                  <NColorPicker v-model:value="form.style.strokeColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="描边宽度 strokeWidth (0–20)">
+                  <NInputNumber
+                    v-model:value="form.style.strokeWidth"
+                    :min="0"
+                    :max="20"
+                    :step="0.5"
+                    class="w-full"
+                  />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <NGrid :cols="2" :x-gap="12">
+              <NGridItem>
+                <NFormItem label="标注字段 labelField">
+                  <NSelect
+                    v-if="labelFieldOptions.length > 0"
+                    v-model:value="form.style.labelField"
+                    clearable
+                    filterable
+                    tag
+                    placeholder="选择或输入字段名"
+                    :options="labelFieldOptions"
+                  />
+                  <NInput
+                    v-else
+                    v-model:value="form.style.labelField"
+                    clearable
+                    placeholder="例如：name"
+                  />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="标注颜色 labelColor">
+                  <NColorPicker v-model:value="form.style.labelColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <div class="text-xs text-slate-400 leading-relaxed">
+              保存并提交样式后，后端将生成安全 Mapnik XML 写入 RustFS 并递增
+              <code class="font-mono-code">styleVersion</code>，右侧预览地图自动以新
+              <code class="font-mono-code">?v={styleVersion}</code> 刷新瓦片。
+            </div>
+          </div>
+
+          <!-- 非 WMS/WMTS 服务：不渲染任何样式字段，仅给出简短说明 -->
+          <div v-if="!isWmsWmts" class="layer-style-off" data-style-off-note>
+            <NIcon size="14" class="mt-0.5 shrink-0 text-cyan-400/90"><InformationCircleOutline /></NIcon>
+            <span>
+              当前服务类型为「{{ SERVICE_TYPE_LABELS[form.serviceType] }}」，无需设置 Mapnik 样式；保存后将直接按所选协议版本发布。
+            </span>
+          </div>
+
+          <!-- ③ 高级选项：默认折叠，低频设置统一收口 -->
+          <div class="studio-advanced layer-advanced">
+            <button
+              type="button"
+              class="studio-advanced-toggle layer-advanced-toggle"
+              :aria-expanded="advancedOpen ? 'true' : 'false'"
+              aria-controls="layer-advanced-panel"
+              data-advanced-toggle
+              @click="advancedOpen = !advancedOpen"
+            >
+              <NIcon class="text-slate-400"><OptionsOutline /></NIcon>
+              <span class="font-medium text-slate-200">③ 高级选项</span>
+              <span class="ml-1 hidden text-[11px] text-slate-500 sm:inline">低频设置，默认值通常可直接使用</span>
+              <span class="ml-auto flex items-center gap-1 text-[11px] text-slate-500">
+                {{ advancedOpen ? '收起' : '展开' }}
+                <NIcon class="transition-transform" :class="{ 'rotate-180': advancedOpen }">
+                  <ChevronDownOutline />
+                </NIcon>
+              </span>
+            </button>
+
+            <div
+              v-if="advancedOpen"
+              id="layer-advanced-panel"
+              class="studio-advanced-panel layer-advanced-panel mt-2"
+              data-advanced-panel
+            >
+              <NFormItem label="唯一标识 slug" path="slug" :label-props="{ for: 'layer-slug-input' }">
+                <div class="w-full">
+                  <div class="flex items-center gap-2">
+                    <NInput
+                      v-model:value="form.slug"
+                      placeholder="china-rivers"
+                      class="font-mono-code flex-1"
+                      :input-props="{ id: 'layer-slug-input', 'aria-label': '唯一标识 slug' }"
+                      data-slug-input
+                      @update:value="handleSlugInput"
+                    />
+                    <NButton size="small" secondary data-slug-generate @click="regenerateSlug">
+                      <template #icon><NIcon><SparklesOutline /></NIcon></template>
+                      自动生成
+                    </NButton>
+                  </div>
+                  <div class="layer-hint layer-hint--inline">
+                    <template v-if="slugAuto && form.name.trim()">
+                      已根据图层名称自动生成；手动修改后将不再自动覆盖。
+                    </template>
+                    <template v-else-if="slugAuto">
+                      填写图层名称后将自动生成；也可以点击右侧按钮或直接输入。
+                    </template>
+                    <template v-else>
+                      仅支持小写字母、数字、- 与 _，以字母或数字开头，长度 2–120 位。
+                    </template>
+                  </div>
+                </div>
+              </NFormItem>
+
+              <NGrid :cols="2" :x-gap="12">
+                <NGridItem>
+                  <NFormItem label="最小缩放 minZoom" :label-props="{ for: 'layer-min-zoom' }">
+                    <NInputNumber
+                      v-model:value="form.minZoom"
+                      :min="0"
+                      :max="22"
+                      class="w-full"
+                      :input-props="{ id: 'layer-min-zoom' }"
+                    />
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem>
+                  <NFormItem label="最大缩放 maxZoom" :label-props="{ for: 'layer-max-zoom' }">
+                    <NInputNumber
+                      v-model:value="form.maxZoom"
+                      :min="0"
+                      :max="22"
+                      class="w-full"
+                      :input-props="{ id: 'layer-max-zoom' }"
+                    />
+                  </NFormItem>
+                </NGridItem>
+              </NGrid>
+              <div class="layer-hint layer-hint--inline">
+                缩放层级范围为 0–22；最小缩放层级不能大于最大缩放层级。其余开关用于控制服务对外访问与启停。
+              </div>
+
+              <NGrid :cols="2" :x-gap="12">
+                <NGridItem>
+                  <NFormItem label="可见性">
+                    <NRadioGroup v-model:value="form.visibility" aria-label="可见性">
+                      <NRadioButton value="private">私有</NRadioButton>
+                      <NRadioButton value="public">公开</NRadioButton>
+                    </NRadioGroup>
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem>
+                  <NFormItem label="发布状态">
+                    <NSwitch v-model:value="form.enabled" aria-label="发布状态">
+                      <template #checked>启用</template>
+                      <template #unchecked>停用</template>
+                    </NSwitch>
+                  </NFormItem>
+                </NGridItem>
+              </NGrid>
+            </div>
+          </div>
+        </NForm>
+      </NCard>
+
+      <!-- Right: Live Map Preview -->
+      <div class="lg:col-span-7 space-y-3">
+        <div
+          v-if="savedLayer"
+          class="flex flex-wrap items-center justify-between gap-2"
+          data-layer-preview-engine-bar
+          :data-active-engine="activeEngine"
+          :data-recommended-engine="recommendedEngine"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1" role="group" aria-label="三引擎预览切换">
+              <NButton
+                v-for="option in PREVIEW_ENGINE_OPTIONS"
+                :key="option.value"
+                size="small"
+                :type="activeEngine === option.value ? 'primary' : 'default'"
+                :secondary="activeEngine !== option.value"
+                :title="option.hint"
+                :aria-pressed="activeEngine === option.value"
+                :data-preview-engine="option.value"
+                @click="selectedEngine = option.value"
+              >
+                {{ option.label }}
+              </NButton>
+            </div>
+            <span class="text-[11px] text-slate-400">{{ activeEngineHint }}</span>
+            <span
+              class="layer-engine-badge rounded px-1.5 py-0.5 text-[10px] font-mono-code"
+              data-engine-recommendation
+            >
+              智能推荐：{{ previewEngineLabel(recommendedEngine) }}
+            </span>
+          </div>
+          <span class="font-mono-code text-[10px] text-slate-500">
+            {{ activeEngineStatus }}
+          </span>
+        </div>
+        <MapWorkbench
+          v-show="!savedLayer || activeEngine === 'openlayers'"
+          ref="mapRef"
+          :layers="previewLayers"
+          :focus-bbox="currentBbox"
+          :enable-feature-info="Boolean(savedLayer && savedLayer.serviceType === 'wms_wmts')"
+          height="620px"
+        />
+        <CesiumWorkbench
+          v-if="savedLayer && activeEngine === 'cesium'"
+          :layers="sceneLayers"
+          :focus-bbox="currentBbox"
+          :enable-feature-info="true"
+          height="620px"
+        />
+        <ThreeWorkbench
+          v-if="savedLayer && activeEngine === 'three'"
+          :layers="threeLayers"
+          :focus-bbox="currentBbox"
+          height="620px"
+        />
+
+        <NAlert v-if="!savedLayer" type="info" :show-icon="true">
+          <span class="text-xs">
+          请先在左侧完成基础信息配置并点击「创建图层」，保存后即可在此预览 2D 瓦片、MVT 矢量瓦片、Three.js 单体模型、Cesium 三维场景（terrain / 3D Tiles / 重力数据）或空间范围轮廓；预览框支持 OpenLayers / Cesium / Three.js 三引擎手动切换。
+          </span>
+        </NAlert>
+
+        <NAlert
+          v-else-if="activeEngine === 'cesium'"
+          type="info"
+          :show-icon="true"
+        >
+          <span v-if="savedLayer.serviceType === 'gravity_field'" class="text-xs">
+            Cesium 重力数据预览已启用：支持 RdBu / Turbo / Viridis 色带、值域拉伸、透明度、色标图例、3D 起伏、鼠标点查与时间轴播放；数据来自 <code class="font-mono-code">/gravity/{{ savedLayer.slug }}/manifest.json</code>。
+          </span>
+          <span v-else-if="savedLayer.serviceType === 'terrain' || savedLayer.serviceType === '3dtiles'" class="text-xs">
+            3D（Cesium）已启用：左键点击白模要素会高亮并弹出横向属性表；地形与 3D Tiles 加载失败时会在场景内给出提示。
+          </span>
+          <span v-else class="text-xs">
+            当前服务类型不是 Cesium 专属类型；可手动切换 OpenLayers / Three.js 查看推荐引擎渲染结果。
+          </span>
+        </NAlert>
+
+        <NAlert
+          v-else-if="activeEngine === 'three'"
+          type="info"
+          :show-icon="true"
+        >
+          <span v-if="savedLayer.serviceType === 'three_model'" class="text-xs">
+            Three.js 模型预览已启用：支持 GLB / GLTF / OBJ / FBX / STL / PLY、OrbitControls 交互、网格 / 坐标轴 / 线框 / 自动旋转、glTF 动画与模型统计 HUD；服务地址 <code class="font-mono-code">/models/{{ savedLayer.slug }}</code>。
+          </span>
+          <span v-else class="text-xs">
+            当前服务类型不是 three_model 单体模型；Three.js 引擎仅加载 Three.js 模型，请切回推荐引擎。
+          </span>
+        </NAlert>
+
+        <NAlert
+          v-else-if="savedLayer.serviceType === 'mvt'"
+          type="info"
+          :show-icon="true"
+        >
+          <span class="text-xs">
+            当前为 MVT 矢量瓦片预览（<code class="font-mono-code">/mvt/{{ savedLayer.slug }}/&#123;z&#125;/&#123;x&#125;/&#123;y&#125;.pbf</code>），上方 2D 地图会按矢量瓦片直接渲染；可点击右上角「复制服务地址」在 MapLibre / QGIS 等客户端使用。
+          </span>
+        </NAlert>
+
+        <NAlert
+          v-else-if="savedLayer.serviceType === 'wfs'"
+          type="info"
+          :show-icon="true"
+        >
+          <span class="text-xs">
+            WFS 暂不在此渲染，上方地图已以虚线标注空间范围（若有 bbox），可点击右上角「复制服务地址」在 QGIS 中预览。
+          </span>
+        </NAlert>
+
+        <NAlert
+          v-else-if="savedLayer.serviceType === 'gravity_field' || savedLayer.serviceType === 'three_model'"
+          type="info"
+          :show-icon="true"
+        >
+          <span class="text-xs">
+            当前图层推荐使用 {{ previewEngineLabel(recommendedEngine) }} 引擎预览；可在上方工具栏手动切换。
+          </span>
+        </NAlert>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* ===== 分段导航：① 基础配置 / ② 样式配置（仅 WMS/WMTS） ===== */
+.layer-segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--gis-border);
+  border-radius: 10px;
+  background: var(--gis-card-elevated);
+}
+
+.layer-segment {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gis-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.layer-segment:hover {
+  border-color: var(--gis-border);
+  background: var(--gis-accent-soft);
+  color: var(--gis-text);
+}
+
+.layer-segment:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.layer-segment.is-active {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-accent-soft);
+  color: var(--gis-text);
+  box-shadow: inset 0 0 0 1px var(--gis-accent-soft);
+}
+
+.layer-segment-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.layer-segment.is-active .layer-segment-title {
+  color: var(--gis-accent);
+}
+
+.layer-segment-desc {
+  color: var(--gis-text-muted);
+  font-size: 10px;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+/* ===== 分段面板与提示 ===== */
+.layer-panel {
+  padding-top: 2px;
+}
+
+.layer-panel-intro {
+  margin: 0 0 12px;
+  color: var(--gis-text-muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.layer-panel-intro--tight {
+  margin: 3px 0 0;
+}
+
+.layer-hint {
+  margin-top: -8px;
+  color: var(--gis-text-muted);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.layer-hint--inline {
+  margin-top: 6px;
+  margin-bottom: 8px;
+}
+
+.layer-style-hint {
+  margin-bottom: 12px;
+  color: var(--gis-text-secondary);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.layer-style-off {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+  padding: 8px 10px;
+  border: 1px dashed var(--gis-border);
+  border-radius: 8px;
+  background: var(--gis-card-elevated);
+  color: var(--gis-text-secondary);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+/* ===== ③ 高级选项折叠区 ===== */
+.layer-advanced {
+  margin-top: 14px;
+  padding-top: 0;
+}
+
+.layer-advanced-toggle {
+  padding: 9px 10px;
+}
+
+.layer-advanced-panel {
+  padding-bottom: 10px;
+}
+
+.layer-advanced-panel :deep(.n-form-item:last-child) {
+  margin-bottom: 0;
+}
+
+/* 三引擎预览「智能推荐」徽标：深色主题保持青色高亮，白色主题使用深青高对比文本 / 边框 */
+.layer-engine-badge {
+  border: 1px solid rgba(34, 211, 238, 0.4);
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.1);
+  font-weight: 600;
+}
+
+:global(html.light) .layer-engine-badge {
+  color: #155e75;
+  border: 1px solid #0e7490;
+  background: #ecfeff;
+}
+
+@media (max-width: 420px) {
+  .layer-segment-desc {
+    display: none;
+  }
+}
+</style>

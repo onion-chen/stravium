@@ -1,0 +1,207 @@
+# 2026-12 已完成任务归档（gis-console-web）
+
+> 归档日期：2026-12-20。以下任务均已实现并通过验收；当前未完成任务见 [../TASKS.md](../TASKS.md)，稳定契约见 [../前端开发任务与接口契约.md](../前端开发任务与接口契约.md)。
+
+## 1. 遗留修复
+
+- [x] **OpenLayers 缩放与世界全貌视图**：`MapWorkbench.vue` 的 `View` 已包含 `showFullExtent: true`、`extent`（EPSG:3857）、`constrainOnlyCenter: false`、`constrainResolution: false`、`multiWorld: false`；默认视角、缩放与 fitGlobalExtent 验收见主契约文档 **5.9**，截图 `logs/e2e/ol-world-fit/`。
+- [x] **横向标准属性表**：`GetFeatureInfo` 弹窗为 `thead` 字段名列（要素 ID 首列 + 合并属性列）、每条要素占 `tbody` 一行的横向标准表；支持横纵滚动、固定表头/首列、长文本折行、复制单元格/ID/整表、隐藏空值列、深浅主题、默认折叠调试入口；已加宽至 `min(1100px, calc(100% - 24px))`。验收见主契约文档 **5.11**，截图 `logs/e2e/feature-table-horizontal/`。
+
+## 2. 引入 Cesium 三维视图
+
+- [x] 安装 `cesium@^1.148.1`；通过 `scripts/copy-cesium-assets.mjs` 将 Workers/Assets/ThirdParty/Widgets 静态拷贝到 `public/cesium`；Cesium 仅在 `loadCesium()` 中动态 `import('cesium')`，`ExploreView` / `LayerEditorView` 通过 `defineAsyncComponent` 懒加载，首屏不加载三维引擎（构建产物中 Cesium 为独立异步 chunk）。
+- [x] 新增 `src/components/SceneWorkbench.vue`（Cesium Viewer 封装）：
+  - [x] 禁用多余默认小部件（animation / baseLayerPicker / fullscreen / geocoder / home / infoBox / navigationHelp / sceneModePicker / selectionIndicator / timeline），并移除 Cesium 默认实体拾取/双击/右键/鼠标移动处理器；支持深色/白色主题背景联动；支持「无底图 / OSM」底图切换。
+  - [x] 支持加载 terrain：`CesiumTerrainProvider.fromUrl`（由 `/terrain/{slug}/layer.json?v={styleVersion}` 正确换算服务根地址，避免 layer.json 双拼）；无地形/失败回退椭球并在场景内提示。
+  - [x] 支持加载 3dtiles：`Cesium3DTileset.fromUrl`，自动 `viewer.zoomTo(tileset)`；按图层可见性/地址/版本变更自动清理并重载；错误在场景内提示。
+  - [x] 支持点击白模要素高亮（琥珀色 `#fbbf24`，保存/恢复原色）并展示横向标准属性表（复用 5.11 表样式、复制与折叠调试入口）；兼容 `Cesium3DTileFeature` / `ModelFeature`，新增 `src/utils/sceneFeatures.ts`。
+- [x] `/explore`：存在 terrain 或 3dtiles 图层时显示「2D（OpenLayers）/ 3D（Cesium）」切换，3D 场景自动叠加当前可见的 terrain / 3D Tiles；无 3D 图层时不显示切换、不加载 Cesium；`LayerEditorView` 对 terrain / 3dtiles 图层提供 2D/3D 切换并支持 `?view=3d` 直达；`LayersView` 提供「3D 预览」快捷入口。
+- **验收**：Playwright 36/36 通过（mock Cesium 引擎真实初始化、terrain/3D Tiles 请求、深/浅主题、OSM、可见性联动、真实 canvas 点击→高亮→横向属性表→复制/调试/清除高亮、LayerEditor 3D、真实 `/explore` 无 Cesium 懒加载与 GetFeatureInfo 回归）；`vue-tsc --noEmit`、`pnpm build` 退出码 0。详见主契约文档 **5.12**，截图 `logs/e2e/cesium-extrude/`（`01`–`05`）。
+
+## 3. 矢量数据生成白模（`extrude_3dtiles`）
+
+- [x] 接口契约：调用既有 `POST /api/v1/admin/jobs`，`jobType='extrude_3dtiles'`，`params` 支持 `heightField / baseHeightField / heightScale / defaultHeight / outputName / color`；已按后端 `GisJobServiceImpl.prepareExtrude3dTilesJob` 核对字段校验、派生 `model_3d` 数据集、heavy 队列、默认值与 `datasetId=派生目标 ID` 行为；契约写入主文档 3.3.1。
+- [x] 矢量数据集详情/操作栏新增「生成白模」入口与弹窗（`Extrude3dModal.vue`）：
+  - [x] `heightField` 必填下拉（读取详情 `metaJson.fields`；列表行未带字段时通过详情刷新）；`baseHeightField` 可选（留空不发送）。
+  - [x] 配置 `heightScale`（默认 1.0）、`defaultHeight`（默认 10.0）、`outputName`（默认源数据集名（白模））、`color`（默认 #E2E8F0）；字段校验、必填校验、错误保留弹窗可重试。
+  - [x] 提交成功提示并跳转任务中心（`/jobs?datasetId={job.datasetId}`），提示完成后到「三维模型数据集」查看/发布；非 ready 矢量数据集禁用入口。
+- [x] `JobsView.vue` 矢量数据集推荐算子加入 `extrude_3dtiles`（「矢量挤出白模 (extrude_3dtiles)」），选择后自动填充参数模板，补充白模提示文案与 heavy 队列说明。
+- **验收**：Playwright 21/21 通过（字段/默认值/必填校验/完整载荷/默认值+省略可选字段/JobsView 推荐与模板/详情抽屉入口/HTTP 400 保留弹窗）；`vue-tsc --noEmit`、`pnpm build` 退出码 0。详见主契约文档 **5.13**，截图 `logs/e2e/cesium-extrude/`（`06`–`09`）。
+- 说明：真实白模产物端到端生成依赖 `gis-processor` 的 `extrude_3dtiles` 算子（属于 processor 的另行任务）；为避免污染真实库，本轮前端提交未创建真实派生数据集/任务，契约通过 mock 与后端源码核对验证。
+
+## 4. 新增模块：「数据工坊」中心（`/processing`）+ 影像瓦片切片 / 三维模型格式转换前端接入（2026-12-21）
+
+> 注：本节为初版（四卡片 + Tab 铺表单）验收记录；同日后续由第 5 节更名为「数据工坊」并重构为 3 步向导，当前实现以主契约 4.7 / 5.15 为准。
+
+- [x] **导航与路由**：在侧边栏新增独立一级菜单 **「数据工坊」**（路由 `/processing`，英文副标 `Data Studio`，`ConstructOutline`，`activeKey` 高亮），集中承载影像切片、地形切片、三维模型格式转换与矢量白模挤出四大加工卡片（统一调用既有 `POST /api/v1/admin/jobs`，无新增后端 REST 路由）。
+- [x] **四个独立加工卡片 / Tab**（`role="tablist"`，默认激活影像切片）：
+  - [x] **影像切片**：
+    - [x] `build_cog`：选择 `ready` 影像数据集生成云优化影像 COG（`params:{}`）。
+    - [x] **`build_imagery_tiles`**（新增，默认子模式）：选择 `ready` 影像数据集，配置 `minZoom`（0–22，默认 0）、`maxZoom`（0–22，默认 14，min ≤ max）、`format`（`png`/`webp`/`jpg`，默认 png）、`tileSize`（256/512，默认 256）、`resampling`（`bilinear`/`nearest`/`cubic`，默认 bilinear）、`outputName`（可选，留空省略）；成功后提示派生影像数据集并指引到「栅格影像数据集」。
+  - [x] **地形切片**：
+    - [x] `build_terrain`：选择 `ready` terrain 数据集，配置目标格式（`terrain_rgb` Terrain-RGB 推荐 / `quantized_mesh` Quantized-Mesh，后者提示当前 `gis-processor` 尚未集成工具）、`minZoom`（默认 0）/`maxZoom`（默认 10，0–22）等参数；载荷 `{format,minZoom,maxZoom}`。
+  - [x] **三维模型格式转换（`convert_model_3d`）**（新增）：
+    - [x] 选择 `ready` model_3d 数据集，配置 `targetFormat`（`glb`/`gltf`/`obj`/`3dtiles`，默认 glb）、`upAxis`（`Y`/`Z`，默认 Y）、`scale`（默认 `1.0`，>0）、`draco` 压缩开关（默认关）、`outputName`（可选，留空省略）；缺 `rawKey` 时提示；成功后提示派生三维模型数据集并指引到「三维模型数据集」。
+  - [x] **矢量白模挤出（`extrude_3dtiles`）**：抽取并内联复用 `Extrude3dForm.vue`（与「生成白模」弹窗同一表单/校验/默认值/载荷/成功提示）；`Extrude3dModal.vue` 保留为弹窗壳，原数据集页入口/标题/按钮/默认输出名/提交后跳转行为回归通过。
+- [x] **最近加工记录**：页面下方 `NDataTable` 仅展示 `PROCESSING_JOB_TYPES`（build_cog / build_imagery_tiles / build_terrain / convert_model_3d / extrude_3dtiles）任务；含任务号+jobType+中文标签、状态、进度条、关联数据集（源回写/派生目标）、创建时间、操作（查看任务 → `/jobs?datasetId=`；查看数据集 → `/datasets/{category}?datasetId=`；`succeeded` 去发布 → `/layers/new?datasetId=`）；提交后停留本页即时出现并高亮新任务；活动任务每 3s 轮询，全部完成后停止轮询并静默刷新 ready 数据集；空态/刷新记录/查看全部任务齐备。
+- [x] **关联页面增强**：`DatasetsView` 支持 `?datasetId=` 自动拉取详情并打开右侧抽屉（供最近记录查看/发布派生数据集）；`JobsView.vue` 的算子类型、推荐下拉、标签、提示文案与默认参数模板补齐 `build_imagery_tiles`（「影像瓦片切片 (build_imagery_tiles)」）与 `convert_model_3d`（「三维模型格式转换 (convert_model_3d)」），并把 `build_terrain` 模板更新为 `{format:'terrain_rgb',minZoom:0,maxZoom:10}`；两新算子均走 `heavy` 队列。
+- [x] **文档契约**：主契约更新允许 jobType、新增 3.3.2（`build_imagery_tiles` 参数/派生数据集/目标 ID/产物）与 3.3.3（`convert_model_3d` 参数/派生数据集/产物）、4.1 侧栏、4.3 推荐/模板、4.7 数据工坊、5.14 更新记录；无遗留 `- [ ]`。
+- **验收**：`vue-tsc --noEmit` exit 0；`pnpm@9.15.5 build` exit 0（17.42s，`ProcessingView` 异步 chunk 42.68 kB / gzip 12.32 kB，`Extrude3dForm` 共享 chunk 9.33 kB，Cesium 仍为独立异步 chunk，入口 index 112.87 kB）；Playwright（隔离真实库的 mock 控制面）**42/42** 项通过，覆盖四卡片/默认值/全部校验/严格 POST 载荷/可选字段省略/白模内联表单与旧弹窗回归/最近记录过滤与轮询/三个跳转入口/`?datasetId=` 自动抽屉/JobsView 推荐模板与提交/浅色主题，全程无页面异常；真实后端只读核对在线与公开图层（3 个公开层）无回归，未提交真实加工任务或派生数据。
+- **说明**：`build_imagery_tiles` 与 `convert_model_3d` 的真实产物生成依赖 `gis-processor` 的新算子（另行任务）；本轮前端已按控制面 `GisJobServiceImpl` 校验/派生产物契约完成，真实端到端联调待 processor 算子就绪后进行。初版堆叠式页面截图已由第 5 节向导重构截图取代并清理，当前截图见 `logs/e2e/data-studio/`。
+
+## 5. 「数据工坊」更名 + 3 步向导重构 + 全站页面表单去堆砌（2026-12-21）
+
+### 5.1 模块更名与英文副标
+- [x] 侧边栏一级菜单、`/processing` 页面标题/顶栏、路由 `meta.title`、页面 h2、提示文案与相关注释/文档中的旧名统一改为 **「数据工坊」**；英文副标改为 **`Data Studio`**（原英文副标不再使用）；路由路径 `/processing`、name 与内部 `PROCESSING_JOB_TYPES` 等代码标识保持不变。
+- [x] 历史章节（主契约 5.14、归档第 4 节）同步更名并加注「初版实现，后续由本节的向导重构取代」；全仓 `src`/`docs` 已无旧品牌字符串。
+- [x] 回归：侧栏「数据工坊」高亮正常，既有 `/processing` 入口/深链与「生成白模」弹窗/任务中心/数据集页回归通过。
+
+### 5.2 「数据工坊」（`/processing`）向导式重构
+- [x] **首页仅展示 4 张简洁工具卡**（影像瓦片切片 `build_imagery_tiles` / 地形切片 `build_terrain` / 三维模型格式转换 `convert_model_3d` / 矢量生成白模 `extrude_3dtiles`）：每卡仅含图标、名称、1 句用途说明、`输入 → 输出` 标签与「开始」按钮；首页无任何表单控件（含 `NForm`/输入/选择器）。点击卡片任意区域或「开始」进入向导；`?tool=imagery|terrain|model|extrude` 支持深链，`?datasetId=` 可预选源数据（供「数据集详情 → 去数据工坊」联动）。
+- [x] **3 步聚焦向导**：居中 `max-w-3xl` 容器；顶部 `NSteps`（选择源数据 / 配置参数 / 确认并提交）与「返回工具列表」（清理查询参数）；一次只做一件事。
+  - [x] **第 1 步 选择源数据**：仅请求当前工具类别、`status=ready` 的数据集并以单选卡片展示；不混入其他类别或非 ready 数据；未选源点击下一步给出内联错误；空状态提供「去上传数据集」按钮，跳转对应 `/datasets/{category}`；支持刷新列表。
+  - [x] **第 2 步 配置参数**：默认只露出 2–4 个核心参数；低频参数全部收进默认折叠的「高级选项」（`v-if`，收起时不渲染），提供中文标签/提示与合理默认值：
+    - 影像瓦片切片：核心 `minZoom=0` / `maxZoom=14` / `format=png` / 可选 `outputName`；高级 `tileSize=256`（256/512）、`resampling=bilinear`（bilinear/nearest/cubic）。
+    - 地形切片：核心 `format=terrain_rgb`（Terrain-RGB 推荐；Quantized-Mesh 选择时警示当前镜像未集成工具）/ `minZoom=0` / `maxZoom=10`；高级折叠区说明无额外参数。
+    - 三维模型格式转换：核心 `targetFormat=glb` / `upAxis=Y` / 可选 `outputName`；高级 `scale=1.0`、`draco=false` 开关。
+    - 矢量生成白模：核心 `heightField`（必填，来源 `metaJson` 字段，支持搜索/手输）/ `heightScale=1.0` / `defaultHeight=10.0` / `outputName=源名称（白模）`；高级 `baseHeightField`（可选，留空不发送）、`color=#E2E8F0`；字段/校验/载荷与既有 `Extrude3dForm` 弹窗契约保持一致。
+    - 校验（必填/0–22 整数/min ≤ max/枚举/scale>0/heightScale>0/字段名正则/颜色 hex/outputName≤160）失败停留当前步并中文提示；修正即清除对应错误。
+  - [x] **第 3 步 确认并提交**：按「源数据 → 处理方式 → 关键参数 → 输出数据集名称」四段摘要展示源数据集、工具与 `jobType`、全部生效参数（含高级项/默认值）、生效输出名称与派生/回写说明；`确认并提交` 统一调用既有 `POST /api/v1/admin/jobs`（无新增后端 REST 路由）；接口失败保留页面、内联提示并可重试。
+  - [x] **成功引导**：展示任务编号、处理方式/`jobType`、输出数据集、状态（StatusBadge）与后续发布指引，并提供「查看任务进度」→ `/jobs?datasetId=<目标ID>`、「返回工坊」→ 首页工具列表、「再处理一个」→ 同工具重置到第 1 步（清空源选择、参数恢复默认、重新拉取 ready 源）三个入口；toast 与最近任务即时更新。
+  - [x] **载荷严格校验**：影像 `{minZoom,maxZoom,format,tileSize,resampling,outputName?}`；地形 `{format,minZoom,maxZoom}`；模型 `{targetFormat,upAxis,scale,draco,outputName?}`；白模 `{heightField,baseHeightField?,heightScale,defaultHeight,outputName,color}`；数字为 number、draco 为 boolean，可选 `outputName`/`baseHeightField` 留空省略。
+- [x] **最近任务区收敛**：置于首页卡片网格下方，紧凑列表默认展示最近 **5** 条 `PROCESSING_JOB_TYPES` 任务（过滤非加工任务）；含任务号/中文标签/raw jobType/时间/类别与目标数据集/状态/进度条/操作（查看任务、查看数据集、成功任务去发布）；活动任务每 3s 自动轮询、全部结束停止并刷新，本次提交行高亮；提供「查看全部任务 → `/jobs`」与空态；最近任务与向导提交共用宽松的 size=100 拉取后本地过滤（最多保留 20 条、首页取 5 条）。
+- [x] **兼容/主题**：`build_cog` 不再占用数据工坊卡片，仍保留在 JobsView 影像数据集推荐算子；「生成白模」弹窗、数据集详情两处入口保持原行为；首页工具卡、向导、数据集选择、高级折叠、摘要、成功页、最近任务全部适配深色/白色主题与响应式。
+
+### 5.3 全站页面表单去堆砌与渐进式引导
+- [x] **LayerEditorView.vue**：左侧改为分段 Tab —— ① 基础配置（默认 4 项：关联数据集、图层名称、服务类型、协议版本）；② 样式配置（仅 `wms_wmts` 出现 Tab，样式字段默认不铺开；WFS/terrain/3dtiles 不渲染样式 Tab/字段）；③ 高级选项默认折叠（slug 自动生成/校验与冲突提示、minZoom/maxZoom、visibility、enabled）。保存按钮始终可见；基础校验失败先提示、折叠的 slug 为空/非法或 `minZoom > maxZoom`/`40901` 冲突时自动展开高级区；名称变更自动生成合法 slug，手动修改后不覆盖；载荷字段/顺序与既有行为保持一致。自测 87/87。
+- [x] **DatasetsView.vue**：工具栏移除与状态芯片重复的「筛选状态下拉框」，仅保留状态芯片（全部/就绪/处理中/失败，带数量）+ 搜索框 + 搜索/刷新 + 上传按钮；分页/四类页面/搜索/`?datasetId=` 自动详情/删除/生成白模/提交处理任务等保留。详情抽屉分层：顶部摘要 + 快捷入口（去数据工坊、发布图层、矢量生成白模；非 ready 禁用并说明原因）+ 基本信息常显 + 默认折叠「技术元数据」（rawKey/artifactKey/tableName/metaJson）；`去数据工坊` 按类别映射 `?tool=` 并带 `datasetId` 自动预选。
+- [x] **DatasetUploadModal.vue**：默认仅拖入/选择文件 + 数据集名称（自动从文件名预填，可修改）+ 上传；上传方式（默认预签名直传 / 后端直传 ≤100MB）与说明收进默认折叠「高级选项」；保留 `presign → PUT → createDataset` 默认链路、`40001` 自动降级、格式/大小校验、进度/错误反馈、失败同弹窗重试、上传中禁关闭与关闭重置；文件选择可替换。自测 90/90。
+- [x] **JobsView.vue**：主按钮「新建任务」跳转数据工坊；原提交弹窗改为次级「高级自定义任务」；原始 JSON 参数编辑器「任务参数 params（JSON）」默认折叠在「高级选项」内（折叠不渲染 textarea，但仍自动填充模板可直接提交；展开可编辑/校验；折叠时校验失败自动展开）；弹窗内滚动 + 去数据工坊入口；保留筛选/轮询/详情抽屉/重试/取消/算子模板与 `datasetId`、`openCreate=1` 兼容。
+- [x] **ApiKeysView.vue**：主体精简为密钥列表 + 「签发密钥」/「接入指引」/「刷新」；QGIS / ArcGIS / CesiumJS / curl 接入指引迁入默认关闭的右侧抽屉（标题「客户端接入指引（QGIS / ArcGIS / Cesium）」，分节折叠与复制保留）；签发、一次性明文 plainKey 弹窗、吊销二次确认等既有行为保留。JobsView+ApiKeys 自测 125/125。
+- [x] **DashboardView.vue**：卡片 8→3+页头，突出单卡「快速开始」4 步（上传数据 → 数据工坊 → 发布图层 → 地图预览；真实链接，动态「建议下一步」）、单卡「核心指标 + 服务连通性」、紧凑「最近异步处理任务」；保留原 11 项 list 查询与 ping、刷新、加载骨架、分项失败降级（`—`/告警/重试）、空态、响应式与明暗主题。自测覆盖全成功/空/失败/部分失败/服务降级/加载/窄屏/浅色并核对真实后端只读数据。
+- [x] **全站验收**：逐页检查默认表单密度（Dashboard/数据工坊/数据集列表/上传/详情/图层编辑/任务中心/API Key）与深色/白色主题；`vue-tsc --noEmit` exit 0；`pnpm@9.15.5 build` exit 0。
+
+### 5.4 本轮验收
+- **类型/构建**：`vue-tsc --noEmit` exit 0；`pnpm@9.15.5 build` exit 0（18.84s）。主要 chunk：`ProcessingView` 55.18 kB（gzip 16.19；含向导/工具元数据）、`DatasetsView` 39.35 kB、`LayerEditorView` 25.92 kB、`DashboardView` 20.29 kB、`JobsView` 20.04 kB、`ApiKeysView` 11.96 kB、入口 `index` 113.07 kB；`Cesium` 仍为独立异步 chunk（5,034.48 kB），未进首屏。
+- **Root 集成验收（mock 隔离真实库）**：
+  - `logs/e2e/studio-wizard.mjs`（临时脚本，已清理）**48/48**：更名/侧栏/Home 4 卡无表单、最近任务 5 条上限与过滤、空状态去上传、四工具核心/高级折叠/校验/严格载荷/可选字段省略、摘要四段、成功三引导与跳转、深链/卡片点击/返回工具列表、深/白主题；无页面异常。
+  - `logs/e2e/sitewide-refactor.mjs`（临时脚本，已清理）**23/23**：Dashboard 四步链接与指标、数据集工具栏去重/详情分层/技术元数据折叠/去数据工坊预选/发布图层到图层编辑、上传弹窗极简与文件名预填/高级折叠、LayerEditor 基础/样式仅 WMS/高级折叠/WFS 隐藏样式、JobsView 新建任务跳转与高级 JSON 折叠模板、ApiKeys 接入指引抽屉、浅色主题；无页面异常。
+- **各子任务自测**：LayerEditor 87/87；DatasetsView+UploadModal 90/90；JobsView+ApiKeys 125/125；Dashboard 全状态矩阵 + 真实后端只读回归；均无 pageerror/console error（Dashboard 仅既有 favicon 404）。
+- **真实环境**：未向真实库提交加工任务/修改数据；Dashboard 真实只读核对通过（数据集/任务/图层/服务 3/3）；S3 直传/CORS 与本地 `local` 降级仅 mock 验证，建议在真实对象存储环境补一次联调。
+- **截图/证据**：`logs/e2e/data-studio/`（`01-home.png`、`02-step1-empty.png`、`03-step1-source.png`、`04-step3-terrain.png`、`05-step2-imagery-core.png`、`06-step2-imagery-advanced.png`、`07-step3-imagery.png`、`08-success-imagery.png`、`09-step2-model-core.png`、`10-step2-model-advanced.png`、`11-step2-extrude-core.png`、`12-step2-extrude-advanced.png`、`13-step3-extrude.png`、`14-success-extrude.png`、`15-light-home.png`、`16-light-wizard-step2.png`）；`logs/e2e/sitewide-refactor/`（12 张）；子任务证据 `logs/e2e/layer-refactor/`（16 张）、`logs/e2e/datasets-upload-refactor/`（26 张）、`logs/e2e/jobs-apikeys-refactor/`（23 张 + report.txt）、`logs/e2e/dashboard-refactor/`（13 张 + verification.log）。
+- **说明**：`build_imagery_tiles` / `convert_model_3d` 的真实 Worker 执行仍依赖 `gis-processor` 的另行任务；数据工坊、控制面校验与派生数据集提交链路已按契约对齐。旧 `logs/e2e/processing-center/` 初版堆叠截图已清理，以本节新截图为准。
+
+## 6. v1.5 前端适配：空间分析算子（reproject / simplify / contour）+ MVT 矢量瓦片（2026-12-21）
+
+> 触发：上游 `gis-console-server` 已落地 v1.5 控制面（`V5__mvt_service_type.sql` + 三算子校验/派生 + `mvt` 服务类型）；`gis-processor` 的三个 Worker 算子与 `gis-map-server` 的 `/mvt` 端点仍为各自 v1.5 TASKS 待办。本轮前端主动按控制面契约适配，不改后端/地图服务/处理器；当前无未完成任务。
+
+### 6.1 数据工坊「空间分析」工具组
+
+- [x] **工具与首页**：在既有「数据加工」4 工具之外新增「空间分析」3 工具——**坐标系重投影**（`reproject`）、**矢量抽稀简化**（`simplify`）、**DEM 等高线提取**（`contour`）；首页两组共 **7 张极简卡**（`data-tool-group="processing|analysis"`；顺序 imagery/terrain/model/extrude/reproject/simplify/contour；xl 4+3 列、md 2 列、mobile 1 列）；`?tool=` 深链与 `datasetId` 预选支持新键；首页仍无表单、最近任务仍最多 5 条；Hero 统计 `07 TOOLS / 04 加工 · 03 分析`。
+- [x] **多类别源数据**：`StudioToolMeta` 新增 `group`、`categories[]`、`uploadLinks[]`；向导第 1 步按 `categories` 并行拉取并合并、只保留 `ready`；`reproject` 同时展示 ready 的 vector + imagery（按实际类别标识；空态提供「去矢量数据集」/「去栅格影像数据集」双入口）；`simplify` 仅 vector、`contour` 仅 terrain。
+- [x] **reproject**：核心 2 项——`targetSrid`（整数 `2000–100000`，默认 `4490`）、`outputName` 可选（placeholder 动态显示默认 `源名称（EPSG:{targetSrid}）`）；高级折叠区提示无额外参数。派生**同类别**数据集、`srid=targetSrid`，默认输出名 `源名称（EPSG:{targetSrid}）`；严格载荷 `{ targetSrid, outputName? }`（默认 `{targetSrid:4490}`，`outputName` 留空省略）。
+- [x] **simplify**：核心 3 项——`tolerance`（>0 有限数，默认 0.0001；step 0.0001/precision 6）、`preserveTopology`（NSwitch 默认开启）、`outputName` 可选（默认 `源名称（抽稀）`）；严格载荷 `{ tolerance, preserveTopology, outputName? }`（默认 `{tolerance:0.0001,preserveTopology:true}`）；派生 vector。
+- [x] **contour**：核心 3 项——`interval`（>0，默认 50.0 米；step 5/precision 2）、`elevationField`（默认 `elevation`，必填且 `^[A-Za-z_][A-Za-z0-9_]{0,63}$`）、`outputName` 可选（默认 `源名称（等高线）`）；严格载荷 `{ interval, elevationField, outputName? }`（默认 `{interval:50,elevationField:'elevation'}`）；由 terrain 派生 vector。
+- [x] **统一交互与校验**：三工具均默认折叠高级选项（提示无额外高级参数）、2–3 个核心字段、中文提示/范围；非法 SRID、`tolerance<=0`、`interval<=0`、非法/空 `elevationField`、`outputName>160` 停留当前步并内联错误，修改即清除；四段摘要显示 `EPSG:{srid}` / 保留拓扑开关 / `interval 米` 与字段名、默认输出名、派生类别说明；成功三引导（查看任务进度 / 返回工坊 / 再处理一个）、toast、`再处理一个` 参数重置与 `返回工坊` 清理 query 全部验证。
+- [x] **最近任务**：`PROCESSING_JOB_TYPES` 增三算子；reproject 图标/强调色 sky、类别「重投影」，simplify violet「矢量」，contour rose「矢量」；`reproject` 的「查看数据集」动态解析类别——`getDataset(datasetId)` 成功后跳 `/datasets/{category}?datasetId=`，失败回退 `/jobs?datasetId=`；simplify/contour 直接跳 `/datasets/vector?datasetId=`；`查看任务`、成功去发布保持不变。
+- [x] **JobsView**：vector 推荐增 `simplify` + `reproject`、imagery 增 `reproject`、terrain 增 `contour`；模板 `simplify {tolerance:0.0001,preserveTopology:true}`、`reproject {targetSrid:4490}`、`contour {interval:50,elevationField:'elevation'}`（折叠态可直接提交）；三条新提示说明适用范围、默认值/范围、派生类别、完成去向、heavy；任务类型列改用 `JOB_TYPE_LABELS`（含 raw code；`data-job-type` 保留；宽度 230、scroll-x 1120）。旧算子模板/提示/引导/高级折叠保持。
+
+### 6.2 MVT 矢量瓦片服务（v1.5 / V5）
+
+- [x] **类型/元数据**：`ServiceType` 增 `mvt`；`SERVICE_TYPE_LABELS` 增「矢量瓦片 (MVT)」、版本仅 `1.0`（默认、前缀 `MVT`）；`CATEGORY_SERVICE_TYPES.vector` 增 `mvt`；`buildServiceUrl` 返回 `/mvt/{slug}/{z}/{x}/{y}.pbf?v={styleVersion}`；`StatusBadge` 展示 `MVT 1.0`；`serviceVersion` 规范化回退 1.0。
+- [x] **发布与列表**：`LayerEditorView` 对 vector 数据集展示 MVT 选项，选中后协议版本自动 `MVT 1.0`，无「样式配置」Tab/样式字段；POST 载荷含 `serviceType:'mvt'`、`serviceVersion:'1.0'`、**无 `style`**；创建后跳转 `/layers/{id}`，2D 预览提示 MVT 地址并由 MapWorkbench 发起 `.pbf?v=1` 请求；`LayersView` 筛选自动出现 MVT、行展示 `MVT 1.0`、复制服务地址为 `/mvt/...pbf?v={styleVersion}`；WMS/WFS/terrain/3dtiles 原行为保持。
+- [x] **公开浏览与渲染**：`ExploreView` 按服务类型分组出现「矢量瓦片 (MVT)」/`mvt · n`；MVT 卡片支持显隐、透明度、定位、复制地址；`MapWorkbench` 新增 `VectorTileLayer + VectorTileSource + MVT` 叠加：优先 `serviceUrl` 否则回退同源 `/mvt` 模板，使用 MVT 主题色（深 `#a78bfa` / 浅 `#7c3aed`）填充+描边，随主题刷新；`minZoom/maxZoom`、透明度、显隐联动；MVT 不参与 WMS/WFS 点查，不影响 terrain/3dtiles 的 2D/3D 切换；404/空瓦片不白屏。
+- [x] **文案/指引**：Dashboard 图层服务文案、`Explore` 顶栏、`ApiKeysView` `ogc:read` 文案含 MVT；接入指引抽屉新增「MVT 矢量瓦片（MapLibre / OpenLayers / QGIS）」章节（URL、`X-API-Key`、`transformRequest`、依赖 gis-map-server v1.5），原 QGIS/ArcGIS/Cesium/curl 章节保留。
+
+### 6.3 验收与证据
+
+- **类型/构建**：`vue-tsc --noEmit` exit 0；`pnpm build` exit 0（20.51s，5993 modules；`ProcessingView` 72.35 kB / gzip 20.07，`JobsView` 23.13 kB，`LayerEditorView` 26.39 kB，`MapWorkbench` 共享 410.42 kB，`Cesium` 仍独立异步 5,034.48 kB）。
+- **Root Playwright（mock 隔离真实库；最终代码复跑）**：
+  - `v15-analysis` **29/29**：首页 7 卡两组；reproject 合并源列表/默认与影像自定义/校验/摘要/严格载荷；simplify 校验/关闭拓扑/严格载荷；contour 双字段校验/严格载荷/省略 outputName；最近任务 4 行、reproject 动态跳转 `/datasets/vector?datasetId=57` 并自动开详情；JobsView 三算子推荐/模板/提示；深链预选影像；浅色主题；无 pageerror。截图 13 张 + `results.log`。
+  - `v15-mvt` **15/15**：静态契约；LayersView MVT 筛选/`MVT 1.0`/复制 URL；LayerEditor 选 MVT→版本 `MVT 1.0`→无样式 Tab→POST 严格载荷（无 `style`）→创建后预览提示与实际 `/mvt/layer-101-11ubkxa/{z}/{x}/{y}.pbf?v=1` 请求；Explore 分组/MVT 透明度滑块（2 个）/实际 `/mvt/city-buildings-mvt/{z}/{x}/{y}.pbf?v=3` 请求/显隐；Dashboard 与 API Key 文案；浅色主题；无 pageerror。截图 5 张 + `results.log`。
+  - 临时 `.mjs` 脚本/原始运行日志已清理；保留结果日志/JSON 与截图。
+- **子任务全量 mock**：**215/215**（12 条 POST 载荷全等断言；既有 imagery/model/extrude 精确载荷回归；reproject 动态类别成功/回退；JobsView 折叠态直接提交；深浅主题）；vue-tsc exit 0；临时脚本/日志清理，保留 48 张截图 + `report.txt`。
+- **证据目录**：`logs/e2e/analysis-tools-refactor/`（48 张 + report.txt）、`logs/e2e/v15-analysis/`（13 张 + results.log/results.json）、`logs/e2e/v15-mvt/`（5 张 + results.log/results.json）。
+- **真实环境/边界**：仅只读核对 5173/8081/8082 在线，未向真实库提交任务或派生数据；`reproject`/`simplify`/`contour` 的真实 Worker 执行与 `/mvt` 端点真实瓦片待上游 v1.5 任务完成（前端已按控制面契约对齐，MVT 用 mock 空瓦片验证 URL/图层/网络，不验证真实瓦片内容）；`GetLegendGraphic` 属 map-server 另行任务，未新增图例 UI；S3/CORS/live 联调建议在真实环境补测。
+
+## 7. v1.6：三引擎预览（OpenLayers / Cesium / Three.js）+ 六类数据管理 + Cesium 重力场/时变场（2026-12-22）
+
+> 上游 `gis-console-server` V6 已落地（`three_model` / `gravity_field` 资产、`three_model` / `gravity_field` 1.0 服务、`ingest_three_model` / `ingest_gravity_field` 自动入库、`model_3d` 可发 `three_model`）；`gis-processor` 两入库算子与 `gis-map-server` `/models`、`/gravity` 端点仍为各自 v1.6 待办。本轮按 v1.6 TASKS 完成前端全部内容，后端/地图服务/处理器未改；当前无未完成任务。
+
+### 7.1 三引擎预览与 ThreeWorkbench
+
+- [x] 依赖 `three@0.188.0` + `@types/three@0.188.0` 安装；`vite.config.ts` 新增 `/models`、`/gravity` → `127.0.0.1:8082` 代理；新增 `utils/previewEngine.ts`（引擎标签/提示、`recommendedPreviewEngine`、`recommendedEngineForLayers`）。
+- [x] 新增 `components/ThreeWorkbench.vue` + `utils/threeModel.ts`：加载 `.glb/.gltf/.obj/.fbx/.stl/.ply`（GLTFLoader/FBXLoader/OBJLoader/可选 MTLLoader/STLLoader/PLYLoader）；`OrbitControls` 拖拽/缩放/平移/触屏；自动居中 + 相机适配 + 重置视角；灯光/网格/坐标轴/线框/自动旋转/深浅主题联动；glTF `AnimationMixer`（默认首段、列表/切换/播放暂停）；HUD 顶点/三角面/网格/动画数+名称/时长；多模型切换、加载/错误/空态/重试/窄屏/卸载释放/慢请求竞态；`defineExpose(getState)` 与 `data-three-*` 钩子。
+- [x] `ExploreView` 与 `LayerEditorView` 预览框提供 **OpenLayers / Cesium / Three.js** 三引擎按钮（`data-preview-engine`、`data-active-engine`、`data-recommended-engine`、推荐标识），按当前（可见）图层 `serviceType` 智能推荐并支持手动切换（用户选择后保持；保存后类型变化重新推荐）；无匹配图层时显示对应工作台空态；`?view=3d` 兼容（自动进入推荐引擎）；`LayersView` 新类型提供 `3D 预览` 快捷入口。
+
+### 7.2 数据管理六类扩展（Three.js 模型 / 重力场·时变场）
+
+- [x] 核心共享：`AssetCategory` / `ServiceType` 增 `three_model`、`gravity_field`；`JobType` 增 `ingest_three_model`、`ingest_gravity_field`；`CATEGORY_LABELS`、`DATASET_CATEGORY_PAGES`、`DATASET_CATEGORY_PAGE_LIST`、路由 `/datasets/three_model`、`/datasets/gravity_field`、侧栏菜单图标/顺序、`SERVICE_TYPE_LABELS`、版本/默认值/前缀（均 `1.0`）、`CATEGORY_SERVICE_TYPES`（`model_3d → 3dtiles|three_model` 等）、`AUTO_JOB_BY_CATEGORY`、`CATEGORY_JOB_TYPES`、`ALL_JOB_TYPES`、`JOB_TYPE_LABELS`、`buildServiceUrl`、`StatusBadge` 全部补齐。
+- [x] `DatasetsView`：六类路由识别/标题/图标/强调色（浅色 three 深紫 #6d28d9、gravity 深玫红 #be123c）、列表/搜索/状态芯片/分页/空态/竞态丢弃；新类别隐藏「去数据工坊」，保留发布图层/提交任务/查看任务/删除；详情嵌入扩展元数据，技术元数据仍默认折叠；抽屉 `min(540px, 100vw)`。
+- [x] `DatasetUploadModal`：accept/提示/自动任务来自 gisMeta；`three_model` 接受 `.glb/.gltf/.obj/.fbx/.stl/.ply/.zip`，`gravity_field` 接受 `.nc/.nc4/.tif/.tiff/.gfc/.shc/.csv/.json/.zip`；强化扩展名校验（大小写不敏感、允许 `.zip`、区分无扩展名/不支持并中文提示）；保留极简上传、名称预填、预签→PUT→createDataset、40001 直传降级、进度/失败重试/上传中禁关闭/高级折叠。
+- [x] 新增 `utils/datasetMeta.ts` + `components/DatasetMetaDetails.vue`：宽容解析 camel/snake/嵌套/缺省/非法 JSON。`three_model` 展示包围盒、顶点数、三角面数、动画数（+动画列表/网格数/材质数）；`gravity_field` 展示 physical quantity、unit、网格 `width × height`、timeVarying、历元数、时间范围（+历元标签）；`data-meta-extra/field/raw/missing` 测试钩子。
+- [x] `JobsView`：`three_model` → `probe` + `ingest_three_model`，`gravity_field` → `probe` + `ingest_gravity_field`；模板 `{}`；两条入库提示（安全解析/模型统计或 f32 帧+manifest、产物路径、完成后发布、`heavy`、依赖 gis-processor v1.6）；原模板/提示/引导/高级 JSON 折叠保持。
+- [x] `Dashboard`：六类数据集明细（新增 Three.js 模型、重力场计数）；共 13 项 list 查询 + ping；分项失败降级包含新类别；快速开始与图层服务文案更新；四步引导/核心指标/服务连通性/骨架/重试/空态保持。
+
+### 7.3 图层发布与 Cesium 重力场/时变场渲染
+
+- [x] `LayerEditorView`：`model_3d` 服务类型含 `3dtiles` 与 `three_model`；`three_model` / `gravity_field` 自动带出 `Three.js 1.0` / `Gravity 1.0`；无样式 Tab/字段、不发送 `style`、不递增 `styleVersion`；严格载荷与 `buildServiceUrl`（`/models/{artifactKey}?v=` 回退 `{slug}/model.glb`；`/gravity/{slug}/manifest.json?v=`）；创建后推荐引擎并进入预览；`LayersView` 复制地址与 `3D 预览`（`?view=3d`）适配。
+- [x] 新增 `components/CesiumWorkbench.vue`（由 `SceneWorkbench.vue` 复制扩展；原 terrain/3dtiles/白模点查/属性表/工具/主题回归保留；`SceneWorkbench.vue` 未改）+ `utils/gravityField.ts`：
+  - manifest 宽容归一化：`schemaVersion`、`fieldType`、`quantity`/单位、`timeVarying`、`grid`（width/height/cols/rows/nx/ny + bbox）、`valueRange`、`epochs`（对象/字符串/缺省/静态场）、时间范围；帧 URL 由 manifest 推导并保留 `?v`；帧小端 Float32、北到南行优先、长度校验、NaN 无数据。
+  - 2D 栅格覆盖 bbox；3D 起伏（逐网格柱体、夸张系数、>1500 单元降采样）；`RdBu/Turbo/Viridis` 色带（共用 LUT）；值域拉伸（min/max 输入、非法保护、重置）；透明度；色标图例；鼠标点查（双线性、经纬度/数值+单位/物理量/历元）；时间轴（播放/暂停、0.5×/1×/2×/4×、循环、历元滑块/前后跳转、时间标签/计数；静态场无播放器；帧缓存/防竞态/loading）；6 类错误+重试恢复；深浅主题；600×600 无溢出；`data-cesium-workbench`/`data-gravity-*` 钩子。
+
+### 7.4 验收与证据
+
+- **类型/构建**：`vue-tsc --noEmit` exit 0；`pnpm build` exit 0（17.33s，6017 modules）。`ThreeWorkbench` 797.65 kB（gzip 209.55）、`CesiumWorkbench` 64.18 kB、`DatasetsView` 64.72 kB、`ProcessingView` 72.39 kB、`LayerEditorView` 29.16 kB、`JobsView` 25.46 kB、`DashboardView` 21.07 kB、`ExploreView` 15.80 kB、共享 `previewEngine` 411.88 kB（gzip 122.06）、入口 `index` 116.61 kB；`Cesium` 独立异步 5,034.44 kB；三引擎组件均按需异步加载。
+- **Root 集成（mock 隔离真实库；最终代码复跑）**：`v16-integration` **36/36**、0 pageerror、13 张截图 + results.log/json/build.log。覆盖：仅 WMS→推荐 OpenLayers、手动切 Three/Cesium 空态；three_model→推荐 Three.js 真实 GLB（24 顶点/12 三角/1 Spin）与 v=2 请求；gravity_field→推荐 Cesium，manifest+`frames/0000.f32`（v=2）、面板物理量/单位/网格 4×3/历元、Turbo 色带、3D 起伏 12 单元、点查 28.232 mGal @122.51006°,31.31654°、时间轴 0→2（2026-03）、图例、Three 浅色主题；LayerEditor 发布 three_model（无 style、v=1、复制 URL、切 Cesium 空态）、gravity_field（v=1、面板/图层/复制 URL、切 Three 空态）、`model_3d` 双服务、WMS 回归；JobsView 两入库模板/提示；Dashboard 六类明细；无 pageerror。
+- **子任务实测**：
+  - ThreeWorkbench **235/235**：GLB/外部-bin GLTF/OBJ+MTL/STL/PLY 真实加载+像素校验；动画播放/暂停/切换；自动旋转/线框/网格/坐标轴/重置/拖拽；深浅主题；404 重试/不支持格式/坏 FBX/坏 glTF/缺 bin/WebGL 降级；多模型/慢请求竞态/卸载重挂；390/360 窄屏；35 张截图 + report.txt。
+  - 重力场纯函数 **32/32** + E2E **191/191**：2D 三色带/值域/非法保护/重置/透明度/图例/点查（120,30→62.5625 mGal）/3D 48 单元+夸张/loading/缓存/播放/暂停/循环开-关/历元跳转/静态场方向/宽容 manifest/多 gravity 取首/6 类错误+重试/terrain & 3dtiles 回归/浅色 2D+3D/600×600；35 张截图 + report.txt。
+  - 数据管理纯函数 **116/116** + Playwright **534/534**：六类列表/竞态/分页/空态；两新详情全字段（含嵌套 snake_case、缺省、非法、processing）；上传合法/非法扩展名/预签→PUT→create/直传降级/失败重试/上传中禁关闭；既有 vector 工坊/白模/发布回归；浅色对比度阈值与强调色；390 宽无横向溢出；34 张截图 + RESULTS.md。
+- **证据目录**：`logs/e2e/v16-integration/`（13 PNG + fixtures + results.log/json + build.log）、`logs/e2e/v16-datasets/`（34 PNG + RESULTS.md）、`logs/e2e/v16-three/`（screenshots/ 35 PNG + report.txt）、`logs/e2e/v16-gravity/`（35 PNG + report.txt）；临时脚本/夹具/调试图已清理；`/v16-harness` 自测台已移除。
+- **真实环境/边界**：控制面用现有 V6 jar 启动于 8081（ping 3/3），5173 dev 正常；未向真实库上传/发布/提交任务；真实 `/models`、`/gravity` 与两入库 Worker 待上游 v1.6。有效 FBX 无成功样例（仅错误态，loader/mixer 已接入）；Draco/KTX2/Meshopt 未接；Three 常量 RAF + `preserveDrawingBuffer` 有持续开销；gravity 3D 为挤出柱体（非连续三角网），terrain/3dtiles+gravity 混合未单场景组合验证（原链路独立回归）；`model_3d → three_model` 需 `artifactKey` 指向可加载模型，若为 `tileset.json` 会报错；390 窄屏下 ConsoleLayout 侧栏固定 236px 属既有布局限制（页面无横向溢出、抽屉可用）。
+
+## 8. v1.7：五类资产收敛、公开浏览优化与工作台 overview 单请求（2026-12-22）
+
+> 触发：控制面 V7（`V7__merge_three_model_into_model_3d.sql`）将 `three_model` 资产并入 `model_3d`，并新增 `GET /api/v1/admin/overview` 工作台聚合接口。本轮按 `docs/TASKS.md` v1.7 完成前端全部内容；后端业务代码、地图服务与处理器未改；验收时重建控制面 jar 以应用 V1–V7 并重启 8081。
+
+### 8.1 五类资产收敛与 model_3d 合并
+
+- [x] **核心类型与元数据（`types/domain.ts`、`utils/gisMeta.ts`）**：`AssetCategory` 收敛为五类（`vector | imagery | terrain | model_3d | gravity_field`）；`ServiceType` 保留 `3dtiles`/`three_model`/`gravity_field`；`JobType` 保留 `ingest_three_model`/`ingest_gravity_field`。`CATEGORY_LABELS`、`DATASET_CATEGORY_PAGES`、`DATASET_CATEGORY_PAGE_LIST` 移除独立 `three_model` 页面；`model_3d` 文案/`fileHint`/`fileAccept` 覆盖 `.glb/.gltf/.obj/.fbx/.stl/.ply/.zip/.3ds`；`CATEGORY_SERVICE_TYPES.model_3d` 保留 `3dtiles`+`three_model`；`CATEGORY_JOB_TYPES.model_3d` 含 `probe`/`package_3dtiles`/`convert_model_3d`/`ingest_three_model`；`JOB_DATASET_CATEGORY.ingest_three_model='model_3d'`；`AUTO_JOB_BY_CATEGORY` 对 `model_3d` 改为 `model3dAutoJobType(fileNameOrKey)`（`.glb/.gltf/.obj/.fbx/.stl/.ply`→`ingest_three_model`，其余含 `.zip/.3ds`→`package_3dtiles`）；重力资产/服务/任务标签统一为「重力数据」。
+- [x] **路由兼容**：移除 `/datasets/three_model` 页面路由；旧书签 `/datasets/three_model` 重定向至 `/datasets/model_3d` 并保留 query/hash；`/datasets` 仍重定向 `/datasets/vector`。
+- [x] **DatasetsView / DatasetUploadModal / StatusBadge**：五类页面与侧栏菜单；`model_3d` 上传入口接受 8 类后缀并有中文类型校验；上传提示说明后缀分流规则，选中文件时按文件名推断并显示预计任务（`data-upload-auto-job`），无文件时不误报固定任务；`StatusBadge` 无 `three_model` 资产类别，`three_model` 服务仍显示 `Three.js 1.0`，`gravity_field` 类别显示「重力数据」。
+- [x] **详情抽屉自适应（`DatasetMetaDetails` + `datasetMeta` 纯函数）**：`model_3d` 不再按旧类别分支，而按 `metaJson` 内容判定：
+  - 单体模型（`kind=three_model`，或存在顶点/三角面/动画/`bbox` 等统计；`data-meta-model-kind="single_model"`、`data-meta-grid="three_model"`）：包围盒、顶点数、三角面数、动画数、网格数、材质数、动画列表。
+  - 3D Tiles（`kind=model_3d`，或 `tileCount`/`tilesetKey`/`packagingMode`/`geometricError`/`fileCount` 等强信号；`data-meta-model-kind="tiles"`、`data-meta-grid="model_3d_tiles"`）：瓦片数、文件数、模型文件数、总大小、几何误差、资源版本、打包模式、文件格式 chips、瓦片集键、定位方式、警告；`extrude_3dtiles` / `convert_model_3d→3dtiles` 同时带顶点统计时优先判定为 3D Tiles。
+  - 缺省/空/非法 `metaJson` 仅显示空态/提示，不抛异常；`gravity_field` 仍展示物理量/单位/网格/历元，标题为「重力数据元数据」。
+- [x] **JobsView**：`model_3d` 数据集推荐 `probe`/`package_3dtiles`/`convert_model_3d`/`ingest_three_model`；`ingest_three_model` 指引改为「model_3d 单体模型数据集（按 rawKey 后缀分流）」，完成后到「三维模型数据集」查看「单体模型元数据」并发布 `three_model` 1.0；`ingest_gravity_field` 文案统一为「重力数据入库」/「重力数据集」。
+
+### 8.2 公开图层浏览 /explore 优化
+
+- [x] **首屏自动 fit（`ExploreView` + `MapWorkbench`）**：计算当前可见图层有效 bbox 联合；可见图层均无有效 bbox 时回退第一个有效 bbox（含中心点回退）。新增 `initialBbox` prop 与 `ensureInitialFit`/`refreshViewport`，在目录、三引擎栏与容器布局稳定后只执行一次；覆盖图层晚到、默认引擎为 Cesium/Three 时地图隐藏、切回 OpenLayers 后补做、无 bbox/无效/乱序/全球 bbox、仅中心点等边界；之后显隐/透明度变化不重 fit，手动定位与「缩放适配」保持。
+- [x] **三引擎切换栏**：按钮直接显示各自可用图层数 `OpenLayers (n)` / `Cesium (n)` / `Three.js (n)`（OL=`wms_wmts|wfs|mvt`；Cesium=`terrain|3dtiles|gravity_field`；Three=`three_model`；`data-engine-count`）；移除右侧状态字样与长提示（提示仅保留在 `title`），保留 `data-preview-engine`/`data-active-engine`/`data-recommended-engine`/`data-engine-recommendation`/`aria-pressed` 与「智能推荐：…」；≥768px 单行，实测 980/1024/1140 不折行不溢出。
+- [x] **白色主题「智能推荐」徽标**：`.gis-engine-recommend` / `html.light [data-engine-recommendation][class]` 使用 `#155e75` 文字、`#0e7490` 实色边框、浅青底；实测合成对比度 Explore 6.61:1、LayerEditor 6.12:1；深色仍为 `#a5f3fc` 高亮（约 13.5:1）。
+- [x] **Cesium / Three.js 空态切回 OpenLayers**：空态卡片新增 `.gis-switch-openlayers-btn`「切回 OpenLayers」（`data-switch-openlayers`）；Explore 传 `show-switch-open-layers` 并处理 `@switch-open-layers`；LayerEditor 默认 `false` 不出现无处理函数的按钮；点击后 `data-active-engine=openlayers`、地图恢复且不重置首屏 fit。
+- [x] **文案与回归**：`ExploreView` 类别顺序移除 `three_model`；Cesium 重力面板/错误/加载/点查/时间轴/空态等文案统一为「重力数据」，组件内无「重力场」「时变场」；WMS/WFS/MVT、Cesium gravity、Three.js 模型加载/手动引擎切换保持。
+
+### 8.3 工作台概览改接 overview
+
+- [x] **API 客户端（新增 `src/api/overview.ts`）**：`fetchOverview()` 单次 `GET /api/v1/admin/overview`；`normalizeOverview()` 逐分区容错（缺失/非对象→null；计数非数字→null；负值归 0；进度钳制 0–100；坏行过滤；非空但全部损坏的 `recentJobs`→null 而非空态），永不抛异常；导出 `OverviewCategory`/`AdminOverview`/`OverviewSnapshot` 等类型。
+- [x] **DashboardView**：删除 `listDatasets`/`listJobs`/`listLayers` 导入与 13 路并发请求；挂载仅 `/auth/me` + `/admin/overview` + `/ping`。指标使用 `datasets.total/ready/processing/failed/byCategory`（矢量、影像、地形、3D 模型、重力数据；3D 模型注明含 3D Tiles 与单体模型）、`jobs.active/failed`、`layers.total/publicCount`、`recentJobs`；保留四步引导、建议下一步、服务连通性、骨架屏、刷新、空态、失败/重试与逐分区降级（“—”、告警列出分区）；`seq` 防竞态。概览/发布说明统一为五类资产与「重力数据」。
+
+### 8.4 控制台导航与细节优化
+
+- [x] **ConsoleLayout**：重力数据使用 `PlanetOutline` 星球图标，与重力数据集页头、详情抽屉统一；图标固定青蓝色（深色 `#67e8f9` / 浅色 `#0e7490`），不使用红色图标/红色强调；任务中心仍 `PulseOutline`。侧栏顺序 `工作台概览 → 数据集管理 → 数据工坊 → 任务中心 → 图层与样式 → API Key 管理 → divider → 公开图层浏览`；移除顶栏 `// {{ route.name }}`；`matchMedia('(max-width: 1024px)')` 窄屏自动折叠、变宽自动恢复、同断点区间内允许手动切换；响应式页头隐藏低频块；实测 390 页面无横向溢出。按验收反馈，最终由侧栏 `PlanetOutline`/页头 `PulseOutline` 混用及中间 `EarthOutline` 方案统一为两侧 `PlanetOutline` 青蓝图标。
+- [x] **LoginView**：副标题更新为「矢量 · 影像 · 地形 · 三维模型 · 重力数据与 OGC 服务编排平台」。
+- [x] **LayerEditorView**：未选择数据集时默认 `allowedServiceTypes` 补全 7 类（含 `three_model`、`gravity_field`）；选定数据集后仍按 `CATEGORY_SERVICE_TYPES` 限定（`model_3d→3dtiles|three_model`、`gravity_field→gravity_field`、清空后回退）；旧重力文案改为「重力数据」；「智能推荐」徽标显式 1px 实色边框与高对比文字；390 页头换行不溢出。
+
+### 8.5 验收与证据
+
+- **类型/构建**：`vue-tsc --noEmit` exit 0；`vite build` exit 0（14.35s；仅既有大 chunk 警告）。产物 chunk：`DatasetsView` 78.96 kB、`DashboardView` 22.49 kB、`JobsView` 27.95 kB、`ExploreView` 16.65 kB、`LayerEditorView` 29.37 kB、`ThreeWorkbench` 798.06 kB、`CesiumWorkbench` 64.86 kB、`Cesium` 独立异步 5,034.44 kB、入口 `index` 116.11 kB。日志 `logs/e2e/v17-integration/build.log`。
+- **Root 集成验收（最终代码复跑，生产构建 `vite preview` 隔离 dev watcher）**：`v17-integration` **91/91**（dashboard 16、navigation 19、datasets 23、explore 19、layer-editor 6、real-backend 8），无 pageerror、无未处理 API；新增重力数据图标断言：侧栏/页头/抽屉均为 `PlanetOutline`（同路径、异于栅格地形与任务中心），深浅主题图标均为青蓝底/青蓝标而非红色。证据 `logs/e2e/v17-integration/`（22 张 PNG + `results.log`/`results.json` + `static-audit.log` + `build.log`）。
+  - Dashboard：overview 单请求且零 list 请求；五类/任务/图层/最近任务正确；刷新仅再请求 overview；失败时全 `—`+告警+重试恢复；分区畸形仅降级受影响项。
+  - Explore：两区域 WMS 首屏按联合 bbox fit（z=5、x=24–27），无 bbox 回退有效图层（z=7、x=102–107）；980/1024/1140 三栏单行；浅色徽标对比度 6.61:1；Cesium/Three 空态切回 OpenLayers；混合 1/1/1 计数与 Cesium 优先推荐。
+  - Datasets/Jobs：model_3d 页、3D Tiles/单体详情自适应、8 后缀 accept、.3ds→`package_3dtiles`、.glb→`ingest_three_model`、.txt 拒绝、旧路由重定向、重力元数据、Jobs 算子/指引。
+  - 真实后端：重建 jar 后启动 8081（V7 迁移成功、`/ping` 3/3）；真实 Dashboard 单请求与指标一致（6/6 数据集）；真实 `/datasets/model_3d`、`/explore`（3 个真实公开 WMS→`OpenLayers (3)`/`Cesium (0)`/`Three.js (0)`、首屏 fit）、LayerEditor 绑定真实 layer 36 可用；未向真实库写入/上传/发布/提交任务。
+- **子任务实测**：asset-core 42/42（生产预览包，含 701–710 单体/3D Tiles/嵌套/缺省/非法、legacy kind、probe 单模型、上传链路、Jobs）；navigation 69/69（侧栏宽度矩阵/菜单顺序/图标差异/手动展开与跨断点、9 路由 390 无溢出、LayerEditor 7 默认/类别限定/版本、浅色徽标 6.12:1）；dashboard 8 场景 88 断言（含失败/部分畸形/竞态）；explore 覆盖 980/1024/1140/768/900/1280 深浅主题、隐藏首屏补 fit、仅中心/全球/乱序/无效 bbox、空态键盘可达、WMS/WFS/MVT/gravity/Three 回归（预期 404 仅为故意错误态）。
+- **遗留/说明**：① `.3ds` 前端按 TASKS 接受并提示分流，但当前控制面 `STANDALONE_MODEL_EXTENSIONS` 不含 `.3ds`（会走 `package_3dtiles`），而该 Worker 仅接受 `.zip/.glb/.gltf`，`.3ds` 实际入库需上游补齐；② `AUTO_JOB_BY_CATEGORY` 现为 `Partial` 且无 `model_3d` 项，model_3d 走 `model3dAutoJobType`；③ 服务版本前缀仍为 `Gravity 1.0`（协议标签保持，中文标签统一「重力数据」）；④ 真实库无 ready `model_3d`/`gravity_field` 数据集，相关详情/上传/Jobs 用 mock 验收；⑤ 本轮未改后端业务、地图服务与处理器。

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="naive-ui-style" />
+    <title>GIS 数据处理控制台</title>
+    <script>
+      // 首屏前恢复主题，避免白色主题刷新时先闪深色背景
+      ;(function () {
+        try {
+          if (localStorage.getItem('gis_console_theme') === 'light') {
+            var root = document.documentElement
+            root.classList.remove('dark')
+            root.classList.add('light')
+            root.style.colorScheme = 'light'
+          }
+        } catch (e) {}
+      })()
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,173 @@
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import { registerUnauthorizedHandler } from '@/utils/http'
+import { DATASET_CATEGORY_PAGES } from '@/utils/gisMeta'
+
+const routes: RouteRecordRaw[] = [
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { public: true, title: '登录' },
+  },
+  {
+    path: '/explore',
+    name: 'explore',
+    component: () => import('@/views/ExploreView.vue'),
+    meta: { public: true, title: '公开图层浏览' },
+  },
+  {
+    path: '/',
+    component: () => import('@/layouts/ConsoleLayout.vue'),
+    meta: { requiresAuth: true },
+    children: [
+      {
+        path: '',
+        name: 'dashboard',
+        component: () => import('@/views/DashboardView.vue'),
+        meta: { title: '工作台概览' },
+      },
+      {
+        path: 'datasets',
+        redirect: DATASET_CATEGORY_PAGES.vector.route,
+        meta: { title: '数据集管理' },
+      },
+      {
+        path: 'datasets/vector',
+        name: DATASET_CATEGORY_PAGES.vector.routeName,
+        component: () => import('@/views/DatasetsView.vue'),
+        meta: { title: DATASET_CATEGORY_PAGES.vector.title, category: 'vector' },
+      },
+      {
+        path: 'datasets/imagery',
+        name: DATASET_CATEGORY_PAGES.imagery.routeName,
+        component: () => import('@/views/DatasetsView.vue'),
+        meta: { title: DATASET_CATEGORY_PAGES.imagery.title, category: 'imagery' },
+      },
+      {
+        path: 'datasets/terrain',
+        name: DATASET_CATEGORY_PAGES.terrain.routeName,
+        component: () => import('@/views/DatasetsView.vue'),
+        meta: { title: DATASET_CATEGORY_PAGES.terrain.title, category: 'terrain' },
+      },
+      {
+        path: 'datasets/model_3d',
+        name: DATASET_CATEGORY_PAGES.model_3d.routeName,
+        component: () => import('@/views/DatasetsView.vue'),
+        meta: { title: DATASET_CATEGORY_PAGES.model_3d.title, category: 'model_3d' },
+      },
+      {
+        // v1.7：three_model 资产类别合并进 model_3d；保留旧书签重定向
+        path: 'datasets/three_model',
+        redirect: (to) => ({
+          path: DATASET_CATEGORY_PAGES.model_3d.route,
+          query: to.query,
+          hash: to.hash,
+        }),
+      },
+      {
+        path: 'datasets/gravity_field',
+        name: DATASET_CATEGORY_PAGES.gravity_field.routeName,
+        component: () => import('@/views/DatasetsView.vue'),
+        meta: { title: DATASET_CATEGORY_PAGES.gravity_field.title, category: 'gravity_field' },
+      },
+      {
+        path: 'jobs',
+        name: 'jobs',
+        component: () => import('@/views/JobsView.vue'),
+        meta: { title: '异步处理任务中心' },
+      },
+      {
+        path: 'processing',
+        name: 'processing',
+        component: () => import('@/views/ProcessingView.vue'),
+        meta: { title: '数据工坊' },
+      },
+      {
+        path: 'layers',
+        name: 'layers',
+        component: () => import('@/views/LayersView.vue'),
+        meta: { title: '图层发布管理' },
+      },
+      {
+        path: 'layers/new',
+        name: 'layer-new',
+        component: () => import('@/views/LayerEditorView.vue'),
+        meta: { title: '新建图层' },
+      },
+      {
+        path: 'layers/:id',
+        name: 'layer-edit',
+        component: () => import('@/views/LayerEditorView.vue'),
+        meta: { title: '编辑图层与样式' },
+      },
+      {
+        path: 'api-keys',
+        name: 'api-keys',
+        component: () => import('@/views/ApiKeysView.vue'),
+        meta: { title: 'API Key 与桌面端接入' },
+      },
+    ],
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    redirect: '/',
+  },
+]
+
+const router = createRouter({
+  history: createWebHistory(import.meta.env.BASE_URL),
+  routes,
+})
+
+registerUnauthorizedHandler((currentPath) => {
+  const authStore = useAuthStore()
+  authStore.logout()
+  if (router.currentRoute.value.path !== '/login') {
+    router.replace({
+      path: '/login',
+      query: currentPath && currentPath !== '/' ? { redirect: currentPath } : undefined,
+    })
+  }
+})
+
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore()
+  authStore.syncFromStorage()
+
+  if (to.meta.title) {
+    document.title = `${String(to.meta.title)} - GIS 数据处理控制台`
+  }
+
+  if (to.path === '/login' && authStore.isAuthenticated) {
+    const redirect = typeof to.query.redirect === 'string' ? to.query.redirect : '/'
+    return redirect.startsWith('/') && !redirect.startsWith('/login') ? redirect : '/'
+  }
+
+  if (to.meta.public) {
+    return true
+  }
+
+  if (!authStore.isAuthenticated) {
+    return {
+      path: '/login',
+      query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : undefined,
+    }
+  }
+
+  if (!authStore.meLoaded) {
+    try {
+      await authStore.fetchMe()
+    } catch {
+      authStore.logout()
+      return {
+        path: '/login',
+        query: to.fullPath && to.fullPath !== '/' ? { redirect: to.fullPath } : undefined,
+      }
+    }
+  }
+
+  return true
+})
+
+export default router
