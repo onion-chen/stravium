@@ -71,6 +71,26 @@ def test_rejects_windows_drive_absolute_member(tmp_path: Path) -> None:
         safe_extract_zip(archive, tmp_path / "out", max_files=10, max_bytes=1024)
 
 
+@pytest.mark.parametrize(
+    "member",
+    [
+        "collar.csv ",
+        "dir./collar.csv",
+        "NUL",
+        "con.txt",
+        "COM1",
+        "a/aux",
+        "a:b.txt",
+    ],
+)
+def test_rejects_windows_ambiguous_or_reserved_member_names(tmp_path: Path, member: str) -> None:
+    archive = _zip_with(tmp_path / "ambiguous.zip", {member: b"data"})
+    target = tmp_path / "out"
+    with pytest.raises(ArchiveError, match=r"Windows|冒号|保留设备名"):
+        safe_extract_zip(archive, target, max_files=10, max_bytes=1024)
+    assert not any(path.is_file() for path in target.rglob("*")) if target.exists() else True
+
+
 def test_rejects_symlink_member(tmp_path: Path) -> None:
     archive = tmp_path / "link.zip"
     with zipfile.ZipFile(archive, "w") as zf:

@@ -40,6 +40,7 @@ class JobType(StrEnum):
     CONVERT_MODEL_3D = "convert_model_3d"
     INGEST_THREE_MODEL = "ingest_three_model"
     INGEST_GRAVITY_FIELD = "ingest_gravity_field"
+    BUILD_GEOLOGY_MODEL = "build_geology_model"
     REPROJECT = "reproject"
     SIMPLIFY = "simplify"
     CONTOUR = "contour"

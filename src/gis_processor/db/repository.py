@@ -51,6 +51,7 @@ _UNIFIED_CATEGORY_TO_DATA_TYPE: dict[str, str] = {
     "model_3d": "model_3d",
     "three_model": "model_3d",
     "gravity_field": "gravity_field",
+    "geology": "geology",
 }
 _CENTER_COLUMNS: tuple[str, ...] = ("center_lng", "center_lat", "center_alt")
 
@@ -1168,6 +1169,7 @@ class PostgresRepository:
                 f"models/{dataset_id}/model.obj",
                 f"tiles/{dataset_id}",
                 f"gravity/{dataset_id}/manifest.json",
+                f"geology/{dataset_id}",
             }
             three_prefix = f"three/{dataset_id}/"
             three_ok = (

@@ -123,6 +123,8 @@ def invalid_object_key_reason(key: Any) -> str | None:
         return "Key 不能包含反斜杠"
     if key.startswith("/"):
         return "Key 不能以 / 开头（禁止绝对路径与 GDAL 虚拟路径）"
+    if len(key) >= 2 and key[1] == ":" and key[0].isalpha():
+        return "Key 不能包含 Windows 盘符（禁止绝对路径）"
     if ".." in key:
         return "Key 不能包含 ..（路径穿越）"
     if _SCHEME_RE.match(key):
@@ -206,6 +208,14 @@ def build_gravity_prefix(dataset_id: int) -> str:
     if isinstance(dataset_id, bool) or not isinstance(dataset_id, int) or dataset_id <= 0:
         raise ValueError("dataset_id 必须是正整数")
     return f"gravity/{dataset_id}"
+
+
+def build_geology_prefix(dataset_id: int) -> str:
+    """钻孔地质模型产物前缀：``geology/{dataset_id}``（不带尾部斜杠）。"""
+
+    if isinstance(dataset_id, bool) or not isinstance(dataset_id, int) or dataset_id <= 0:
+        raise ValueError("dataset_id 必须是正整数")
+    return f"geology/{dataset_id}"
 
 
 def validate_cog_key(key: str, dataset_id: int) -> str:

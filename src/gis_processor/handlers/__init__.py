@@ -40,6 +40,7 @@ def build_default_registry() -> HandlerRegistry:
 
     from gis_processor.handlers.buffer import BufferHandler
     from gis_processor.handlers.build_cog import BuildCogHandler
+    from gis_processor.handlers.build_geology_model import BuildGeologyModelHandler
     from gis_processor.handlers.build_imagery_tiles import BuildImageryTilesHandler
     from gis_processor.handlers.build_terrain import BuildTerrainHandler
     from gis_processor.handlers.clip import ClipHandler
@@ -65,6 +66,7 @@ def build_default_registry() -> HandlerRegistry:
     registry.register(ConvertModel3DHandler())
     registry.register(IngestThreeModelHandler())
     registry.register(IngestGravityFieldHandler())
+    registry.register(BuildGeologyModelHandler())
     registry.register(ReprojectHandler())
     registry.register(SimplifyHandler())
     registry.register(ContourHandler())

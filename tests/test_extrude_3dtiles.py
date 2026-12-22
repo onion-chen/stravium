@@ -507,7 +507,7 @@ def _base_features() -> list[dict[str, Any]]:
 def test_default_registry_registers_extrude_and_heavy_queue_contract() -> None:
     registry = build_default_registry()
     assert "extrude_3dtiles" in registry.job_types()
-    assert len(registry.job_types()) == 15
+    assert len(registry.job_types()) == 16
     handler = registry.get("extrude_3dtiles")
     assert isinstance(handler, Extrude3DTilesHandler)
     assert handler.job_type == "extrude_3dtiles"

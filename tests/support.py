@@ -212,6 +212,7 @@ class InMemoryRepository:
                     "model_3d": "model_3d",
                     "three_model": "model_3d",
                     "gravity_field": "gravity_field",
+                    "geology": "geology",
                 }.get(category or "", "raster")
             state = _DatasetState(
                 id=dataset_id,
@@ -640,6 +641,7 @@ class InMemoryRepository:
             f"models/{dataset.id}/model.obj",
             f"tiles/{dataset.id}",
             f"gravity/{dataset.id}/manifest.json",
+            f"geology/{dataset.id}",
         }
         effective_artifact = update.artifact_key
         if update.cog_key is not None:

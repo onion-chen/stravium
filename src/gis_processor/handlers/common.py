@@ -105,12 +105,20 @@ def resolve_asset_kind(dataset: Dataset) -> str:
 
     优先使用统一资产目录的 ``category``；旧契约只有 ``data_type`` 时映射为
     ``vector`` / ``imagery``；统一资产目录支持 ``vector`` / ``imagery`` /
-    ``terrain`` / ``model_3d`` / ``three_model`` / ``gravity_field``；均缺失时
-    返回 ``unknown``。
+    ``terrain`` / ``model_3d`` / ``three_model`` / ``gravity_field`` /
+    ``geology``；均缺失时返回 ``unknown``。
     """
 
     category = (dataset.category or "").strip().lower()
-    if category in ("vector", "imagery", "terrain", "model_3d", "three_model", "gravity_field"):
+    if category in (
+        "vector",
+        "imagery",
+        "terrain",
+        "model_3d",
+        "three_model",
+        "gravity_field",
+        "geology",
+    ):
         return category
     data_type = (dataset.data_type or "").strip().lower()
     if data_type == "vector":
@@ -119,6 +127,8 @@ def resolve_asset_kind(dataset: Dataset) -> str:
         return "imagery"
     if data_type in ("terrain", "model_3d"):
         return data_type
+    if data_type == "geology":
+        return "geology"
     return category or data_type or "unknown"
 
 

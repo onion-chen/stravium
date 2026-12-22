@@ -18,6 +18,12 @@ _ZIP_FLAG_ENCRYPTED = 0x1
 _UNIX_MODE_MASK = 0xFFFF
 _UNIX_FILE_TYPE_MASK = 0o170000
 _UNIX_REGULAR_FILE = 0o100000
+#: Windows 保留设备名（不区分大小写；含扩展名形式如 ``CON.txt`` 同样会被 Win32 截断）。
+_WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{index}" for index in range(1, 10)}
+    | {f"LPT{index}" for index in range(1, 10)}
+)
 
 
 class ArchiveError(RuntimeError):
@@ -46,11 +52,21 @@ def _unsafe_name_reason(name: str) -> str | None:
         return "成员名为绝对路径"
     if len(name) >= 2 and name[1] == ":" and name[0].isalpha():
         return "成员名包含 Windows 盘符"
+    if ":" in name:
+        return "成员名包含冒号（Windows 备用数据流 / 路径歧义）"
     pure = PurePosixPath(name)
     if pure.is_absolute() or ".." in pure.parts:
         return "成员名包含路径穿越片段"
     if any(part in ("", ".") for part in name.split("/")):
         return "成员名包含空路径段或 '.' 片段"
+    for part in name.split("/"):
+        # Windows 会静默剥离路径段末尾的空格/点，可能导致不同 ZIP 成员写到同一
+        # 磁盘文件；直接拒绝以消除跨平台歧义。
+        if part != part.rstrip(" ."):
+            return "成员名路径段以空格或点结尾（Windows 路径歧义）"
+        device_stem = part.split(".", 1)[0].upper().rstrip(" ")
+        if device_stem in _WINDOWS_RESERVED_NAMES:
+            return f"成员名使用 Windows 保留设备名: {part!r}"
     return None
 
 
