@@ -1,14 +1,27 @@
 # gis-processor 活跃任务（TASKS.md）
 
-> 更新日期：2026-12-22（v1.7）｜控制面基线：`gis-console-server`（Flyway `V1`–`V7__merge_three_model_into_model_3d.sql` + `ingest_three_model` / `ingest_gravity_field` / `reproject` / `simplify` / `contour`）  
+> 更新日期：2026-12-22（v1.8）｜控制面基线：`gis-console-server`（Flyway `V1`–`V7` + `ingest_imagery_tiles` / `ingest_terrain_tiles` + `ingest_three_model` / `ingest_gravity_field` / `reproject` / `simplify` / `contour`）  
 > **规则**：本文件只保留当前未完成任务（目标 ≤ 120 行）。已完成任务验收后移入 `docs/archive/YYYY-MM-completed.md`。稳定契约见 [开发任务与接口契约.md](./开发任务与接口契约.md)（仍 v1.2）。
 
-## 当前无未完成任务
+## 1. 当前待办（v1.8 预切片 ZIP 入库算子）
 
-- 截至 2026-12-22 晚，本文件 **没有未完成的任务（未勾选待办数为 0）**。
-- **v1.5 增量** `reproject`、`simplify`、`contour`、**v1.6 增量** `ingest_three_model`、`ingest_gravity_field` 与 **v1.7 增量**（V7 将 `three_model` 合并进 `model_3d`、`modelFormat`、重力数据命名）已全部实现、测试并通过最终镜像真实控制面 + Worker 联调；任务要点、验收结果、关键数字、验证命令与已知限制已移入 [docs/archive/2026-12-22-completed.md](./archive/2026-12-22-completed.md)。
-- 历史归档保留：v1.4 `build_imagery_tiles`/`convert_model_3d` → [2026-12-21-completed.md](./archive/2026-12-21-completed.md)；v1.3 `extrude_3dtiles` → [2026-12-20-completed.md](./archive/2026-12-20-completed.md)。
-- 当前默认 Registry **15 个算子**（`probe` 走 `light`，其余 14 个走 `heavy`）；资产类别为 **V7 五类** `vector`/`imagery`/`terrain`/`model_3d`/`gravity_field`；`three_model` 仅保留为 `gis_layers.service_type` / 历史兼容 / 单体模型 `meta.kind`。主契约文档仍为 [开发任务与接口契约.md](./开发任务与接口契约.md) **v1.2**，v1.4–v1.7 增量的真源记录为归档文件与 [`README.md`](../README.md)。
+控制面已支持上传 `imagery` / `terrain` 的 `.zip` 预切片瓦片包并自动分流至以下两个 `heavy` 队列算子（文案统一为「栅格数据」与「地形数据」）：
+
+- [ ] **新增算子：`ingest_imagery_tiles`（预切片栅格瓦片 ZIP 入库，`heavy` 队列）**
+  - 注册到默认 Registry（目标 17 个算子），直接重任务（`job.dataset_id = dataset.id`，忽略 `params_json` 额外参数）。
+  - 安全解包 `gis-raw` 中的 `raw_key` ZIP（严格防 Zip Slip / Zip Bomb / 符号链接），自动兼容可选单层顶层目录包裹及 `tilemapresource.xml` / `metadata.json`。
+  - 校验包含合法 `{z}/{x}/{y}.{png|webp|jpg}` 瓦片文件，批量上传至 `gis-cog` 桶的 `tiles/{datasetId}/{z}/{x}/{y}.{ext}`（带准确 `Content-Type`）。
+  - 回写同一数据集：`artifact_key = "tiles/{datasetId}"`、`srid = 3857`、`bbox`（优先读取元数据，缺失时按最小/最大瓦片行列反算 WGS84）、`meta_json`（含 `sourceType: "pre_tiled_zip"`、`tileFormat`、`tileScheme: "xyz"|"tms"`、`minZoom`、`maxZoom`、`tileCount`）与 `status = "ready"`。
+
+- [ ] **新增算子：`ingest_terrain_tiles`（预切片地形瓦片 ZIP 入库，`heavy` 队列）**
+  - 注册到默认 Registry，直接重任务（`job.dataset_id = dataset.id`）。
+  - 安全解包 `gis-raw` 中的 `raw_key` ZIP（兼容可选单层顶层目录包裹）。
+  - 校验含 `layer.json` + `{z}/{x}/{y}.terrain`（Quantized-Mesh，上传时检测 gzip magic bytes 并正确设置 `Content-Encoding: gzip` 与 `Content-Type: application/vnd.quantized-mesh`）或 Terrain-RGB `{z}/{x}/{y}.{png|webp}`。
+  - 批量上传至 `gis-terrain` 桶的 `terrain/{datasetId}/...`，回写同一数据集：`artifact_key = "terrain/{datasetId}"`、`srid = 4326`、`bbox`（读取 `layer.json` 的 `bounds`）、`center_lng`/`center_lat`、`meta_json`（含 `sourceType: "pre_tiled_zip"`、`terrainFormat: "quantized-mesh"|"terrain-rgb"`、`minZoom`、`maxZoom`、`tileCount`）与 `status = "ready"`。
+
+## 2. 已归档历史摘要
+
+- 截至 2026-12-22 晚，v1.3–v1.7 共 **15 个算子** 已全部实现并验收归档（见 [docs/archive/2026-12-22-completed.md](./archive/2026-12-22-completed.md)）。
 
 ## 已完成（已归档，保留标题索引）
 
