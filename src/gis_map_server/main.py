@@ -20,6 +20,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from gis_map_server import __version__
 from gis_map_server.api import (
     geology,
+    geology_textures,
     gravity,
     mvt,
     terrain,
@@ -322,6 +323,7 @@ def create_app(
     application.include_router(three_models.router)
     application.include_router(gravity.router)
     application.include_router(geology.router)
+    application.include_router(geology_textures.router)
     application.include_router(mvt.router)
     application.include_router(wms.router)
     application.include_router(wfs.router)
