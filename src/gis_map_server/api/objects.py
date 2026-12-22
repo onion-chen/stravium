@@ -31,7 +31,10 @@ from gis_map_server.storage.s3_client import (
 )
 
 __all__ = [
+    "GEOLOGY_TEXTURE_SUFFIXES",
     "mime_type_for_3d_tiles",
+    "mime_type_for_geology_model",
+    "mime_type_for_geology_texture",
     "mime_type_for_gravity",
     "mime_type_for_terrain",
     "mime_type_for_three_model",
@@ -99,6 +102,28 @@ _GRAVITY_MIME_TYPES: dict[str, str] = {
     ".f32": "application/octet-stream",
     ".png": "image/png",
 }
+
+# 地质模型产物（manifest.json / boreholes.json / model.glb / strata/*.glb / surfaces.bin）。
+_GEOLOGY_MODEL_MIME_TYPES: dict[str, str] = {
+    ".json": "application/json; charset=utf-8",
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".bin": "application/octet-stream",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
+# 地质贴图素材（gis-styles/geology-textures/）：只允许浏览器端可安全解码的图片类型。
+_GEOLOGY_TEXTURE_MIME_TYPES: dict[str, str] = {
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+}
+GEOLOGY_TEXTURE_SUFFIXES = frozenset(_GEOLOGY_TEXTURE_MIME_TYPES)
 
 
 def validate_object_subpath(path: str) -> str:
@@ -220,6 +245,28 @@ def mime_type_for_gravity(path: str, stored: StoredObject) -> str:
     return "application/octet-stream"
 
 
+def mime_type_for_geology_model(path: str, stored: StoredObject) -> str:
+    """按地质模型产物扩展名返回 MIME；未知扩展名回退对象元数据或 octet-stream。"""
+
+    known = _GEOLOGY_MODEL_MIME_TYPES.get(_suffix(path))
+    if known is not None:
+        return known
+    if stored.content_type and stored.content_type.strip():
+        return stored.content_type.strip()
+    return "application/octet-stream"
+
+
+def mime_type_for_geology_texture(path: str, stored: StoredObject) -> str:
+    """按地质贴图扩展名返回 MIME；未知扩展名回退对象元数据或 octet-stream。"""
+
+    known = _GEOLOGY_TEXTURE_MIME_TYPES.get(_suffix(path))
+    if known is not None:
+        return known
+    if stored.content_type and stored.content_type.strip():
+        return stored.content_type.strip()
+    return "application/octet-stream"
+
+
 async def open_readonly_object(storage: Any, bucket: str, key: str) -> StoredObject:
     """在工作线程打开固定只读桶中的对象，并把存储异常映射为应用异常。"""
 
@@ -325,6 +372,25 @@ def _parse_byte_range(raw: str, total_length: int) -> tuple[int, int] | None:
     return start, min(end, total_length - 1)
 
 
+def _etag_matches(if_none_match: str | None, etag: str | None) -> bool:
+    """实现 ``If-None-Match`` 的基础弱比较，支持逗号列表与通配符。"""
+
+    if not if_none_match or not etag:
+        return False
+    normalized_etag = etag.strip()
+    if normalized_etag.startswith("W/"):
+        normalized_etag = normalized_etag[2:].strip()
+    for raw_token in if_none_match.split(","):
+        token = raw_token.strip()
+        if token == "*":
+            return True
+        if token.startswith("W/"):
+            token = token[2:].strip()
+        if token == normalized_etag:
+            return True
+    return False
+
+
 async def stream_object_response(
     request: Request,
     storage: Any,
@@ -335,12 +401,15 @@ async def stream_object_response(
     cache_control: str,
     detect_gzip: bool = False,
     allow_range: bool = False,
+    allow_not_modified: bool = False,
 ) -> Response:
     """打开只读对象并返回流式 GET/空正文 HEAD 响应。
 
     ``content_type_resolver(stored)`` 生成 MIME；``detect_gzip=True`` 用于 ``.terrain``：
     若 S3 元数据已是 gzip，或读取开头两字节为 gzip 魔数，则透传 ``Content-Encoding: gzip``。
     对象不存在映射为 404，存储不可用映射为 503，响应头统一带 ETag/Content-Length/nosniff。
+    ``allow_not_modified=True`` 时对匹配 ``If-None-Match`` 的 GET/HEAD 返回 304（无正文），
+    用于与既有瓦片端点的条件缓存语义保持一致。
     """
 
     stored = await open_readonly_object(storage, bucket, key)
@@ -363,6 +432,18 @@ async def stream_object_response(
             encoding = stored.content_encoding.strip()
             if encoding and encoding.lower() != "identity":
                 headers["Content-Encoding"] = encoding
+
+        if (
+            allow_not_modified
+            and request.method.upper() in {"GET", "HEAD"}
+            and _etag_matches(request.headers.get("if-none-match"), stored.etag)
+        ):
+            not_modified_headers = {
+                key: value for key, value in headers.items() if key in {"Cache-Control", "ETag"}
+            }
+            stored.close()
+            owns_stream = False
+            return Response(status_code=304, headers=not_modified_headers)
 
         prefix = b""
         if detect_gzip:

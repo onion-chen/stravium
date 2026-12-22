@@ -6,6 +6,7 @@ import pytest
 
 from conftest import make_layer
 from gis_map_server.models import (
+    GEOLOGY_MODEL_SERVICE_TYPES,
     GRAVITY_FIELD_SERVICE_TYPES,
     MODEL_3D_SERVICE_TYPES,
     MVT_SERVICE_TYPES,
@@ -38,11 +39,14 @@ def test_layer_record_exposes_console_fields_and_service_capabilities():
     assert layer.is_mvt is False
     assert layer.is_three_model is False
     assert layer.is_gravity_field is False
+    assert layer.is_geology_model is False
+    assert layer.is_pretiled_imagery is False
     assert frozenset({"terrain"}) == TERRAIN_SERVICE_TYPES
     assert frozenset({"3dtiles"}) == MODEL_3D_SERVICE_TYPES
     assert frozenset({"mvt"}) == MVT_SERVICE_TYPES
     assert frozenset({"three_model"}) == THREE_MODEL_SERVICE_TYPES
     assert frozenset({"gravity_field"}) == GRAVITY_FIELD_SERVICE_TYPES
+    assert frozenset({"geology_model"}) == GEOLOGY_MODEL_SERVICE_TYPES
 
     terrain = make_layer(
         category="terrain",
@@ -80,6 +84,28 @@ def test_layer_record_exposes_console_fields_and_service_capabilities():
     assert three_model.is_three_model is True
     assert three_model.is_model_3d is False
     assert three_model.service_version == "1.0"
+
+    geology_model = make_layer(
+        category="geology",
+        service_type="geology_model",
+        style_key=None,
+        artifact_key="geology/12",
+    )
+    assert geology_model.is_geology_model is True
+    assert geology_model.is_model_3d is False
+    assert geology_model.service_version == "1.0"
+
+    pretiled = make_layer(
+        category="imagery",
+        service_type="wms_wmts",
+        style_key=None,
+        artifact_key="tiles/12",
+    )
+    assert pretiled.is_pretiled_imagery is True
+    assert pretiled.is_raster is True
+    assert make_layer(artifact_key="tiles/12", category="vector").is_pretiled_imagery is False
+    assert make_layer(category="imagery", artifact_key="cog/12.tif").is_pretiled_imagery is False
+    assert make_layer(category="imagery", artifact_key=None).is_pretiled_imagery is False
 
     # 兼容旧访问方式，但底层真源是 category / artifact_key。
     assert layer.data_type == "imagery"
@@ -142,6 +168,7 @@ def test_layer_service_version_defaults_by_type_and_survives_cache_roundtrip():
         ("wfs", "2.0.0"),
         ("terrain", "1.0.0"),
         ("3dtiles", "1.0"),
+        ("geology_model", "1.0"),
     ):
         layer = make_layer(service_type=service_type)
         assert layer.service_version == expected
@@ -165,6 +192,7 @@ def test_v6_service_types_defaults_capabilities_and_cache_roundtrip():
         ("mvt", "vector", "is_mvt"),
         ("three_model", "model_3d", "is_three_model"),
         ("gravity_field", "gravity_field", "is_gravity_field"),
+        ("geology_model", "geology", "is_geology_model"),
     ):
         layer = make_layer(
             category=category,
@@ -217,6 +245,19 @@ def test_v7_legacy_cache_inference_has_no_three_model_category_hardcode():
     ).to_cache_dict()
     legacy_model.pop("service_type")
     assert LayerRecord.from_cache_dict(legacy_model).service_type == "3dtiles"
+
+    # v1.9 新增 geology 资产类别；缺少 service_type 的旧缓存按 category 推导。
+    legacy_geology = make_layer(
+        category="geology",
+        service_type="geology_model",
+        style_key=None,
+        artifact_key="geology/12",
+    ).to_cache_dict()
+    legacy_geology.pop("service_type")
+    inferred_geology = LayerRecord.from_cache_dict(legacy_geology)
+    assert inferred_geology.service_type == "geology_model"
+    assert inferred_geology.service_version == "1.0"
+    assert inferred_geology.is_geology_model is True
 
 
 def test_layer_cache_migrates_legacy_key_layout_and_type_names():

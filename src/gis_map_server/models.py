@@ -14,6 +14,7 @@ MODEL_3D_SERVICE_TYPES = frozenset({"3dtiles"})
 MVT_SERVICE_TYPES = frozenset({"mvt"})
 THREE_MODEL_SERVICE_TYPES = frozenset({"three_model"})
 GRAVITY_FIELD_SERVICE_TYPES = frozenset({"gravity_field"})
+GEOLOGY_MODEL_SERVICE_TYPES = frozenset({"geology_model"})
 READY_STATUS = "ready"
 FEATURE_SCHEMA = "gis_data"
 
@@ -27,6 +28,7 @@ SERVICE_VERSION_DEFAULTS: dict[str, str] = {
     "3dtiles": "1.0",
     "three_model": "1.0",
     "gravity_field": "1.0",
+    "geology_model": "1.0",
 }
 SUPPORTED_SERVICE_VERSIONS: dict[str, frozenset[str]] = {
     "wms_wmts": frozenset({"1.3.0", "1.1.1"}),
@@ -36,6 +38,7 @@ SUPPORTED_SERVICE_VERSIONS: dict[str, frozenset[str]] = {
     "3dtiles": frozenset({"1.0", "1.1"}),
     "three_model": frozenset({"1.0"}),
     "gravity_field": frozenset({"1.0"}),
+    "geology_model": frozenset({"1.0"}),
 }
 
 
@@ -145,6 +148,8 @@ def _infer_service_type(category: str | None) -> str:
         return "3dtiles"
     if normalized == "gravity_field":
         return "gravity_field"
+    if normalized == "geology":
+        return "geology_model"
     return "wms_wmts"
 
 
@@ -233,6 +238,23 @@ class LayerRecord:
         """是否为重力数据服务图层（``service_type='gravity_field'``）。"""
 
         return str(self.service_type).lower() in GRAVITY_FIELD_SERVICE_TYPES
+
+    @property
+    def is_geology_model(self) -> bool:
+        """是否为地质模型服务图层（``service_type='geology_model'``）。"""
+
+        return str(self.service_type).lower() in GEOLOGY_MODEL_SERVICE_TYPES
+
+    @property
+    def is_pretiled_imagery(self) -> bool:
+        """是否为预切片影像图层：``category='imagery'`` 且 ``artifact_key`` 以 ``tiles/`` 开头。"""
+
+        artifact_key = self.artifact_key
+        return (
+            str(self.category or "").lower() == "imagery"
+            and isinstance(artifact_key, str)
+            and artifact_key.startswith("tiles/")
+        )
 
     @property
     def data_type(self) -> str:

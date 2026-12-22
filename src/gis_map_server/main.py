@@ -18,7 +18,17 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from gis_map_server import __version__
-from gis_map_server.api import gravity, mvt, terrain, three_models, tiles, tiles3d, wfs, wms
+from gis_map_server.api import (
+    geology,
+    gravity,
+    mvt,
+    terrain,
+    three_models,
+    tiles,
+    tiles3d,
+    wfs,
+    wms,
+)
 from gis_map_server.api.wfs import WFS_MEDIA_TYPE, build_wfs_exception
 from gis_map_server.api.wms import (
     WMS_EXCEPTION_MEDIA_TYPE,
@@ -311,6 +321,7 @@ def create_app(
     application.include_router(tiles3d.router)
     application.include_router(three_models.router)
     application.include_router(gravity.router)
+    application.include_router(geology.router)
     application.include_router(mvt.router)
     application.include_router(wms.router)
     application.include_router(wfs.router)
