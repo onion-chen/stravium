@@ -80,6 +80,7 @@ def test_env_example_can_be_parsed_by_settings():
     assert settings.public_base_url is None
     assert settings.root_path == ""
     assert settings.cors_allow_origins == "*"
+    assert settings.s3_gravity_bucket == "gis-cog"
 
 
 def test_local_dev_port_plan_and_v3_readonly_grants_contract():

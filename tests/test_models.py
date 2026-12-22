@@ -6,8 +6,11 @@ import pytest
 
 from conftest import make_layer
 from gis_map_server.models import (
+    GRAVITY_FIELD_SERVICE_TYPES,
     MODEL_3D_SERVICE_TYPES,
+    MVT_SERVICE_TYPES,
     TERRAIN_SERVICE_TYPES,
+    THREE_MODEL_SERVICE_TYPES,
     LayerRecord,
 )
 
@@ -32,8 +35,14 @@ def test_layer_record_exposes_console_fields_and_service_capabilities():
     assert layer.is_vector is False
     assert layer.is_terrain is False
     assert layer.is_model_3d is False
+    assert layer.is_mvt is False
+    assert layer.is_three_model is False
+    assert layer.is_gravity_field is False
     assert frozenset({"terrain"}) == TERRAIN_SERVICE_TYPES
     assert frozenset({"3dtiles"}) == MODEL_3D_SERVICE_TYPES
+    assert frozenset({"mvt"}) == MVT_SERVICE_TYPES
+    assert frozenset({"three_model"}) == THREE_MODEL_SERVICE_TYPES
+    assert frozenset({"gravity_field"}) == GRAVITY_FIELD_SERVICE_TYPES
 
     terrain = make_layer(
         category="terrain",
@@ -59,6 +68,18 @@ def test_layer_record_exposes_console_fields_and_service_capabilities():
     assert model.is_terrain is False
     assert model.is_vector is False
     assert model.is_raster is False
+
+    # V7：资产类别统一为 model_3d，具体分发协议完全由 service_type 决定。
+    three_model = make_layer(
+        category="model_3d",
+        service_type="three_model",
+        style_key=None,
+        artifact_key="three/12/model.glb",
+    )
+    assert three_model.category == "model_3d"
+    assert three_model.is_three_model is True
+    assert three_model.is_model_3d is False
+    assert three_model.service_version == "1.0"
 
     # 兼容旧访问方式，但底层真源是 category / artifact_key。
     assert layer.data_type == "imagery"
@@ -137,6 +158,65 @@ def test_layer_service_version_defaults_by_type_and_survives_cache_roundtrip():
     # 非法/不匹配的版本回退该类型默认值，避免把坏值传入 Capabilities。
     assert make_layer(service_type="wfs", service_version="1.3.0").service_version == "2.0.0"
     assert make_layer(service_version="9.9.9").service_version == "1.3.0"
+
+
+def test_v6_service_types_defaults_capabilities_and_cache_roundtrip():
+    for service_type, category, predicate in (
+        ("mvt", "vector", "is_mvt"),
+        ("three_model", "model_3d", "is_three_model"),
+        ("gravity_field", "gravity_field", "is_gravity_field"),
+    ):
+        layer = make_layer(
+            category=category,
+            service_type=service_type,
+            service_version="9.9.9",
+            style_key=None,
+            artifact_key=f"{service_type}/7/model.bin",
+        )
+        assert layer.service_version == "1.0"
+        assert getattr(layer, predicate) is True
+        cached = layer.to_cache_dict()
+        restored = LayerRecord.from_cache_dict(cached)
+        assert restored.service_version == "1.0"
+        assert restored.service_type == service_type
+        assert getattr(restored, predicate) is True
+
+    legacy_gravity = make_layer(
+        category="gravity_field",
+        service_type=None,  # type: ignore[arg-type]
+        style_key=None,
+        artifact_key=None,
+    )
+    # 直接构造时明确 service_type 为 None 会由缓存归一化路径推导。
+    cached = legacy_gravity.to_cache_dict()
+    cached.pop("service_type", None)
+    inferred = LayerRecord.from_cache_dict(cached)
+    assert inferred.service_type == "gravity_field"
+    assert inferred.service_version == "1.0"
+
+
+def test_v7_legacy_cache_inference_has_no_three_model_category_hardcode():
+    """V7 起 category='three_model' 已废弃，不应再影响 service_type 推导。"""
+
+    obsolete = make_layer(
+        category="three_model",
+        service_type="three_model",
+        style_key=None,
+        artifact_key=None,
+    ).to_cache_dict()
+    obsolete.pop("service_type")
+    restored = LayerRecord.from_cache_dict(obsolete)
+    assert restored.service_type == "wms_wmts"
+
+    # model_3d 是唯一三维模型资产类别；无 service_type 的旧缓存按 3dtiles 兜底。
+    legacy_model = make_layer(
+        category="model_3d",
+        service_type="3dtiles",
+        style_key=None,
+        artifact_key="models/12/tileset.json",
+    ).to_cache_dict()
+    legacy_model.pop("service_type")
+    assert LayerRecord.from_cache_dict(legacy_model).service_type == "3dtiles"
 
 
 def test_layer_cache_migrates_legacy_key_layout_and_type_names():

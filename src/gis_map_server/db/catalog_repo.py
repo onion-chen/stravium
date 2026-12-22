@@ -54,6 +54,10 @@ _JSONB_BUILD_OBJECT_MAX_PAIRS = 40
 _DEFAULT_FEATURE_INFO_TOLERANCE_DEG = 0.001
 # 粗略的“每度对应米数”，用于把 tolerance_deg 换算到米制投影（如 EPSG:3857）图层单位。
 _METERS_PER_DEGREE = 111_320.0
+# MVT 矢量瓦片：PostGIS 原生 ST_AsMVT / ST_AsMVTGeom 参数与属性裁剪上限。
+MVT_EXTENT = 4096
+MVT_BUFFER = 64
+MVT_MAX_ATTRIBUTES = 32
 
 
 def _optional_float(value: Any) -> float | None:
@@ -608,3 +612,132 @@ class CatalogRepo:
                 distance_order_by=distance_order,
                 distance_order_params=(lon, lat, layer.srid),
             )
+
+    # ------------------------------------------------------------------
+    # MVT 矢量瓦片（PostGIS ST_AsMVT）
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _mvt_attribute_columns(schema: TableSchema) -> tuple[str, ...]:
+        """选择 MVT 输出属性：主键优先，仅取白名单非几何列并裁剪到上限。"""
+
+        attributes: list[str] = []
+        if schema.primary_key and schema.primary_key in schema.property_columns:
+            attributes.append(schema.primary_key)
+        for column in schema.property_columns:
+            if column not in attributes:
+                attributes.append(column)
+        return tuple(attributes[:MVT_MAX_ATTRIBUTES])
+
+    @staticmethod
+    def _build_mvt_query(
+        schema: TableSchema,
+        *,
+        layer_name: str,
+        z: int,
+        x: int,
+        y: int,
+    ) -> tuple[sql.Composable, tuple[Any, ...]]:
+        """构造只读、绑定参数的 MVT 查询；表名/列名只来自白名单结构。"""
+
+        attributes = CatalogRepo._mvt_attribute_columns(schema)
+        feature_id_name = (
+            schema.primary_key
+            if schema.primary_key is not None and schema.primary_key in attributes
+            else None
+        )
+        table_ident = sql.SQL("{}.{}").format(
+            sql.Identifier(schema.schema), sql.Identifier(schema.table)
+        )
+        geom_ident = sql.SQL("t.{}").format(sql.Identifier(schema.geometry_column))
+        geometry_mvt = sql.SQL(
+            "ST_AsMVTGeom(ST_Transform({geom}, 3857), bounds.geom, "
+            "{extent}, {buffer}, true) AS geom"
+        ).format(
+            geom=geom_ident,
+            extent=sql.Literal(MVT_EXTENT),
+            buffer=sql.Literal(MVT_BUFFER),
+        )
+        select_columns: list[sql.Composable] = [geometry_mvt]
+        for column in attributes:
+            select_columns.append(sql.SQL("t.{}").format(sql.Identifier(column)))
+        select_list = sql.SQL(", ").join(select_columns)
+        feature_id_arg = sql.SQL("") if feature_id_name is None else sql.SQL(", %s")
+        query = sql.SQL(
+            "WITH bounds AS (SELECT ST_TileEnvelope(%s, %s, %s) AS geom), "
+            "mvt_rows AS ("
+            "SELECT {select_list} FROM {table} AS t, bounds "
+            "WHERE ST_Intersects(ST_Transform({geom}, 3857), bounds.geom)"
+            ") "
+            "SELECT ST_AsMVT(mvt_rows.*, %s, {extent}, 'geom'{feature_id_arg}) AS tile "
+            "FROM mvt_rows WHERE geom IS NOT NULL"
+        ).format(
+            select_list=select_list,
+            table=table_ident,
+            geom=geom_ident,
+            extent=sql.Literal(MVT_EXTENT),
+            feature_id_arg=feature_id_arg,
+        )
+        params: list[Any] = [z, x, y, layer_name]
+        if feature_id_name is not None:
+            params.append(feature_id_name)
+        return query, tuple(params)
+
+    async def query_mvt_tile(
+        self,
+        layer: LayerRecord,
+        z: int,
+        x: int,
+        y: int,
+    ) -> bytes:
+        """执行白名单矢量表的 MVT 瓦片查询并返回 PBF 字节（空瓦片返回 b""）。"""
+
+        if not layer.is_vector:
+            raise FeatureQueryError("MVT 仅支持矢量图层")
+        if layer.srid <= 0:
+            raise FeatureQueryError("要素表 SRID 元数据非法")
+        for value, name in ((z, "z"), (x, "x"), (y, "y")):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise FeatureQueryError(f"MVT {name} 必须为非负整数")
+        if z > self._settings.max_tile_zoom:
+            raise FeatureQueryError("MVT 缩放级别超出上限")
+        if x >= (1 << z) or y >= (1 << z):
+            raise FeatureQueryError("MVT 瓦片坐标越界")
+
+        async with self._read_transaction() as conn:
+            schema = await self._get_table_schema(conn, layer)
+            query, params = self._build_mvt_query(
+                schema,
+                layer_name=layer.slug,
+                z=z,
+                x=x,
+                y=y,
+            )
+            cursor = await conn.execute(query, params)
+            row = await cursor.fetchone()
+        if row is None:
+            return b""
+        if isinstance(row, dict):
+            raw = row.get("tile")
+        elif isinstance(row, (tuple, list)):
+            raw = row[0] if row else None
+        else:
+            raw = None
+        if raw is None:
+            return b""
+        if isinstance(raw, memoryview):
+            return bytes(raw)
+        if isinstance(raw, (bytes, bytearray)):
+            return bytes(raw)
+        raise FeatureQueryError("MVT 查询未返回二进制瓦片")
+
+    async def query_mvt(
+        self,
+        layer: LayerRecord,
+        z: int,
+        x: int,
+        y: int,
+    ) -> bytes:
+        """``query_mvt_tile`` 的兼容别名。"""
+
+        return await self.query_mvt_tile(layer, z, x, y)

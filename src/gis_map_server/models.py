@@ -11,6 +11,9 @@ VECTOR_DATA_TYPES = frozenset({"vector", "postgis"})
 RASTER_DATA_TYPES = frozenset({"raster", "cog", "imagery"})
 TERRAIN_SERVICE_TYPES = frozenset({"terrain"})
 MODEL_3D_SERVICE_TYPES = frozenset({"3dtiles"})
+MVT_SERVICE_TYPES = frozenset({"mvt"})
+THREE_MODEL_SERVICE_TYPES = frozenset({"three_model"})
+GRAVITY_FIELD_SERVICE_TYPES = frozenset({"gravity_field"})
 READY_STATUS = "ready"
 FEATURE_SCHEMA = "gis_data"
 
@@ -19,14 +22,20 @@ FEATURE_SCHEMA = "gis_data"
 SERVICE_VERSION_DEFAULTS: dict[str, str] = {
     "wms_wmts": "1.3.0",
     "wfs": "2.0.0",
+    "mvt": "1.0",
     "terrain": "1.0.0",
     "3dtiles": "1.0",
+    "three_model": "1.0",
+    "gravity_field": "1.0",
 }
 SUPPORTED_SERVICE_VERSIONS: dict[str, frozenset[str]] = {
     "wms_wmts": frozenset({"1.3.0", "1.1.1"}),
     "wfs": frozenset({"2.0.0", "1.1.0"}),
+    "mvt": frozenset({"1.0"}),
     "terrain": frozenset({"1.0.0"}),
     "3dtiles": frozenset({"1.0", "1.1"}),
+    "three_model": frozenset({"1.0"}),
+    "gravity_field": frozenset({"1.0"}),
 }
 
 
@@ -134,6 +143,8 @@ def _infer_service_type(category: str | None) -> str:
         return "terrain"
     if normalized == "model_3d":
         return "3dtiles"
+    if normalized == "gravity_field":
+        return "gravity_field"
     return "wms_wmts"
 
 
@@ -204,6 +215,24 @@ class LayerRecord:
         """是否为 3D Tiles 服务图层（``service_type='3dtiles'``）。"""
 
         return str(self.service_type).lower() in MODEL_3D_SERVICE_TYPES
+
+    @property
+    def is_mvt(self) -> bool:
+        """是否为 MVT 矢量瓦片服务图层（``service_type='mvt'``）。"""
+
+        return str(self.service_type).lower() in MVT_SERVICE_TYPES
+
+    @property
+    def is_three_model(self) -> bool:
+        """是否为 Three.js 单体模型服务图层（``service_type='three_model'``）。"""
+
+        return str(self.service_type).lower() in THREE_MODEL_SERVICE_TYPES
+
+    @property
+    def is_gravity_field(self) -> bool:
+        """是否为重力数据服务图层（``service_type='gravity_field'``）。"""
+
+        return str(self.service_type).lower() in GRAVITY_FIELD_SERVICE_TYPES
 
     @property
     def data_type(self) -> str:

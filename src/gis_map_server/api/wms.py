@@ -20,12 +20,13 @@ GetMap 支持 ``EPSG:3857`` 与上述按版本轴序解析的 ``EPSG:4326``，�
 from __future__ import annotations
 
 import math
+import re
 from io import BytesIO
 from typing import Any
 
 from fastapi import APIRouter, Request
 from lxml import etree
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse, Response
 
@@ -36,6 +37,7 @@ from gis_map_server.api.common import (
     xml_bytes,
     xml_response,
 )
+from gis_map_server.api.objects import validate_artifact_prefix
 from gis_map_server.errors import (
     BadRequestError,
     LayerNotFoundError,
@@ -70,6 +72,13 @@ _DEFAULT_WMS_VERSION = "1.3.0"
 # 使线/点要素无需像素级精准点击也能命中最近要素。
 _FEATURE_INFO_TOLERANCE_PIXELS = 8.0
 _METERS_PER_DEGREE = 111_320.0
+_LEGEND_SIZE = (256, 64)
+_TRANSPARENT_LEGEND_PNG: bytes | None = None
+_HEX_COLOR_RE = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_RGB_COLOR_RE = re.compile(
+    r"^rgb\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*\)$",
+    re.IGNORECASE,
+)
 
 
 def _q(tag: str) -> str:
@@ -212,6 +221,9 @@ def _build_wms_111_capabilities(settings: Any, layers: list[LayerRecord], endpoi
     get_feature_info = _add(request, "GetFeatureInfo")
     _text(get_feature_info, "Format", "application/json")
     _add_dcp_111(get_feature_info, endpoint)
+    get_legend = _add(request, "GetLegendGraphic")
+    _text(get_legend, "Format", "image/png")
+    _add_dcp_111(get_legend, endpoint)
     exception = _add(capability, "Exception")
     _text(exception, "Format", WMS_EXCEPTION_MEDIA_TYPE)
 
@@ -293,6 +305,11 @@ def build_wms_capabilities(
     get_feature_info = _add(request, "GetFeatureInfo")
     _text(get_feature_info, "Format", "application/json")
     dcp = _add(get_feature_info, "DCP")
+    http = _add(dcp, "HTTP")
+    _href(http, "Get", endpoint)
+    get_legend = _add(request, "GetLegendGraphic")
+    _text(get_legend, "Format", "image/png")
+    dcp = _add(get_legend, "DCP")
     http = _add(dcp, "HTTP")
     _href(http, "Get", endpoint)
 
@@ -638,6 +655,124 @@ def render_wms_layers(
     return output.getvalue()
 
 
+def _transparent_legend_png() -> bytes:
+    """无样式图层的基础图例：透明 RGBA PNG（200，不报错）。"""
+
+    global _TRANSPARENT_LEGEND_PNG
+    if _TRANSPARENT_LEGEND_PNG is None:
+        image = Image.new("RGBA", _LEGEND_SIZE, (0, 0, 0, 0))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        _TRANSPARENT_LEGEND_PNG = buffer.getvalue()
+    return _TRANSPARENT_LEGEND_PNG
+
+
+def _parse_legend_color(value: str) -> tuple[int, int, int] | None:
+    """解析样式中的 ``#RGB``/``#RRGGBB``/``rgb(r,g,b)`` 颜色值。"""
+
+    value = value.strip()
+    hex_match = _HEX_COLOR_RE.match(value)
+    if hex_match:
+        digits = hex_match.group(1)
+        if len(digits) == 3:
+            digits = "".join(char * 2 for char in digits)
+        return int(digits[0:2], 16), int(digits[2:4], 16), int(digits[4:6], 16)
+    rgb_match = _RGB_COLOR_RE.match(value)
+    if rgb_match:
+        red, green, blue = (min(255, max(0, int(part))) for part in rgb_match.groups())
+        return red, green, blue
+    return None
+
+
+def _legend_color_from_style(style_xml: bytes) -> tuple[int, int, int] | None:
+    """从样式 XML 提取首个可用的 fill/stroke 颜色（用于基础色块图例）。
+
+    同时兼容 Mapnik 简写属性（``<PolygonSymbolizer fill="#3b82f6">``）与
+    SLD/CSS 参数形式（``<CssParameter name="fill">#3b82f6</CssParameter>``）。
+    """
+
+    try:
+        root = etree.fromstring(
+            style_xml,
+            etree.XMLParser(
+                resolve_entities=False,
+                no_network=True,
+                load_dtd=False,
+                huge_tree=False,
+            ),
+        )
+    except Exception:
+        return None
+    for element in root.iter():
+        if not isinstance(element.tag, str):
+            continue
+        try:
+            local_name = etree.QName(element).localname
+        except ValueError:
+            continue
+        if local_name == "CssParameter":
+            name = (element.get("name") or "").strip().lower()
+            if name not in {"fill", "stroke", "fill-color", "stroke-color"}:
+                continue
+            color = _parse_legend_color(element.text or "")
+            if color is not None:
+                return color
+            continue
+        if local_name.endswith("Symbolizer"):
+            for attribute in ("fill", "stroke"):
+                color = _parse_legend_color(element.get(attribute) or "")
+                if color is not None:
+                    return color
+    return None
+
+
+def _render_legend_png(layer: LayerRecord, color: tuple[int, int, int]) -> bytes:
+    """绘制基础图例：样式首色色块 + 图层名称（默认字体不支持中文时回退 slug）。"""
+
+    image = Image.new("RGBA", _LEGEND_SIZE, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (12, 14, 44, 50),
+        radius=6,
+        fill=(*color, 255),
+        outline=(255, 255, 255, 235),
+        width=2,
+    )
+    font = ImageFont.load_default()
+    for label in (layer.name, layer.slug):
+        if not label:
+            continue
+        try:
+            draw.text((56, 24), str(label), fill=(238, 242, 247, 255), font=font)
+            break
+        except Exception:
+            continue
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+async def _legend_png_for_layer(container: Any, layer: LayerRecord) -> bytes:
+    """读取图层样式并生成基础图例；无样式/样式不可用时返回透明 PNG（不报错）。"""
+
+    style_key = validate_artifact_prefix(layer.style_key)
+    if style_key is None or container.storage is None:
+        return _transparent_legend_png()
+    try:
+        style_xml = await run_in_threadpool(
+            container.storage.get_object,
+            container.settings.s3_styles_bucket,
+            style_key,
+            max_bytes=container.settings.style_xml_max_bytes,
+        )
+    except Exception:
+        return _transparent_legend_png()
+    color = _legend_color_from_style(style_xml)
+    if color is None:
+        return _transparent_legend_png()
+    return _render_legend_png(layer, color)
+
+
 async def _handle_capabilities(
     container: Any, request: Request, version: str = _DEFAULT_WMS_VERSION
 ) -> Response:
@@ -773,6 +908,27 @@ async def _handle_get_feature_info(
     return _feature_collection_response(features)
 
 
+async def _handle_get_legend_graphic(container: Any, params: dict[str, str]) -> Response:
+    """返回基础图例 PNG；缺少图层/格式非法按 WMS 异常拒绝，无样式返回透明 PNG。"""
+
+    set_endpoint_context("wms_getlegendgraphic")
+    settings = container.settings
+    layer_slugs = _parse_layers(params.get("layer") or params.get("layers"), "LAYER", settings)
+    if len(layer_slugs) != 1:
+        raise BadRequestError("GetLegendGraphic 一次仅支持一个图层", locator="LAYER")
+    set_layer_context(layer_slugs[0])
+    raw_format = params.get("format", "").strip().lower()
+    if not raw_format:
+        raise BadRequestError("缺少参数 FORMAT", locator="FORMAT", ogc_code="InvalidFormat")
+    if raw_format != "image/png":
+        raise BadRequestError("仅支持 FORMAT=image/png", locator="FORMAT", ogc_code="InvalidFormat")
+    layer = await container.catalog.get_layer(layer_slugs[0])
+    if layer is None or not layer.is_publishable:
+        raise LayerNotFoundError("图层不存在或尚未就绪", locator="LAYER")
+    png = await _legend_png_for_layer(container, layer)
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @router.get(
     "/wms",
     name="wms",
@@ -801,6 +957,8 @@ async def wms_endpoint(request: Request) -> Response:
         return await _handle_get_map(container, params, requested_version)
     if operation == "GETFEATUREINFO":
         return await _handle_get_feature_info(container, params, requested_version)
+    if operation == "GETLEGENDGRAPHIC":
+        return await _handle_get_legend_graphic(container, params)
     raise BadRequestError(
         f"不支持的 WMS REQUEST: {operation}",
         locator="REQUEST",

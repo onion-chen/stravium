@@ -17,3 +17,37 @@
 - [main.py](../../src/gis_map_server/main.py)、[config.py](../../src/gis_map_server/config.py)：补齐应用层只读 CORS（`CORS_ALLOW_ORIGINS` 默认 `*`；GET/HEAD/OPTIONS；预检回显请求头；暴露 `ETag`、`Content-Encoding`、`Content-Length`、`X-Trace-Id` 等；不启用 credentials），使 Cesium 可跨域直读。
 - 2026-12-20 以临时 `model_3d` 数据集 / `3dtiles` 图层（`models/61/`，临时 slug `wm-verify-*`）和 `gis-models` 中最小 `tileset.json`/`.glb`/`.b3dm` 产物完成传输层联调：直连 `8082` 与 Vite 代理 GET/HEAD 均 200，MIME、ETag、CORS 预检通过；验证后已删除临时数据库行与对象。
 - 备注：核对时 `gis-processor` 的 `extrude_3dtiles` 真实作业尚未产出；实际白模生成后直接复用同一 `/3dtiles` 路由，无需 map-server 额外改动。`850 passed`。
+
+## 2026-12-22：v1.5 / v1.6 新服务类型端点
+
+### Three.js 单体模型 `GET /models/{path:path}`
+
+- `models.py` 新增 `three_model`（默认协议 `1.0`）、`is_three_model` 与版本归一化；[api/three_models.py](../../src/gis_map_server/api/three_models.py) 按 `artifact_key` 及其同目录前缀选择已发布图层（缺失 `artifact_key` 回退 `{slug}/model.glb`），从 `gis-models` 桶流式分发 `.glb/.gltf/.obj/.mtl/.fbx/.stl/.ply/.bin` 与贴图。
+- 精确 MIME、HEAD、ETag、CORS、`?v=` 缓存；`objects.py` 增加单段 HTTP Range（206 / 416 / `Content-Range` / `Accept-Ranges` / HEAD Range）；`reject_encoded_object_path` + `validate_object_subpath` + artifact 前缀边界防穿越。
+
+### 重力数据 `GET /gravity/{slug}/manifest.json` 与 `frames/{filename}`
+
+- `models.py` 新增 `gravity_field`（默认 `1.0`）、`is_gravity_field`；`S3_GRAVITY_BUCKET`（默认 `gis-cog`）配置；[api/gravity.py](../../src/gis_map_server/api/gravity.py) 固定读取 `gravity/{datasetId}/manifest.json` 与 `gravity/{datasetId}/frames/{filename}`。
+- 帧文件名严格 `^[0-9]{4}\.(f32|png|json)$`；正确 MIME、HEAD、ETag、CORS、`?v=` 缓存；非法文件名 400、对象不存在 404。
+
+### MVT 矢量瓦片 `GET /mvt/{slug}/{z}/{x}/{y}.pbf`
+
+- `models.py` 新增 `mvt`（默认 `1.0`）、`is_mvt`；[catalog_repo.py](../../src/gis_map_server/db/catalog_repo.py) 新增 `query_mvt_tile`：白名单表 `gis_data.layer_{dataset_id}`、`ST_TileEnvelope(%s,%s,%s)`、`ST_AsMVTGeom(...,4096,64,true)`、`ST_AsMVT`；主键优先，非几何属性按白名单最多 32 列（宽表裁剪）。
+- [api/mvt.py](../../src/gis_map_server/api/mvt.py)：MVT MIME、gzip（`Vary: Accept-Encoding`）、强 ETag/If-None-Match→304、空瓦片 204、`?v=` 匹配 immutable/否则短缓存、z/x/y 范围校验与图层类型过滤。真实 `contries`（169 属性列）瓦片 z0/z1/z3 均 200，gzip 解压一致、304 通过。
+
+### WMS `GetLegendGraphic`
+
+- [wms.py](../../src/gis_map_server/api/wms.py)：`REQUEST=GetLegendGraphic&LAYER={slug}&FORMAT=image/png`；从样式 XML 读取 Mapnik 属性或 `CssParameter` 的 `fill`/`stroke` 颜色绘制 256×64 RGBA 色块图例；无 `style_key`/样式不可用返回透明 PNG 200；缺参/多图层/格式错误 400、未知图层 404；`Cache-Control: no-store`。
+
+### 验证
+
+- 单元测试 `881 passed`；`ruff check .`、`ruff format --check .` 通过；镜像已重建并重启，容器 healthy。
+- 真实联调：临时 Three.js（`three_model`）/重力数据（`gravity_field`）数据集、图层与 `mvt` 图层（复用 `contries` 数据表）验证全部端点、CORS、缓存、Range、gzip、304、HEAD、图例颜色/透明兜底均通过；临时 DB 行与 S3 对象已清理。
+
+## 2026-12-22：V7 资产类别收敛核对
+
+- `models.py`：移除 `_infer_service_type` 中按 `category='three_model'` 推导服务类型的旧分支；资产类别统一为 `model_3d`，3D 分发只按 `service_type` 选择：`service_type='3dtiles'` → `/3dtiles/{path}`，`service_type='three_model'` → `/models/{path}`。两条路由的选层、版本刷新与 artifact 归属校验均不读取 `category`；本仓库无 SQL 文件，部署脚本亦无 `category='three_model'` 判断。
+- 测试：[test_three_models.py](../../tests/test_three_models.py) 的 `three_model` 图层夹具改为 `category='model_3d'`，并新增 V7 双服务分发回归（同为 `category='model_3d'` 的 `3dtiles` 与 `three_model` 图层分别请求 `/3dtiles` 与 `/models`，互串路径 404）；[test_models.py](../../tests/test_models.py) 覆盖两类 `service_type` 同属 `model_3d`、缓存往返与旧类别不再参与推导。
+- 文案：README、[.env.example](../../.env.example)、配置/源码注释、FastAPI summary、404/400 错误文案及归档统一改称「重力数据」；技术编码仍为 `gravity_field`、路由仍为 `/gravity`，日志事件名 `gravity_manifest`/`gravity_frame` 不变。
+- 验证：`883 passed`；`ruff check .`、`ruff format --check .` 通过；镜像 `gis-map-server:local` 已重建并 force-recreate，容器 `healthy`。
+- 真实 V7 联调（库内 Flyway 已至 V7，`category='three_model'` 被 CHECK 约束拒绝）：临时插入两条 `category='model_3d'` 数据集/图层（分别 `service_type='3dtiles'` 与 `three_model`）并上传临时产物——`/3dtiles` 的 `tileset.json`/`.glb`/`.b3dm`（MIME、immutable、CORS、HEAD、OPTIONS 预检）与 `/models` 的 `.glb`/贴图（MIME、immutable、Range 206、CORS、HEAD、OPTIONS 预检）均通过；两条路由互串均 404；未知重力图层返回 404「重力数据图层不存在或尚未就绪」。临时 DB 行与 S3 对象已清理。

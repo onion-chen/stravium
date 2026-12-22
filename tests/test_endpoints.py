@@ -726,7 +726,7 @@ def test_wms_getfeatureinfo_validation_and_limits(
 def test_wms_rejects_unsupported_operation_and_version(app_factory):
     ctx = app_factory(layers=[make_layer()])
     with TestClient(ctx.app) as client:
-        unsupported = client.get("/ogc/wms?REQUEST=GetLegendGraphic")
+        unsupported = client.get("/ogc/wms?REQUEST=GetStyles")
         bad_version = client.get("/ogc/wms?REQUEST=GetCapabilities&VERSION=1.0.0")
         missing = client.get("/ogc/wms")
     assert unsupported.status_code == 400
@@ -735,6 +735,85 @@ def test_wms_rejects_unsupported_operation_and_version(app_factory):
     assert _wms_exception(bad_version).get("code") == "InvalidParameterValue"
     assert missing.status_code == 400
     assert _wms_exception(missing).get("code") == "InvalidParameterValue"
+
+
+def test_wms_getlegendgraphic_unstyled_returns_transparent_png(app_factory):
+    ctx = app_factory(layers=[make_layer(style_key=None)])
+    with TestClient(ctx.app) as client:
+        response = client.get(
+            "/ogc/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetLegendGraphic"
+            "&LAYER=parks&FORMAT=image/png"
+        )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content.startswith(b"\x89PNG\r\n\x1a\n")
+    with Image.open(BytesIO(response.content)) as image:
+        assert image.mode == "RGBA"
+        assert image.size == (256, 64)
+        alpha = image.getchannel("A")
+        assert alpha.getextrema() == (0, 0)
+
+
+def test_wms_getlegendgraphic_uses_style_color_for_basic_swatch(app_factory):
+    layer = make_layer()
+    ctx = app_factory(layers=[layer])
+    style_xml = (
+        b'<Map><Style name="default"><Rule>'
+        b'<PolygonSymbolizer><Fill><CssParameter name="fill">#ff0000</CssParameter>'
+        b"</Fill></PolygonSymbolizer></Rule></Style></Map>"
+    )
+    ctx.storage.objects[("gis-styles", layer.style_key)] = style_xml
+    with TestClient(ctx.app) as client:
+        response = client.get(
+            "/ogc/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetLegendGraphic"
+            "&LAYER=parks&FORMAT=image/png"
+        )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "image/png"
+    with Image.open(BytesIO(response.content)) as image:
+        rgba = image.convert("RGBA")
+        assert rgba.getpixel((28, 32)) == (255, 0, 0, 255)
+        assert rgba.getchannel("A").getextrema()[1] == 255
+
+
+def test_wms_getlegendgraphic_reads_mapnik_symbolizer_fill_attribute(app_factory):
+    layer = make_layer()
+    ctx = app_factory(layers=[layer])
+    ctx.storage.objects[("gis-styles", layer.style_key)] = (
+        b'<Map><Style name="default"><Rule>'
+        b'<PolygonSymbolizer fill="#00ff00" fill-opacity="0.5"/>'
+        b"</Rule></Style></Map>"
+    )
+    with TestClient(ctx.app) as client:
+        response = client.get(
+            "/ogc/wms?SERVICE=WMS&REQUEST=GetLegendGraphic&LAYER=parks&FORMAT=image/png"
+        )
+    assert response.status_code == 200
+    with Image.open(BytesIO(response.content)) as image:
+        assert image.convert("RGBA").getpixel((28, 32)) == (0, 255, 0, 255)
+
+
+@pytest.mark.parametrize(
+    ("query", "status", "code"),
+    [
+        ("REQUEST=GetLegendGraphic&FORMAT=image/png", 400, "InvalidParameterValue"),
+        ("REQUEST=GetLegendGraphic&LAYER=parks", 400, "InvalidFormat"),
+        ("REQUEST=GetLegendGraphic&LAYER=parks&FORMAT=image/jpeg", 400, "InvalidFormat"),
+        ("REQUEST=GetLegendGraphic&LAYER=missing&FORMAT=image/png", 404, "LayerNotDefined"),
+        (
+            "REQUEST=GetLegendGraphic&LAYER=parks,missing&FORMAT=image/png",
+            400,
+            "InvalidParameterValue",
+        ),
+    ],
+)
+def test_wms_getlegendgraphic_validation(app_factory, query, status, code):
+    ctx = app_factory(layers=[make_layer()])
+    with TestClient(ctx.app) as client:
+        response = client.get(f"/ogc/wms?SERVICE=WMS&VERSION=1.3.0&{query}")
+    assert response.status_code == status, response.text
+    assert _wms_exception(response).get("code") == code
 
 
 def test_wms_111_capabilities_use_wmt_ms_root_srs_and_latlon_bbox(app_factory):

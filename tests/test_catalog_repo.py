@@ -12,7 +12,12 @@ from psycopg import sql
 from psycopg_pool import PoolTimeout
 
 from conftest import make_layer
-from gis_map_server.db.catalog_repo import CatalogRepo
+from gis_map_server.db.catalog_repo import (
+    MVT_BUFFER,
+    MVT_EXTENT,
+    MVT_MAX_ATTRIBUTES,
+    CatalogRepo,
+)
 from gis_map_server.errors import DatabaseUnavailableError, FeatureQueryError
 from gis_map_server.models import FeatureRecord
 
@@ -542,3 +547,86 @@ def test_api_helpers_keep_identifier_sql_injection_out_of_query():
     rendered = _text(ident)
     assert rendered == 'SELECT * FROM "gis_data"."layer_1; DROP TABLE x"'
     assert rendered.count(";") == 1
+
+
+def _mvt_handler(columns=None, pks=None, tile: bytes = b"mvt-tile"):
+    base = _feature_handler(columns, pks)
+
+    def handler(query: str, params: Any) -> list[dict[str, Any]]:
+        if "ST_AsMVT(" in query:
+            return [{"tile": tile}]
+        return base(query, params)
+
+    return handler
+
+
+async def test_query_mvt_tile_builds_postgis_mvt_query(settings_factory):
+    repo, connection, _pool = _repo(
+        settings_factory,
+        handler=_mvt_handler(tile=b"mvt-payload"),
+    )
+    layer = make_layer(dataset_id=42, service_type="mvt", service_version="1.0")
+    result = await repo.query_mvt_tile(layer, 3, 2, 1)
+    assert result == b"mvt-payload"
+    text, params = connection.queries[-1]
+    assert "ST_TileEnvelope(%s, %s, %s)" in text
+    assert (
+        'ST_AsMVTGeom(ST_Transform(t."geom", 3857), bounds.geom, '
+        f"{MVT_EXTENT}, {MVT_BUFFER}, true) AS geom"
+    ) in text
+    assert "ST_AsMVT(mvt_rows.*, %s, 4096, 'geom', %s) AS tile" in text
+    assert 'FROM "gis_data"."layer_42" AS t' in text
+    assert 't."id"' in text
+    assert 't."name"' in text
+    assert 'AS geom, t."geom"' not in text
+    assert "ORDER BY" not in text
+    assert params == (3, 2, 1, "parks", "id")
+    assert "3" not in text.split("ST_TileEnvelope(")[1].split(")")[0]
+
+
+async def test_query_mvt_tile_trims_wide_table_attributes(settings_factory):
+    attribute_columns = [
+        {"column_name": f"attr_{index:02d}", "udt_name": "text"} for index in range(60)
+    ]
+    columns = [
+        {"column_name": "ogc_fid", "udt_name": "int4"},
+        *attribute_columns,
+        {"column_name": "geom", "udt_name": "geometry"},
+    ]
+    repo, connection, _pool = _repo(
+        settings_factory,
+        handler=_mvt_handler(columns=columns, pks=[{"column_name": "ogc_fid"}], tile=b"wide"),
+    )
+    layer = make_layer(dataset_id=60, service_type="mvt", service_version="1.0")
+    assert await repo.query_mvt_tile(layer, 10, 844, 387) == b"wide"
+    text, params = connection.queries[-1]
+    assert MVT_MAX_ATTRIBUTES == 32
+    assert 't."ogc_fid"' in text
+    assert 't."attr_30"' in text
+    assert 't."attr_31"' not in text
+    assert 't."attr_59"' not in text
+    assert 'AS geom, t."geom"' not in text
+    assert params == (10, 844, 387, "parks", "ogc_fid")
+    # 主键 + 31 个属性列，共 32 个白名单非几何列；几何只出现在 MVT 几何表达式中。
+    assert text.count('t."attr_') == 31
+    assert text.count('t."ogc_fid"') == 1
+
+
+async def test_query_mvt_tile_empty_result_and_argument_guards(settings_factory):
+    repo, connection, _pool = _repo(
+        settings_factory,
+        handler=_mvt_handler(tile=b""),
+    )
+    layer = make_layer(dataset_id=42, service_type="mvt", service_version="1.0")
+    assert await repo.query_mvt_tile(layer, 0, 0, 0) == b""
+    before = len(connection.queries)
+    for args in (
+        (0, 1, 0),
+        (0, 0, 1),
+        (21, 0, 0),
+        (-1, 0, 0),
+        (1, -1, 0),
+    ):
+        with pytest.raises(FeatureQueryError):
+            await repo.query_mvt_tile(layer, *args)
+    assert len(connection.queries) == before

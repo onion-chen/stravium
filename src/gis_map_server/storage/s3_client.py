@@ -328,6 +328,7 @@ def resolve_s3_settings_summary(settings: Settings) -> Mapping[str, object]:
         "bucket_tiles": settings.s3_tiles_bucket,
         "bucket_terrain": settings.s3_terrain_bucket,
         "bucket_models": settings.s3_models_bucket,
+        "bucket_gravity": settings.s3_gravity_bucket,
         "path_style": settings.s3_path_style,
         "tile_cache_backend": settings.tile_cache_backend,
     }

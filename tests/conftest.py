@@ -71,6 +71,9 @@ class FakeRepo:
         self.feature_info_tolerances: list[tuple[str, float | None]] = []
         self.features_result: list[FeatureRecord] = []
         self.features_error: Exception | None = None
+        self.mvt_result: bytes = b""
+        self.mvt_by_tile: dict[tuple[str, int, int, int], bytes] = {}
+        self.mvt_error: Exception | None = None
 
     async def ping(self, *, timeout_ms: int = 3000) -> None:
         self.calls.append(("ping", timeout_ms))
@@ -105,6 +108,15 @@ class FakeRepo:
         if self.features_error is not None:
             raise self.features_error
         return list(self.features_result)[:count]
+
+    async def query_mvt_tile(self, layer: LayerRecord, z: int, x: int, y: int) -> bytes:
+        self.calls.append(("query_mvt_tile", layer.slug, z, x, y))
+        if self.mvt_error is not None:
+            raise self.mvt_error
+        return self.mvt_by_tile.get((layer.slug, z, x, y), self.mvt_result)
+
+    async def query_mvt(self, layer: LayerRecord, z: int, x: int, y: int) -> bytes:
+        return await self.query_mvt_tile(layer, z, x, y)
 
 
 class FakeCatalog:
@@ -200,6 +212,21 @@ class FakeStorage:
             etag=metadata.get("etag", '"fake-etag"'),
             content_length=metadata.get("content_length", len(data)),
         )
+
+    def get_object(self, bucket: str, key: str, *, max_bytes: int) -> bytes:
+        """模拟 S3Storage.get_object：供 WMS GetLegendGraphic 读取样式 XML。"""
+
+        self.open_calls.append((bucket, key))
+        if self.open_error is not None:
+            raise self.open_error
+        if (bucket, key) in self.open_errors:
+            raise self.open_errors[(bucket, key)]
+        data = self.objects.get((bucket, key))
+        if data is None:
+            raise StorageObjectNotFoundError("对象不存在")
+        if len(data) > max_bytes:
+            raise StorageObjectNotFoundError("对象超过体积上限")
+        return bytes(data)
 
     def close(self) -> None:
         self.closed = True

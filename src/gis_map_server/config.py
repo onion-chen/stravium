@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     s3_tiles_bucket: str = "gis-tiles"
     s3_terrain_bucket: str = "gis-terrain"
     s3_models_bucket: str = "gis-models"
+    # 重力数据（gravity_field）的只读对象桶（默认与 COG 共用 gis-cog）。
+    s3_gravity_bucket: str = "gis-cog"
     s3_connect_timeout_s: float = Field(default=3.0, gt=0, le=60)
     s3_read_timeout_s: float = Field(default=15.0, gt=0, le=120)
     s3_max_attempts: int = Field(default=3, ge=1, le=10)

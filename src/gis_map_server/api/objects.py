@@ -32,7 +32,9 @@ from gis_map_server.storage.s3_client import (
 
 __all__ = [
     "mime_type_for_3d_tiles",
+    "mime_type_for_gravity",
     "mime_type_for_terrain",
+    "mime_type_for_three_model",
     "open_readonly_object",
     "reject_encoded_object_path",
     "stream_object_response",
@@ -67,6 +69,35 @@ _TILES_3D_MIME_TYPES: dict[str, str] = {
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
     ".ktx2": "image/ktx2",
+}
+
+# Three.js 单体模型及其伴随材质/贴图资源（/models 分发）。
+_THREE_MODEL_MIME_TYPES: dict[str, str] = {
+    ".json": "application/json; charset=utf-8",
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".obj": "model/obj",
+    ".mtl": "model/mtl",
+    ".fbx": "application/octet-stream",
+    ".stl": "model/stl",
+    ".ply": "model/ply",
+    ".bin": "application/octet-stream",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".bmp": "image/bmp",
+    ".ktx2": "image/ktx2",
+    ".tga": "image/x-tga",
+    ".dds": "image/vnd-ms.dds",
+}
+
+# 重力数据帧与清单（.f32 为小端 Float32Array 原始字节）。
+_GRAVITY_MIME_TYPES: dict[str, str] = {
+    ".json": "application/json; charset=utf-8",
+    ".f32": "application/octet-stream",
+    ".png": "image/png",
 }
 
 
@@ -167,6 +198,28 @@ def mime_type_for_3d_tiles(path: str, stored: StoredObject) -> str:
     return "application/octet-stream"
 
 
+def mime_type_for_three_model(path: str, stored: StoredObject) -> str:
+    """按 Three.js 模型/材质/贴图扩展名返回 MIME；未知类型回退对象元数据。"""
+
+    known = _THREE_MODEL_MIME_TYPES.get(_suffix(path))
+    if known is not None:
+        return known
+    if stored.content_type and stored.content_type.strip():
+        return stored.content_type.strip()
+    return "application/octet-stream"
+
+
+def mime_type_for_gravity(path: str, stored: StoredObject) -> str:
+    """按重力数据资源扩展名返回 MIME；未知类型回退对象元数据或 octet-stream。"""
+
+    known = _GRAVITY_MIME_TYPES.get(_suffix(path))
+    if known is not None:
+        return known
+    if stored.content_type and stored.content_type.strip():
+        return stored.content_type.strip()
+    return "application/octet-stream"
+
+
 async def open_readonly_object(storage: Any, bucket: str, key: str) -> StoredObject:
     """在工作线程打开固定只读桶中的对象，并把存储异常映射为应用异常。"""
 
@@ -210,6 +263,68 @@ def _iter_stored(
         stored.close()
 
 
+def _iter_stored_range(
+    stored: StoredObject,
+    *,
+    start: int,
+    length: int,
+    chunk_size: int = _STREAM_CHUNK_SIZE,
+) -> Iterator[bytes]:
+    """跳过 ``start`` 字节后最多输出 ``length`` 字节，并确保关闭底层流。"""
+
+    try:
+        remaining_skip = start
+        while remaining_skip > 0:
+            chunk = stored.body.read(min(chunk_size, remaining_skip))
+            if not chunk:
+                return
+            if not isinstance(chunk, (bytes, bytearray, memoryview)):
+                raise UpstreamServiceError("对象存储返回了非二进制响应体")
+            remaining_skip -= len(chunk)
+        remaining = length
+        while remaining > 0:
+            chunk = stored.body.read(min(chunk_size, remaining))
+            if not chunk:
+                break
+            if not isinstance(chunk, (bytes, bytearray, memoryview)):
+                raise UpstreamServiceError("对象存储返回了非二进制响应体")
+            payload = bytes(chunk)
+            yield payload
+            remaining -= len(payload)
+    finally:
+        stored.close()
+
+
+def _parse_byte_range(raw: str, total_length: int) -> tuple[int, int] | None:
+    """解析单一 ``Range: bytes=...`` 请求；无法满足或格式非法时返回 None。"""
+
+    if not raw or len(raw) > 128 or total_length <= 0:
+        return None
+    unit, separator, spec = raw.partition("=")
+    if separator != "=" or unit.strip().lower() != "bytes":
+        return None
+    spec = spec.strip()
+    if "," in spec or "-" not in spec:
+        return None
+    start_text, end_text = (part.strip() for part in spec.split("-", 1))
+    if not start_text and not end_text:
+        return None
+    if start_text and not (start_text.isascii() and start_text.isdigit()):
+        return None
+    if end_text and not (end_text.isascii() and end_text.isdigit()):
+        return None
+    if not start_text:
+        suffix_length = int(end_text)
+        if suffix_length <= 0:
+            return None
+        return max(0, total_length - suffix_length), total_length - 1
+    start = int(start_text)
+    end = total_length - 1 if not end_text else int(end_text)
+    if start >= total_length or end < start:
+        return None
+    return start, min(end, total_length - 1)
+
+
 async def stream_object_response(
     request: Request,
     storage: Any,
@@ -219,6 +334,7 @@ async def stream_object_response(
     content_type_resolver: Any,
     cache_control: str,
     detect_gzip: bool = False,
+    allow_range: bool = False,
 ) -> Response:
     """打开只读对象并返回流式 GET/空正文 HEAD 响应。
 
@@ -241,6 +357,8 @@ async def stream_object_response(
             headers["Content-Length"] = str(stored.content_length)
         if stored.etag:
             headers["ETag"] = str(stored.etag)
+        if allow_range:
+            headers["Accept-Ranges"] = "bytes"
         if not detect_gzip and stored.content_encoding:
             encoding = stored.content_encoding.strip()
             if encoding and encoding.lower() != "identity":
@@ -262,10 +380,50 @@ async def stream_object_response(
             if gzip_encoded:
                 headers["Content-Encoding"] = "gzip"
 
+        range_header = request.headers.get("range") if allow_range else None
+        total_length = stored.content_length
+        if range_header is not None and total_length is None:
+            # 极少数未返回 Content-Length 的对象：为满足 Range/Content-Range 才整包读入。
+            try:
+                payload = await run_in_threadpool(stored.body.read)
+            except Exception as exc:
+                raise UpstreamServiceError("对象存储读取失败") from exc
+            if not isinstance(payload, (bytes, bytearray, memoryview)):
+                raise UpstreamServiceError("对象存储返回了非二进制响应体")
+            materialized = bytes(payload)
+            stored.body = BytesIO(materialized)
+            total_length = len(materialized)
+
+        range_bounds: tuple[int, int] | None = None
+        if range_header is not None:
+            total = total_length if total_length is not None else 0
+            range_bounds = _parse_byte_range(range_header, total)
+            if range_bounds is None:
+                headers["Content-Range"] = f"bytes */{total}"
+                headers["Content-Length"] = "0"
+                stored.close()
+                owns_stream = False
+                return Response(content=b"", status_code=416, headers=headers)
+            start, end = range_bounds
+            range_length = end - start + 1
+            headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+            headers["Content-Length"] = str(range_length)
+
         if request.method.upper() == "HEAD":
             stored.close()
             owns_stream = False
-            return Response(content=b"", status_code=200, headers=headers)
+            return Response(
+                content=b"", status_code=206 if range_bounds is not None else 200, headers=headers
+            )
+        if range_bounds is not None:
+            start, end = range_bounds
+            response = StreamingResponse(
+                _iter_stored_range(stored, start=start, length=end - start + 1),
+                status_code=206,
+                headers=headers,
+            )
+            owns_stream = False
+            return response
 
         response = StreamingResponse(
             _iter_stored(stored, prefix=prefix), status_code=200, headers=headers
