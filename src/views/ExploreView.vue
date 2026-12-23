@@ -37,9 +37,9 @@ import {
   PREVIEW_ENGINE_OPTIONS,
   countPreviewEngineLayers,
   isLayerSupportedByEngine,
-  layerSupportedEngines,
   previewEngineLabel,
   recommendedEngineForLayers,
+  recommendedPreviewEngine,
   type PreviewEngine,
 } from '@/utils/previewEngine'
 
@@ -60,9 +60,23 @@ const focusBbox = ref<BboxTuple | null>(null)
 /** v1.6 三引擎预览：null 表示采用按图层类型自动推荐的引擎；用户手动切换后固定为用户所选。 */
 const selectedEngine = ref<PreviewEngine | null>(null)
 
-const layerState = reactive<Record<string, { visible: boolean; opacity: number }>>({})
+/** 三引擎各自维护独立的勾选状态；透明度按图层 id 跨引擎共享。 */
+const visibleByEngine = reactive<Record<PreviewEngine, Record<string, boolean>>>({
+  openlayers: {},
+  cesium: {},
+  three: {},
+})
+const opacityById = reactive<Record<string, number>>({})
 const expandedLayerIds = reactive<Record<string, boolean>>({})
 const searchQuery = ref('')
+const onlyCurrentEngine = ref(false)
+
+/** Cesium 下同一时刻仅挂载一个实例的服务类型（单选互斥）。 */
+const CESIUM_SINGLE_SELECT_TYPES = new Set<OpenGisLayer['serviceType']>([
+  'terrain',
+  'gravity_field',
+  'geology_model',
+])
 
 const categoryOrder: AssetCategory[] = [
   'vector',
@@ -73,12 +87,19 @@ const categoryOrder: AssetCategory[] = [
   'geology',
 ]
 
+const hasUnsupportedLayers = computed(() =>
+  openLayers.value.some((layer) => !isLayerSupportedByEngine(layer, activeEngine.value)),
+)
+
 const filteredLayers = computed(() => {
   const kw = searchQuery.value.trim().toLowerCase()
-  if (!kw) return openLayers.value
-  return openLayers.value.filter(
-    (l) => l.name.toLowerCase().includes(kw) || l.slug.toLowerCase().includes(kw),
-  )
+  return openLayers.value.filter((l) => {
+    if (onlyCurrentEngine.value && !isLayerSupportedByEngine(l, activeEngine.value)) {
+      return false
+    }
+    if (!kw) return true
+    return l.name.toLowerCase().includes(kw) || l.slug.toLowerCase().includes(kw)
+  })
 })
 
 const groupedLayers = computed(() => {
@@ -106,28 +127,131 @@ const engineSupportedLayers = computed(() =>
   openLayers.value.filter((layer) => isLayerSupportedByEngine(layer, activeEngine.value)),
 )
 
+function isLayerVisible(layerId: number, engine: PreviewEngine = activeEngine.value): boolean {
+  return Boolean(visibleByEngine[engine][String(layerId)])
+}
+
+function setLayerVisible(layer: OpenGisLayer, engine: PreviewEngine, checked: boolean) {
+  const key = String(layer.id)
+  visibleByEngine[engine][key] = checked
+  if (!checked) return
+  if (engine === 'cesium' && CESIUM_SINGLE_SELECT_TYPES.has(layer.serviceType)) {
+    for (const item of openLayers.value) {
+      if (item.id !== layer.id && item.serviceType === layer.serviceType) {
+        visibleByEngine.cesium[String(item.id)] = false
+      }
+    }
+    return
+  }
+  if (engine === 'three') {
+    if (layer.serviceType === 'geology_model') {
+      for (const item of openLayers.value) {
+        if (
+          item.id !== layer.id &&
+          (item.serviceType === 'geology_model' || item.serviceType === 'three_model')
+        ) {
+          visibleByEngine.three[String(item.id)] = false
+        }
+      }
+    } else if (layer.serviceType === 'three_model') {
+      for (const item of openLayers.value) {
+        if (item.serviceType === 'geology_model') {
+          visibleByEngine.three[String(item.id)] = false
+        }
+      }
+    }
+  }
+}
+
+function isSingleSelectInEngine(layer: OpenGisLayer, engine: PreviewEngine): boolean {
+  if (engine === 'cesium') return CESIUM_SINGLE_SELECT_TYPES.has(layer.serviceType)
+  if (engine === 'three') return layer.serviceType === 'geology_model'
+  return false
+}
+
+function showSingleSelectBadge(layer: OpenGisLayer): boolean {
+  if (!isLayerSupportedByEngine(layer, activeEngine.value)) return false
+  if (!isSingleSelectInEngine(layer, activeEngine.value)) return false
+  return (
+    engineSupportedLayers.value.filter((item) => item.serviceType === layer.serviceType).length >= 2
+  )
+}
+
 const visibleCount = computed(() =>
   engineSupportedLayers.value.reduce(
-    (acc, l) => acc + (layerState[String(l.id)]?.visible ? 1 : 0),
+    (acc, l) => acc + (isLayerVisible(l.id, activeEngine.value) ? 1 : 0),
     0,
   ),
 )
 
+const maxSelectableCount = computed(() => {
+  const supported = engineSupportedLayers.value
+  if (!supported.length) return 0
+  if (activeEngine.value === 'openlayers') return supported.length
+  if (activeEngine.value === 'cesium') {
+    let count = 0
+    const seenSingleTypes = new Set<OpenGisLayer['serviceType']>()
+    for (const layer of supported) {
+      if (CESIUM_SINGLE_SELECT_TYPES.has(layer.serviceType)) {
+        if (!seenSingleTypes.has(layer.serviceType)) {
+          seenSingleTypes.add(layer.serviceType)
+          count += 1
+        }
+      } else {
+        count += 1
+      }
+    }
+    return count
+  }
+  const standaloneCount = supported.filter((l) => l.serviceType === 'three_model').length
+  return standaloneCount > 0 ? standaloneCount : 1
+})
+
 const allVisible = computed(
-  () =>
-    engineSupportedLayers.value.length > 0 &&
-    visibleCount.value === engineSupportedLayers.value.length,
+  () => maxSelectableCount.value > 0 && visibleCount.value >= maxSelectableCount.value,
 )
 
 function toggleAllVisible() {
-  const next = !allVisible.value
-  for (const l of engineSupportedLayers.value) {
-    const key = String(l.id)
-    if (layerState[key]) {
-      layerState[key].visible = next
-    } else {
-      layerState[key] = { visible: next, opacity: 0.9 }
+  const engine = activeEngine.value
+  const supported = engineSupportedLayers.value
+  if (allVisible.value) {
+    for (const l of supported) {
+      visibleByEngine[engine][String(l.id)] = false
     }
+    return
+  }
+  if (engine === 'openlayers') {
+    for (const l of supported) {
+      visibleByEngine.openlayers[String(l.id)] = true
+    }
+    return
+  }
+  if (engine === 'cesium') {
+    const pickedSingleTypes = new Set<OpenGisLayer['serviceType']>()
+    for (const l of supported) {
+      if (CESIUM_SINGLE_SELECT_TYPES.has(l.serviceType)) {
+        const alreadyPicked = supported.some(
+          (other) =>
+            other.serviceType === l.serviceType && visibleByEngine.cesium[String(other.id)],
+        )
+        if (!alreadyPicked && !pickedSingleTypes.has(l.serviceType)) {
+          pickedSingleTypes.add(l.serviceType)
+          visibleByEngine.cesium[String(l.id)] = true
+        }
+      } else {
+        visibleByEngine.cesium[String(l.id)] = true
+      }
+    }
+    return
+  }
+  const standalone = supported.filter((l) => l.serviceType === 'three_model')
+  if (standalone.length > 0) {
+    for (const l of supported) {
+      visibleByEngine.three[String(l.id)] = l.serviceType === 'three_model'
+    }
+  } else {
+    const firstGeo = supported.find((l) => l.serviceType === 'geology_model')
+    if (firstGeo) setLayerVisible(firstGeo, 'three', true)
   }
 }
 
@@ -136,38 +260,46 @@ function toggleLayerOptions(id: number) {
   expandedLayerIds[key] = !expandedLayerIds[key]
 }
 
-function unsupportedEngineHint(layer: OpenGisLayer): string {
-  const engines = layerSupportedEngines(layer)
-  if (engines.length === 2 && engines.includes('openlayers') && engines.includes('cesium')) {
-    return '仅 OpenLayers / Cesium'
+function jumpTargetEngine(layer: OpenGisLayer): PreviewEngine {
+  return recommendedPreviewEngine(layer.serviceType)
+}
+
+function jumpToLayerEngine(layer: OpenGisLayer) {
+  const target = jumpTargetEngine(layer)
+  selectedEngine.value = target
+  setLayerVisible(layer, target, true)
+  if (target !== 'three') {
+    locateLayer(layer)
   }
-  if (engines.length === 2 && engines.includes('three') && engines.includes('cesium')) {
-    return '仅 3D 引擎'
-  }
-  return `仅 ${engines.map((engine) => previewEngineLabel(engine)).join(' / ')}`
 }
 
 function layerCardClass(layer: OpenGisLayer): string {
   const supported = isLayerSupportedByEngine(layer, activeEngine.value)
-  const visible = Boolean(layerState[String(layer.id)]?.visible)
+  const visible = isLayerVisible(layer.id, activeEngine.value)
   if (isLight.value) {
     if (!supported) {
-      return 'bg-slate-100/80 border-slate-200/80 opacity-60'
+      return 'bg-slate-100/80 border-slate-200/80 opacity-70'
     }
     return visible
       ? 'bg-cyan-50/50 border-cyan-500/45'
       : 'bg-white border-slate-200 opacity-75 hover:opacity-100'
   }
   if (!supported) {
-    return 'bg-[#0d1526]/60 border-slate-800/80 opacity-60'
+    return 'bg-[#0d1526]/60 border-slate-800/80 opacity-70'
   }
   return visible
     ? 'bg-cyan-950/30 border-cyan-400/40'
     : 'bg-[#10192c]/80 border-slate-700/60 opacity-75 hover:opacity-100'
 }
 
-function supportsOpacity(layer: OpenGisLayer): boolean {
-  return layer.serviceType === 'wms_wmts' || layer.serviceType === 'mvt'
+function supportsOpacityInEngine(layer: OpenGisLayer): boolean {
+  if (activeEngine.value === 'openlayers') {
+    return layer.serviceType === 'wms_wmts' || layer.serviceType === 'mvt'
+  }
+  if (activeEngine.value === 'cesium') {
+    return layer.serviceType === 'wms_wmts'
+  }
+  return false
 }
 
 function resolveLayerBbox(layer: OpenGisLayer): BboxTuple | null {
@@ -179,10 +311,9 @@ function resolveLayerBbox(layer: OpenGisLayer): BboxTuple | null {
   return null
 }
 
-const workbenchLayers = computed<WorkbenchLayerItem[]>(() =>
-  openLayers.value.map((l) => {
+function buildWorkbenchItems(engine: PreviewEngine): WorkbenchLayerItem[] {
+  return openLayers.value.map((l) => {
     const key = String(l.id)
-    const state = layerState[key] || { visible: true, opacity: 0.9 }
     return {
       id: l.id,
       slug: l.slug,
@@ -194,30 +325,36 @@ const workbenchLayers = computed<WorkbenchLayerItem[]>(() =>
       styleVersion: l.styleVersion,
       styleJson: l.styleJson ?? null,
       supportedEngines: l.supportedEngines,
-      visible: state.visible,
-      opacity: state.opacity,
+      visible: Boolean(visibleByEngine[engine][key]),
+      opacity: opacityById[key] ?? 0.9,
       minZoom: l.minZoom,
       maxZoom: l.maxZoom,
       bbox: parseBbox(l.bbox),
     }
-  }),
-)
+  })
+}
 
+/** OpenLayers 地图仅传入兼容的 2D OGC 图层（WMS/WMTS、WFS、MVT） */
+const openLayersItems = computed(() =>
+  buildWorkbenchItems('openlayers').filter((layer) =>
+    isLayerSupportedByEngine(layer, 'openlayers'),
+  ),
+)
 /** Cesium 场景叠加栅格/矢量（WMS/WMTS、WFS）、地形、3D Tiles、重力数据与地质模型 */
 const sceneLayers = computed(() =>
-  workbenchLayers.value.filter((layer) => isLayerSupportedByEngine(layer, 'cesium')),
+  buildWorkbenchItems('cesium').filter((layer) => isLayerSupportedByEngine(layer, 'cesium')),
 )
 /** Three.js 引擎加载 three_model 单体模型与 geology_model 地质模型 */
 const threeLayers = computed(() =>
-  workbenchLayers.value.filter((layer) => isLayerSupportedByEngine(layer, 'three')),
+  buildWorkbenchItems('three').filter((layer) => isLayerSupportedByEngine(layer, 'three')),
 )
-/** 同时存在地质模型与单体模型时，Three 视图优先展示地质模型场景（独立画布避免重叠） */
+/** 仅当有已勾选的地质模型图层时才切换到地质模型 Three 舞台 */
 const hasGeologyThreeLayers = computed(() =>
-  threeLayers.value.some((layer) => layer.serviceType === 'geology_model'),
+  threeLayers.value.some((layer) => layer.visible && layer.serviceType === 'geology_model'),
 )
 
 /** 默认推荐引擎由当前公开图层的 serviceType 决定，同时允许手动切换任一引擎。 */
-const recommendedEngine = computed<PreviewEngine>(() => recommendedEngineForLayers(workbenchLayers.value))
+const recommendedEngine = computed<PreviewEngine>(() => recommendedEngineForLayers(openLayers.value))
 const activeEngine = computed<PreviewEngine>(() => selectedEngine.value ?? recommendedEngine.value)
 
 /** 三引擎按钮直接展示各自兼容的图层数（按兼容矩阵交叉计数，与 Cesium / OpenLayers / Three 工作台一致）。 */
@@ -256,9 +393,9 @@ function unionBboxes(list: BboxTuple[]): BboxTuple | null {
  * 后续显隐切换、手动定位 / 适配按钮不受它影响。
  */
 const initialFitBbox = computed<BboxTuple | null>(() => {
-  const layers = openLayers.value
+  const layers = openLayers.value.filter((l) => isLayerSupportedByEngine(l, 'openlayers'))
   if (!layers.length) return null
-  const isVisible = (layer: OpenGisLayer) => layerState[String(layer.id)]?.visible !== false
+  const isVisible = (layer: OpenGisLayer) => visibleByEngine.openlayers[String(layer.id)] === true
   const visibleBboxes = layers
     .filter(isVisible)
     .map((layer) => parseBbox(layer.bbox))
@@ -277,18 +414,58 @@ function selectEngine(engine: PreviewEngine) {
   selectedEngine.value = engine
 }
 
+function initLayerSelectionDefaults(layers: OpenGisLayer[]) {
+  const hadThreeState = layers.some(
+    (l) => isLayerSupportedByEngine(l, 'three') && visibleByEngine.three[String(l.id)] !== undefined,
+  )
+  for (const l of layers) {
+    const key = String(l.id)
+    if (opacityById[key] === undefined) opacityById[key] = 0.9
+    if (visibleByEngine.openlayers[key] === undefined) {
+      visibleByEngine.openlayers[key] = isLayerSupportedByEngine(l, 'openlayers')
+    }
+    if (visibleByEngine.cesium[key] === undefined) {
+      if (!isLayerSupportedByEngine(l, 'cesium')) {
+        visibleByEngine.cesium[key] = false
+      } else if (CESIUM_SINGLE_SELECT_TYPES.has(l.serviceType)) {
+        const hasAlreadySelected = layers.some(
+          (other) =>
+            other.id !== l.id &&
+            other.serviceType === l.serviceType &&
+            visibleByEngine.cesium[String(other.id)] === true,
+        )
+        visibleByEngine.cesium[key] = !hasAlreadySelected
+      } else {
+        visibleByEngine.cesium[key] = true
+      }
+    }
+    if (visibleByEngine.three[key] === undefined) {
+      visibleByEngine.three[key] = false
+    }
+  }
+  if (!hadThreeState) {
+    const threeCompatible = layers.filter((l) => isLayerSupportedByEngine(l, 'three'))
+    const hasStandalone = threeCompatible.some((l) => l.serviceType === 'three_model')
+    if (hasStandalone) {
+      for (const l of threeCompatible) {
+        visibleByEngine.three[String(l.id)] = l.serviceType === 'three_model'
+      }
+    } else {
+      const firstGeology = threeCompatible.find((l) => l.serviceType === 'geology_model')
+      if (firstGeology) {
+        visibleByEngine.three[String(firstGeology.id)] = true
+      }
+    }
+  }
+}
+
 async function fetchOpenLayers() {
   loading.value = true
   loadError.value = ''
   try {
     const data = await listOpenLayers()
     openLayers.value = Array.isArray(data) ? data : []
-    for (const l of openLayers.value) {
-      const key = String(l.id)
-      if (!layerState[key]) {
-        layerState[key] = { visible: true, opacity: 0.9 }
-      }
-    }
+    initLayerSelectionDefaults(openLayers.value)
     // 等目录、显隐状态与三引擎栏渲染完成后再显式触发首屏取景，避免按旧布局 / 空图层计算
     await nextTick()
     mapRef.value?.refreshViewport()
@@ -438,19 +615,34 @@ onMounted(() => {
         </div>
 
         <div
-          v-if="openLayers.length > 3 || searchQuery"
-          class="px-3 pt-2.5 shrink-0"
+          v-if="openLayers.length > 3 || searchQuery || hasUnsupportedLayers"
+          class="px-3 pt-2.5 shrink-0 flex items-center gap-1.5"
         >
           <NInput
+            v-if="openLayers.length > 3 || searchQuery"
             v-model:value="searchQuery"
             size="small"
             clearable
             placeholder="筛选图层名称或标识"
+            class="min-w-0 flex-1"
           >
             <template #prefix>
               <NIcon class="text-slate-400"><SearchOutline /></NIcon>
             </template>
           </NInput>
+          <NButton
+            v-if="hasUnsupportedLayers || onlyCurrentEngine"
+            size="small"
+            :type="onlyCurrentEngine ? 'primary' : 'default'"
+            :secondary="!onlyCurrentEngine"
+            :aria-pressed="onlyCurrentEngine"
+            data-filter-current-engine
+            class="shrink-0 whitespace-nowrap"
+            :title="onlyCurrentEngine ? '显示全部图层' : '仅显示当前引擎兼容的图层'"
+            @click="onlyCurrentEngine = !onlyCurrentEngine"
+          >
+            仅当前引擎
+          </NButton>
         </div>
 
         <div class="flex-1 overflow-auto p-3 space-y-2">
@@ -470,7 +662,7 @@ onMounted(() => {
 
           <NEmpty
             v-else-if="filteredLayers.length === 0"
-            description="未找到匹配的图层"
+            :description="onlyCurrentEngine && !searchQuery ? '当前引擎暂无兼容图层' : '未找到匹配的图层'"
             class="py-8"
           />
 
@@ -490,11 +682,11 @@ onMounted(() => {
                 >
                   <div class="flex items-center justify-between gap-1.5 min-w-0">
                     <NCheckbox
-                      v-if="layerState[String(layer.id)]"
-                      v-model:checked="layerState[String(layer.id)].visible"
+                      :checked="isLayerVisible(layer.id, activeEngine)"
                       :aria-label="layer.name"
                       :disabled="!isLayerSupportedByEngine(layer, activeEngine)"
                       class="min-w-0 flex-1"
+                      @update:checked="(checked: boolean) => setLayerVisible(layer, activeEngine, checked)"
                     >
                       <span
                         class="block truncate text-[13px] font-medium"
@@ -553,16 +745,32 @@ onMounted(() => {
                         :service-version="layer.serviceVersion"
                       />
                       <span
-                        v-if="!isLayerSupportedByEngine(layer, activeEngine)"
+                        v-if="showSingleSelectBadge(layer)"
                         class="shrink-0 rounded border px-1 py-0.5 text-[10px] leading-none"
                         :class="
                           isLight
-                            ? 'border-amber-600/35 bg-amber-50 text-amber-800'
-                            : 'border-amber-400/35 bg-amber-500/10 text-amber-300'
+                            ? 'border-sky-600/35 bg-sky-50 text-sky-800'
+                            : 'border-sky-400/35 bg-sky-500/10 text-sky-300'
                         "
+                        title="当前引擎下同类型图层同一时刻仅激活一个"
                       >
-                        {{ unsupportedEngineHint(layer) }}
+                        单选
                       </span>
+                      <button
+                        v-if="!isLayerSupportedByEngine(layer, activeEngine)"
+                        type="button"
+                        class="shrink-0 cursor-pointer rounded border px-1.5 py-0.5 text-[10px] leading-none transition-colors"
+                        :class="
+                          isLight
+                            ? 'border-cyan-600/40 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                            : 'border-cyan-400/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                        "
+                        :title="`切换到 ${previewEngineLabel(jumpTargetEngine(layer))} 引擎并勾选此图层`"
+                        :data-jump-engine="jumpTargetEngine(layer)"
+                        @click="jumpToLayerEngine(layer)"
+                      >
+                        切至 {{ previewEngineLabel(jumpTargetEngine(layer)) }} ↗
+                      </button>
                       <span
                         v-else
                         class="truncate text-[11px] font-mono-code text-slate-400"
@@ -574,11 +782,11 @@ onMounted(() => {
                     <span class="text-[10px] font-mono-code text-slate-400 shrink-0">
                       <template
                         v-if="
-                          supportsOpacity(layer) &&
-                          layerState[String(layer.id)]?.visible
+                          supportsOpacityInEngine(layer) &&
+                          isLayerVisible(layer.id, activeEngine)
                         "
                       >
-                        {{ Math.round(layerState[String(layer.id)].opacity * 100) }}%
+                        {{ Math.round((opacityById[String(layer.id)] ?? 0.9) * 100) }}%
                       </template>
                       <template v-else>v{{ layer.styleVersion }}</template>
                     </span>
@@ -590,19 +798,20 @@ onMounted(() => {
                     :class="isLight ? 'border-slate-200/90' : 'border-slate-700/60'"
                   >
                     <div
-                      v-if="supportsOpacity(layer) && layerState[String(layer.id)]"
+                      v-if="supportsOpacityInEngine(layer)"
                       class="flex items-center gap-2"
                     >
                       <span class="text-[11px] text-slate-400 shrink-0">透明度</span>
                       <NSlider
-                        v-model:value="layerState[String(layer.id)].opacity"
+                        :value="opacityById[String(layer.id)] ?? 0.9"
                         :min="0"
                         :max="1"
                         :step="0.05"
                         class="flex-1"
+                        @update:value="(val: number) => (opacityById[String(layer.id)] = val)"
                       />
                       <span class="w-8 text-right text-[11px] font-mono-code text-slate-400 shrink-0">
-                        {{ Math.round(layerState[String(layer.id)].opacity * 100) }}%
+                        {{ Math.round((opacityById[String(layer.id)] ?? 0.9) * 100) }}%
                       </span>
                     </div>
                     <div class="text-[11px] font-mono-code text-slate-400">
@@ -658,7 +867,7 @@ onMounted(() => {
           <MapWorkbench
             v-show="activeEngine === 'openlayers'"
             ref="mapRef"
-            :layers="workbenchLayers"
+            :layers="openLayersItems"
             :focus-bbox="focusBbox"
             :initial-bbox="initialFitBbox"
             :enable-feature-info="true"

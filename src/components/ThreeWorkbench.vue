@@ -155,6 +155,10 @@ function layerLabel(layer: WorkbenchLayerItem): string {
   return name || layerKey(layer) || '未命名模型'
 }
 
+const hasAnyModelLayers = computed(() =>
+  (props.layers || []).some((layer) => Boolean(layer) && layer.serviceType === 'three_model'),
+)
+
 const modelLayers = computed<WorkbenchLayerItem[]>(() =>
   (props.layers || []).filter(
     (layer) => Boolean(layer) && layer.visible !== false && layer.serviceType === 'three_model',
@@ -1223,7 +1227,7 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 空态：没有可加载的 three_model 图层 -->
+    <!-- 空态：区分「目录有模型但未勾选」与「目录无可用模型」 -->
     <div v-if="!hasModelLayers" class="gis-three-state gis-three-empty" data-three-empty role="status">
       <div class="state-icon state-icon--empty" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round">
@@ -1231,22 +1235,30 @@ defineExpose({
           <path d="M4.3 7.1 12 11.4l7.7-4.3M12 11.4v9.6" />
         </svg>
       </div>
-      <div class="state-title">暂无可预览的三维模型</div>
-      <p class="state-desc">
-        当前没有可见的三维模型图层。请在左侧勾选三维模型或地质模型图层后再查看三维预览。
-      </p>
-      <div v-if="showSwitchOpenLayers" class="state-actions">
-        <button
-          type="button"
-          class="gis-switch-openlayers-btn"
-          data-three-switch-openlayers
-          data-switch-openlayers
-          title="切回 OpenLayers 2D 地图"
-          @click="emit('switch-open-layers')"
-        >
-          切回 OpenLayers
-        </button>
-      </div>
+      <template v-if="hasAnyModelLayers">
+        <div class="state-title">未勾选三维模型</div>
+        <p class="state-desc">
+          请在左侧图层目录中勾选需要预览的三维模型。
+        </p>
+      </template>
+      <template v-else>
+        <div class="state-title">暂无可预览的三维模型</div>
+        <p class="state-desc">
+          当前公开目录中没有三维模型或地质模型图层。
+        </p>
+        <div v-if="showSwitchOpenLayers" class="state-actions">
+          <button
+            type="button"
+            class="gis-switch-openlayers-btn"
+            data-three-switch-openlayers
+            data-switch-openlayers
+            title="切回 OpenLayers 2D 地图"
+            @click="emit('switch-open-layers')"
+          >
+            切回 OpenLayers
+          </button>
+        </div>
+      </template>
       <div class="state-hint">支持 {{ formatsLabel }}</div>
     </div>
 

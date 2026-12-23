@@ -491,6 +491,7 @@ const geologyLayerSignature = computed(() => {
     layer.styleJson || '',
   ])
 })
+const hasAnyCesiumLayers = computed(() => props.layers.length > 0)
 const hasVisible3dLayers = computed(
   () =>
     visible3dLayers.value.length > 0 ||
@@ -628,6 +629,9 @@ const sceneHintText = computed(() => {
   if (gravityManifest.value) return '左键点击重力数据采样 · bbox 外沿用白模点查'
   if (loadedTilesetCount.value > 0) return '左键点击白模要素高亮并查看横向属性表'
   if (loadedWfsCount.value > 0) return '左键点击矢量要素查看属性 · 左键旋转 · 滚轮缩放 · 右键倾斜视角'
+  if (!hasVisible3dLayers.value && hasAnyCesiumLayers.value) {
+    return '未勾选图层 · 可在左侧勾选叠加或切换 OSM 底图'
+  }
   return '左键拖拽旋转 · 滚轮缩放 · 右键倾斜视角'
 })
 
@@ -3845,29 +3849,25 @@ defineExpose({
       </NAlert>
     </div>
 
-    <!-- 3D 空态卡片：没有可见的地形 / 3D Tiles / 重力数据 / 地质模型图层 -->
+    <!-- 轻量空态提示条：仅在目录中完全没有 Cesium 兼容图层时显示在底部，不遮挡三维地球；有可用图层但用户未勾选时不弹遮挡层 -->
     <div
-      v-if="ready && !hasVisible3dLayers && !layerLoading"
-      class="gis-scene-empty absolute inset-x-4 top-1/2 z-10 mx-auto max-w-md -translate-y-1/2 rounded-lg border border-cyan-500/20 bg-[#0b1120]/85 px-4 py-4 text-center text-xs leading-relaxed text-slate-300 shadow-lg backdrop-blur"
+      v-if="ready && !hasAnyCesiumLayers && !layerLoading"
+      class="gis-scene-empty absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-cyan-500/25 bg-[#0b1120]/85 px-3.5 py-2 text-xs text-slate-300 shadow-lg backdrop-blur"
       data-cesium-empty
       role="status"
     >
-      <div class="gis-scene-empty-title text-sm font-semibold text-cyan-200">暂无可预览的三维场景图层</div>
-      <p class="mt-1.5 mb-0">
-        当前没有可见的图层。请在左侧勾选栅格/矢量（WMS/WMTS、WFS）、地形、3D Tiles、重力数据或地质模型图层。
-      </p>
-      <div v-if="showSwitchOpenLayers" class="mt-3 flex justify-center">
-        <button
-          type="button"
-          class="gis-switch-openlayers-btn"
-          data-cesium-switch-openlayers
-          data-switch-openlayers
-          title="切回 OpenLayers 2D 地图"
-          @click="emit('switch-open-layers')"
-        >
-          切回 OpenLayers
-        </button>
-      </div>
+      <span class="whitespace-nowrap">当前目录暂无适用于 Cesium 的图层</span>
+      <button
+        v-if="showSwitchOpenLayers"
+        type="button"
+        class="gis-switch-openlayers-btn !h-7 !px-2.5 !text-xs"
+        data-cesium-switch-openlayers
+        data-switch-openlayers
+        title="切回 OpenLayers 2D 地图"
+        @click="emit('switch-open-layers')"
+      >
+        切回 OpenLayers
+      </button>
     </div>
 
     <!-- 重力数据控制面板 -->
@@ -4800,9 +4800,9 @@ defineExpose({
       </div>
     </div>
 
-    <!-- Bottom hint（有播放器或无可见三维图层时隐藏；gravity 文案自适应） -->
+    <!-- Bottom hint（有播放器或目录无适用图层时隐藏；gravity 与未勾选态文案自适应） -->
     <div
-      v-if="ready && hasVisible3dLayers && !gravityTimeVarying"
+      v-if="ready && hasAnyCesiumLayers && !gravityTimeVarying"
       class="gis-scene-hint pointer-events-none absolute bottom-2 right-2 z-10 rounded border border-cyan-500/20 bg-[#0b1120]/80 px-2 py-1 font-mono-code text-[10px] text-slate-400 shadow"
     >
       {{ sceneHintText }}
