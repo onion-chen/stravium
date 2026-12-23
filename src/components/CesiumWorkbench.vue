@@ -3916,7 +3916,11 @@ defineExpose({
     </div>
 
     <!-- Layer/terrain loading warnings -->
-    <div v-if="loadErrors.length" class="absolute left-3 right-14 top-14 z-10 max-w-md">
+    <div
+      v-if="loadErrors.length"
+      class="gis-scene-load-errors absolute top-14 z-20 max-w-md"
+      :class="{ 'gis-scene-load-errors--with-geology': showGeologyUi }"
+    >
       <NAlert type="warning">
         <template #icon><NIcon><WarningOutline /></NIcon></template>
         <div class="space-y-1 text-xs leading-relaxed">
@@ -4214,6 +4218,7 @@ defineExpose({
       :class="{
         'gis-geology-panel--with-gravity': showGravityUi,
         'gis-geology-panel--with-legend': Boolean(gravityManifest && gravityReady),
+        'gis-geology-panel--with-player': Boolean(gravityManifest && gravityReady && gravityTimeVarying),
       }"
       data-geology-panel
       :data-geology-mode="geologyDisplayMode"
@@ -5461,6 +5466,20 @@ html.light .gis-gravity-state.is-ready {
   bottom: 106px;
 }
 
+.gis-gravity-legend--with-geology {
+  left: 304px;
+}
+
+.gis-scene-load-errors {
+  left: 12px;
+  right: 56px;
+}
+
+.gis-scene-load-errors--with-geology {
+  left: 304px;
+  right: 12px;
+}
+
 .gis-gravity-legend-title {
   color: var(--gg-text-strong);
 }
@@ -5741,9 +5760,15 @@ html.light .gis-gravity-state.is-ready {
   box-shadow: var(--gg-shadow);
 }
 
-/* 同时存在重力图例（左下）时，为图例留出空间，面板内部滚动 */
+/* 桌面端重力图例已右移避让（left: 304px），地质面板可保留完整高度 */
 .gis-geology-panel--with-legend {
-  max-height: calc(100% - 172px);
+  max-height: calc(100% - 64px);
+}
+
+@media (max-width: 1220px) {
+  .gis-geology-panel--with-player {
+    max-height: calc(100% - 148px);
+  }
 }
 
 .gis-geology-panel-head {
@@ -6271,6 +6296,10 @@ html.light .gis-geology-warnings {
   }
   .gis-gravity-legend--with-geology {
     display: none;
+  }
+  .gis-scene-load-errors--with-geology {
+    left: 8px;
+    right: 8px;
   }
   .gis-geology-pick,
   .gis-geology-pick--with-gravity {
