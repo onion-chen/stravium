@@ -35,9 +35,11 @@ import { copyText, parseBbox, toAbsoluteUrl } from '@/utils/format'
 import { CATEGORY_LABELS, normalizeServiceVersion } from '@/utils/gisMeta'
 import {
   PREVIEW_ENGINE_OPTIONS,
+  countPreviewEngineLayers,
+  isLayerSupportedByEngine,
+  layerSupportedEngines,
   previewEngineLabel,
   recommendedEngineForLayers,
-  recommendedPreviewEngine,
   type PreviewEngine,
 } from '@/utils/previewEngine'
 
@@ -100,17 +102,26 @@ const groupedLayers = computed(() => {
 
 const defaultExpandedGroups = computed(() => groupedLayers.value.map((g) => g.category))
 
+const engineSupportedLayers = computed(() =>
+  openLayers.value.filter((layer) => isLayerSupportedByEngine(layer, activeEngine.value)),
+)
+
 const visibleCount = computed(() =>
-  openLayers.value.reduce((acc, l) => acc + (layerState[String(l.id)]?.visible ? 1 : 0), 0),
+  engineSupportedLayers.value.reduce(
+    (acc, l) => acc + (layerState[String(l.id)]?.visible ? 1 : 0),
+    0,
+  ),
 )
 
 const allVisible = computed(
-  () => openLayers.value.length > 0 && visibleCount.value === openLayers.value.length,
+  () =>
+    engineSupportedLayers.value.length > 0 &&
+    visibleCount.value === engineSupportedLayers.value.length,
 )
 
 function toggleAllVisible() {
   const next = !allVisible.value
-  for (const l of openLayers.value) {
+  for (const l of engineSupportedLayers.value) {
     const key = String(l.id)
     if (layerState[key]) {
       layerState[key].visible = next
@@ -125,35 +136,19 @@ function toggleLayerOptions(id: number) {
   expandedLayerIds[key] = !expandedLayerIds[key]
 }
 
-function isLayerRenderableInEngine(
-  layer: { serviceType: OpenGisLayer['serviceType'] },
-  engine: PreviewEngine,
-): boolean {
-  if (engine === 'openlayers') {
-    return (
-      layer.serviceType === 'wms_wmts' ||
-      layer.serviceType === 'wfs' ||
-      layer.serviceType === 'mvt'
-    )
-  }
-  if (engine === 'cesium') {
-    return (
-      layer.serviceType === 'terrain' ||
-      layer.serviceType === '3dtiles' ||
-      layer.serviceType === 'gravity_field' ||
-      layer.serviceType === 'geology_model'
-    )
-  }
-  return layer.serviceType === 'three_model' || layer.serviceType === 'geology_model'
-}
-
 function unsupportedEngineHint(layer: OpenGisLayer): string {
-  if (layer.serviceType === 'geology_model') return '仅 3D 引擎'
-  return `仅 ${previewEngineLabel(recommendedPreviewEngine(layer.serviceType))}`
+  const engines = layerSupportedEngines(layer)
+  if (engines.length === 2 && engines.includes('openlayers') && engines.includes('cesium')) {
+    return '仅 OpenLayers / Cesium'
+  }
+  if (engines.length === 2 && engines.includes('three') && engines.includes('cesium')) {
+    return '仅 3D 引擎'
+  }
+  return `仅 ${engines.map((engine) => previewEngineLabel(engine)).join(' / ')}`
 }
 
 function layerCardClass(layer: OpenGisLayer): string {
-  const supported = isLayerRenderableInEngine(layer, activeEngine.value)
+  const supported = isLayerSupportedByEngine(layer, activeEngine.value)
   const visible = Boolean(layerState[String(layer.id)]?.visible)
   if (isLight.value) {
     if (!supported) {
@@ -208,21 +203,13 @@ const workbenchLayers = computed<WorkbenchLayerItem[]>(() =>
   }),
 )
 
-/** Cesium 场景叠加地形、3D Tiles、重力数据与地质模型；矢量/影像仍在 OpenLayers 中查看 */
+/** Cesium 场景叠加栅格/矢量（WMS/WMTS、WFS）、地形、3D Tiles、重力数据与地质模型 */
 const sceneLayers = computed(() =>
-  workbenchLayers.value.filter(
-    (layer) =>
-      layer.serviceType === 'terrain' ||
-      layer.serviceType === '3dtiles' ||
-      layer.serviceType === 'gravity_field' ||
-      layer.serviceType === 'geology_model',
-  ),
+  workbenchLayers.value.filter((layer) => isLayerSupportedByEngine(layer, 'cesium')),
 )
-/** Three.js 引擎加载 three_model 单体模型与 geology_model 地质模型；其余图层可在 OpenLayers / Cesium 中查看 */
+/** Three.js 引擎加载 three_model 单体模型与 geology_model 地质模型 */
 const threeLayers = computed(() =>
-  workbenchLayers.value.filter(
-    (layer) => layer.serviceType === 'three_model' || layer.serviceType === 'geology_model',
-  ),
+  workbenchLayers.value.filter((layer) => isLayerSupportedByEngine(layer, 'three')),
 )
 /** 同时存在地质模型与单体模型时，Three 视图优先展示地质模型场景（独立画布避免重叠） */
 const hasGeologyThreeLayers = computed(() =>
@@ -233,13 +220,8 @@ const hasGeologyThreeLayers = computed(() =>
 const recommendedEngine = computed<PreviewEngine>(() => recommendedEngineForLayers(workbenchLayers.value))
 const activeEngine = computed<PreviewEngine>(() => selectedEngine.value ?? recommendedEngine.value)
 
-/** 三引擎按钮直接展示各自当前实际可渲染的图层数（与下方 Workbench 过滤条件严格一致）。 */
-const engineCounts = computed(() => ({
-  openlayers: openLayers.value.filter((layer) => isLayerRenderableInEngine(layer, 'openlayers'))
-    .length,
-  cesium: openLayers.value.filter((layer) => isLayerRenderableInEngine(layer, 'cesium')).length,
-  three: openLayers.value.filter((layer) => isLayerRenderableInEngine(layer, 'three')).length,
-}))
+/** 三引擎按钮直接展示各自兼容的图层数（按兼容矩阵交叉计数，与 Cesium / OpenLayers / Three 工作台一致）。 */
+const engineCounts = computed(() => countPreviewEngineLayers(openLayers.value))
 const engineOptions = computed(() =>
   PREVIEW_ENGINE_OPTIONS.map((option) => ({
     ...option,
@@ -438,14 +420,14 @@ onMounted(() => {
                   : 'bg-cyan-500/15 text-cyan-300'
               "
             >
-              {{ visibleCount }}/{{ openLayers.length }}
+              {{ visibleCount }}/{{ engineSupportedLayers.length }}
             </span>
           </div>
           <NButton
-            v-if="openLayers.length > 0"
+            v-if="engineSupportedLayers.length > 0"
             quaternary
             size="tiny"
-            :title="allVisible ? '隐藏全部图层' : '显示全部图层'"
+            :title="allVisible ? '隐藏全部可用图层' : '显示全部可用图层'"
             @click="toggleAllVisible"
           >
             <template #icon>
@@ -511,6 +493,7 @@ onMounted(() => {
                       v-if="layerState[String(layer.id)]"
                       v-model:checked="layerState[String(layer.id)].visible"
                       :aria-label="layer.name"
+                      :disabled="!isLayerSupportedByEngine(layer, activeEngine)"
                       class="min-w-0 flex-1"
                     >
                       <span
@@ -570,7 +553,7 @@ onMounted(() => {
                         :service-version="layer.serviceVersion"
                       />
                       <span
-                        v-if="!isLayerRenderableInEngine(layer, activeEngine)"
+                        v-if="!isLayerSupportedByEngine(layer, activeEngine)"
                         class="shrink-0 rounded border px-1 py-0.5 text-[10px] leading-none"
                         :class="
                           isLight

@@ -64,6 +64,7 @@ import {
 } from '@/utils/geology'
 import {
   PREVIEW_ENGINE_OPTIONS,
+  isLayerSupportedByEngine,
   layerSupportedEngines,
   previewEngineLabel,
   recommendedPreviewEngine,
@@ -372,15 +373,9 @@ const activeEngineStatus = computed(() =>
       ? 'CesiumJS · WebGL 3D'
       : 'Three.js · WebGL 3D',
 )
-/** Cesium 场景叠加地形、3D Tiles、重力数据与地质模型 */
+/** Cesium 场景叠加栅格/矢量（WMS/WMTS、WFS）、地形、3D Tiles、重力数据与地质模型 */
 const sceneLayers = computed<WorkbenchLayerItem[]>(() =>
-  previewLayers.value.filter(
-    (layer) =>
-      layer.serviceType === 'terrain' ||
-      layer.serviceType === '3dtiles' ||
-      layer.serviceType === 'gravity_field' ||
-      layer.serviceType === 'geology_model',
-  ),
+  previewLayers.value.filter((layer) => isLayerSupportedByEngine(layer, 'cesium')),
 )
 /** Three.js 引擎加载 three_model 单体模型与 geology_model 地质模型 */
 const threeLayers = computed<WorkbenchLayerItem[]>(() =>
@@ -1409,6 +1404,9 @@ onMounted(async () => {
           </span>
           <span v-else-if="savedLayer.serviceType === 'terrain' || savedLayer.serviceType === '3dtiles'" class="text-xs">
             3D（Cesium）已启用：左键点击白模要素会高亮并弹出横向属性表；地形与 3D Tiles 加载失败时会在场景内给出提示。
+          </span>
+          <span v-else-if="savedLayer.serviceType === 'wms_wmts' || savedLayer.serviceType === 'wfs'" class="text-xs">
+            Cesium 地球模式已启用：当前栅格/矢量图层已叠加至三维地球表面，可与地形、3D Tiles 联合预览。
           </span>
           <span v-else class="text-xs">
             当前服务类型不是 Cesium 专属类型；可手动切换 OpenLayers / Three.js 查看推荐引擎渲染结果。

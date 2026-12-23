@@ -34,7 +34,7 @@ import type {
 import type { WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import { useTheme } from '@/composables/useTheme'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
-import { copyText, toAbsoluteUrl } from '@/utils/format'
+import { buildTileUrl, copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
 import {
   BUILTIN_FALLBACK_RULES,
@@ -79,7 +79,13 @@ import {
   type GeologyStratumUi,
   type GeologyTexturePixels,
 } from '@/utils/geologyCesium'
-import { formatFeatureInfoGridTsv } from '@/utils/ogcRequests'
+import {
+  WFS_PREVIEW_COUNT,
+  buildWfsFeatureRequest,
+  collectFeatureInfoColumns,
+  formatFeatureInfoGridTsv,
+  parseFeatureInfoTable,
+} from '@/utils/ogcRequests'
 import type { FeatureInfoFeatureView, FeatureInfoPropertyRow } from '@/utils/ogcRequests'
 import {
   TILES_FEATURE_HIGHLIGHT_COLOR,
@@ -197,6 +203,8 @@ const ready = ref(false)
 const loadErrors = ref<string[]>([])
 const activeTerrainLabel = ref('')
 const loadedTilesetCount = ref(0)
+const loadedWmsCount = ref(0)
+const loadedWfsCount = ref(0)
 const basemapMode = ref<SceneBasemapMode>('blank')
 const sceneFeatureOpen = ref(false)
 const sceneFeatureEntry = ref<SceneFeaturePopupEntry | null>(null)
@@ -207,11 +215,26 @@ let clickHandler: import('cesium').ScreenSpaceEventHandler | null = null
 let osmLayer: import('cesium').ImageryLayer | null = null
 let unmounted = false
 let refreshSeq = 0
+let wfsRefreshSeq = 0
+let wfsAbort: AbortController | null = null
+let ogcInitialFitDone = false
 let highlightedFeature: import('@/utils/sceneFeatures').TilesFeatureLike | null = null
 let highlightedOriginalColor: unknown
 let highlightedHadOriginalColor = false
 
 const tilesetMap = new Map<string, TilesetEntry>()
+const wmsImageryMap = new Map<
+  string,
+  { imageryLayer: import('cesium').ImageryLayer; signature: string }
+>()
+const wfsDataSourceMap = new Map<
+  string,
+  {
+    dataSource: import('cesium').GeoJsonDataSource
+    layer: WorkbenchLayerItem
+    signature: string
+  }
+>()
 
 // ---------------------------------------------------------------------------
 // 重力数据状态
@@ -374,6 +397,16 @@ const visible3dLayers = computed(() =>
       (layer.serviceType === 'terrain' || layer.serviceType === '3dtiles'),
   ),
 )
+const visibleWmsLayers = computed(() =>
+  props.layers.filter(
+    (layer) => layer.visible !== false && layer.serviceType === 'wms_wmts',
+  ),
+)
+const visibleWfsLayers = computed(() =>
+  props.layers.filter(
+    (layer) => layer.visible !== false && layer.serviceType === 'wfs',
+  ),
+)
 const visibleGravityLayers = computed(() =>
   props.layers.filter(
     (layer) => layer.visible !== false && layer.serviceType === 'gravity_field',
@@ -382,6 +415,36 @@ const visibleGravityLayers = computed(() =>
 const visibleGeologyLayers = computed(() =>
   props.layers.filter(
     (layer) => layer.visible !== false && layer.serviceType === 'geology_model',
+  ),
+)
+const wmsLayerSignature = computed(() =>
+  JSON.stringify(
+    visibleWmsLayers.value.map((layer) => [
+      layer.id,
+      layer.slug,
+      layer.serviceUrl || '',
+      layer.styleVersion,
+      layer.minZoom ?? 0,
+      layer.maxZoom ?? 18,
+    ]),
+  ),
+)
+const wmsOpacitySignature = computed(() =>
+  JSON.stringify(
+    visibleWmsLayers.value.map((layer) => [layer.id, layer.opacity ?? 0.9]),
+  ),
+)
+const wfsLayerSignature = computed(() =>
+  JSON.stringify(
+    visibleWfsLayers.value.map((layer) => [
+      layer.id,
+      layer.slug,
+      layer.serviceUrl || '',
+      layer.serviceVersion || '',
+      layer.wfsUrl || '',
+      layer.styleVersion,
+      layer.bbox ?? null,
+    ]),
   ),
 )
 /** 多个 gravity 图层时取第一个可见图层；隐藏/切换/出现会改变签名并触发重载 */
@@ -431,6 +494,8 @@ const geologyLayerSignature = computed(() => {
 const hasVisible3dLayers = computed(
   () =>
     visible3dLayers.value.length > 0 ||
+    visibleWmsLayers.value.length > 0 ||
+    visibleWfsLayers.value.length > 0 ||
     visibleGravityLayers.value.length > 0 ||
     visibleGeologyLayers.value.length > 0,
 )
@@ -439,6 +504,8 @@ const statusText = computed(() => {
   const base = `Cesium 3D · ${terrainPart} · 3D Tiles ${loadedTilesetCount.value}`
   const manifest = gravityManifest.value
   const parts = [base]
+  if (loadedWmsCount.value > 0) parts.push(`栅格/瓦片 ${loadedWmsCount.value}`)
+  if (loadedWfsCount.value > 0) parts.push(`矢量 WFS ${loadedWfsCount.value}`)
   if (manifest) {
     const unitPart = manifest.unit && manifest.unit !== '—' ? ` (${manifest.unit})` : ''
     parts.push(`重力数据 ${manifest.quantity}${unitPart}`)
@@ -559,7 +626,9 @@ const sceneHintText = computed(() => {
       : '左键点击地质体 / 钻孔柱查看地层属性 · 可旋转进入地下'
   }
   if (gravityManifest.value) return '左键点击重力数据采样 · bbox 外沿用白模点查'
-  return '左键点击白模要素高亮并查看横向属性表'
+  if (loadedTilesetCount.value > 0) return '左键点击白模要素高亮并查看横向属性表'
+  if (loadedWfsCount.value > 0) return '左键点击矢量要素查看属性 · 左键旋转 · 滚轮缩放 · 右键倾斜视角'
+  return '左键拖拽旋转 · 滚轮缩放 · 右键倾斜视角'
 })
 
 /** 地层行状态（与 Three 工作台文案 / data hook 对齐）。 */
@@ -626,7 +695,7 @@ function applyBasemap() {
       const provider = new Cesium.OpenStreetMapImageryProvider({
         url: 'https://tile.openstreetmap.org/',
       })
-      osmLayer = viewer.imageryLayers.addImageryProvider(provider)
+      osmLayer = viewer.imageryLayers.addImageryProvider(provider, 0)
     } else {
       osmLayer.show = true
     }
@@ -774,6 +843,7 @@ function applySceneCameraFallback() {
   const terrainLayer = visible3dLayers.value.find((layer) => layer.serviceType === 'terrain')
   const bbox = normalizedBboxForCamera(terrainLayer?.bbox)
   if (bbox) flyToBbox(bbox)
+  else if (visibleWmsLayers.value.length || visibleWfsLayers.value.length) maybeFitOgcCamera()
   else resetCamera()
 }
 
@@ -839,6 +909,54 @@ function closeFeaturePopup() {
 function handlePicked(picked: unknown) {
   if (!props.enableFeatureInfo) return
   if (!isTilesFeatureLike(picked)) {
+    // 尝试拾取 WFS GeoJSON 矢量要素（通过 entityCollection.owner 上的标记关联图层）
+    const entity = (picked as { id?: unknown } | null)?.id as
+      | (import('cesium').Entity & {
+          entityCollection?: { owner?: unknown }
+          properties?: { getValue?: (time: import('cesium').JulianDate) => unknown }
+        })
+      | undefined
+    const owner = entity?.entityCollection?.owner as
+      | { __gisWfsLayer?: WorkbenchLayerItem }
+      | undefined
+    const wfsLayer = owner?.__gisWfsLayer
+    if (Cesium && entity && wfsLayer) {
+      clearHighlight()
+      const rawProps = entity.properties?.getValue?.(Cesium.JulianDate.now())
+      const properties =
+        rawProps && typeof rawProps === 'object' && !Array.isArray(rawProps)
+          ? (rawProps as Record<string, unknown>)
+          : {}
+      const featureCollection = {
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            id: entity.id,
+            properties,
+          },
+        ],
+      }
+      const table = parseFeatureInfoTable(featureCollection)
+      const columns = collectFeatureInfoColumns(table.features)
+      const requestUrl = buildWfsFeatureRequest(
+        wfsLayer,
+        normalizedBboxForCamera(wfsLayer.bbox) ?? [-180, -90, 180, 90],
+        WFS_PREVIEW_COUNT,
+      ).requestLabel
+      sceneFeatureEntry.value = {
+        layerName: wfsLayer.name,
+        protocolLabel: formatServiceVersionLabel('wfs', wfsLayer.serviceVersion),
+        requestLabel: requestUrl,
+        rawContent: JSON.stringify(featureCollection, null, 2),
+        features: table.features,
+        columns,
+        debugOpen: false,
+      }
+      sceneFeatureOpen.value = true
+      viewer?.scene.requestRender()
+      return
+    }
     clearHighlight()
     closeFeaturePopup()
     viewer?.scene.requestRender()
@@ -1019,6 +1137,7 @@ async function refreshSceneLayers() {
     if (!activeGravityLayer.value && !activeGeologyLayer.value) {
       const bbox = normalizedBboxForCamera(terrainLayer?.bbox)
       if (bbox) flyToBbox(bbox)
+      else if (visibleWmsLayers.value.length || visibleWfsLayers.value.length) maybeFitOgcCamera()
       else resetCamera()
     }
     // 有 gravity / geology 图层时：分别由 loadActiveGravity / loadActiveGeology 做相机适配，避免互相覆盖
@@ -1026,6 +1145,182 @@ async function refreshSceneLayers() {
     flyToBbox(terrainLayer.bbox)
   }
   layerLoading.value = false
+}
+
+// ---------------------------------------------------------------------------
+// OGC 栅格 / 矢量叠加（WMS/WMTS 瓦片与 WFS 贴地矢量）
+// ---------------------------------------------------------------------------
+function maybeFitOgcCamera() {
+  if (ogcInitialFitDone || !Cesium || !viewer || viewer.isDestroyed()) return
+  if (
+    tilesetMap.size > 0 ||
+    activeGravityLayer.value ||
+    activeGeologyLayer.value ||
+    visible3dLayers.value.some((layer) => layer.serviceType === 'terrain')
+  ) {
+    return
+  }
+  const bboxes = [...visibleWmsLayers.value, ...visibleWfsLayers.value]
+    .map((layer) => normalizedBboxForCamera(layer.bbox))
+    .filter((bbox): bbox is BboxTuple => bbox !== null)
+  if (!bboxes.length) return
+  let west = Infinity
+  let south = Infinity
+  let east = -Infinity
+  let north = -Infinity
+  for (const [w, s, e, n] of bboxes) {
+    west = Math.min(west, w)
+    south = Math.min(south, s)
+    east = Math.max(east, e)
+    north = Math.max(north, n)
+  }
+  if (![west, south, east, north].every((value) => Number.isFinite(value))) return
+  ogcInitialFitDone = true
+  flyToBbox([west, south, east, north])
+}
+
+function syncWmsImageryLayers() {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  const layers = visibleWmsLayers.value
+  const nextKeys = new Map<string, { layer: WorkbenchLayerItem; signature: string }>()
+  for (const layer of layers) {
+    const key = String(layer.id)
+    const signature = JSON.stringify([
+      layer.id,
+      layer.slug,
+      layer.serviceUrl || '',
+      layer.styleVersion,
+      layer.minZoom ?? 0,
+      layer.maxZoom ?? 18,
+    ])
+    nextKeys.set(key, { layer, signature })
+  }
+  // 移除不可见或签名已变的瓦片层
+  for (const [key, entry] of Array.from(wmsImageryMap.entries())) {
+    const next = nextKeys.get(key)
+    if (!next || next.signature !== entry.signature) {
+      try {
+        viewer.imageryLayers.remove(entry.imageryLayer, true)
+      } catch {
+        // ignore
+      }
+      wmsImageryMap.delete(key)
+    }
+  }
+  // 按列表顺序新增缺失瓦片层（底图固定在 index 0，新层叠加在其上方）
+  for (const layer of layers) {
+    const key = String(layer.id)
+    const info = nextKeys.get(key)
+    if (!info || wmsImageryMap.has(key)) continue
+    try {
+      const url = toAbsoluteUrl(buildTileUrl(layer.slug, layer.styleVersion, layer.serviceUrl))
+      const provider = new Cesium.UrlTemplateImageryProvider({
+        url,
+        minimumLevel: Math.max(0, layer.minZoom ?? 0),
+        maximumLevel: Math.min(22, layer.maxZoom ?? 18),
+      })
+      const imageryLayer = viewer.imageryLayers.addImageryProvider(provider)
+      const alpha = typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)
+        ? Math.min(1, Math.max(0, layer.opacity))
+        : 0.9
+      imageryLayer.alpha = alpha
+      wmsImageryMap.set(key, { imageryLayer, signature: info.signature })
+    } catch (err) {
+      loadErrors.value.push(
+        `栅格/瓦片图层「${layer.name}」加载失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
+  }
+  loadedWmsCount.value = wmsImageryMap.size
+  if (wmsImageryMap.size > 0) maybeFitOgcCamera()
+  viewer.scene.requestRender()
+}
+
+function syncWmsOpacity() {
+  if (!viewer || viewer.isDestroyed()) return
+  for (const layer of visibleWmsLayers.value) {
+    const entry = wmsImageryMap.get(String(layer.id))
+    if (!entry) continue
+    const alpha = typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)
+      ? Math.min(1, Math.max(0, layer.opacity))
+      : 0.9
+    entry.imageryLayer.alpha = alpha
+  }
+  viewer.scene.requestRender()
+}
+
+async function syncWfsLayers() {
+  if (!Cesium || !viewer || viewer.isDestroyed()) return
+  wfsAbort?.abort()
+  const controller = new AbortController()
+  wfsAbort = controller
+  const seq = ++wfsRefreshSeq
+  const layers = visibleWfsLayers.value
+  const nextKeys = new Map<string, { layer: WorkbenchLayerItem; signature: string }>()
+  for (const layer of layers) {
+    const key = String(layer.id)
+    const signature = JSON.stringify([
+      layer.id,
+      layer.slug,
+      layer.serviceUrl || '',
+      layer.serviceVersion || '',
+      layer.wfsUrl || '',
+      layer.styleVersion,
+      layer.bbox ?? null,
+    ])
+    nextKeys.set(key, { layer, signature })
+  }
+  for (const [key, entry] of Array.from(wfsDataSourceMap.entries())) {
+    const next = nextKeys.get(key)
+    if (!next || next.signature !== entry.signature) {
+      try {
+        viewer.dataSources.remove(entry.dataSource, true)
+      } catch {
+        // ignore
+      }
+      wfsDataSourceMap.delete(key)
+    }
+  }
+  loadedWfsCount.value = wfsDataSourceMap.size
+  const strokeColor = Cesium.Color.fromCssColorString('#22d3ee')
+  const fillColor = strokeColor.withAlpha(0.28)
+  for (const layer of layers) {
+    if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
+    const key = String(layer.id)
+    const info = nextKeys.get(key)
+    if (!info || wfsDataSourceMap.has(key)) continue
+    try {
+      const bbox = normalizedBboxForCamera(layer.bbox) ?? [-180, -90, 180, 90]
+      const request = buildWfsFeatureRequest(layer, bbox, WFS_PREVIEW_COUNT)
+      const response = await fetch(toAbsoluteUrl(request.url), { signal: controller.signal })
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      const geojson = (await response.json()) as unknown
+      if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
+      const dataSource = await Cesium.GeoJsonDataSource.load(geojson as never, {
+        clampToGround: true,
+        stroke: strokeColor,
+        fill: fillColor,
+        strokeWidth: 2,
+        markerColor: strokeColor,
+      })
+      if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
+      ;(dataSource as unknown as { __gisWfsLayer?: WorkbenchLayerItem }).__gisWfsLayer = layer
+      await viewer.dataSources.add(dataSource)
+      wfsDataSourceMap.set(key, { dataSource, layer, signature: info.signature })
+      loadedWfsCount.value = wfsDataSourceMap.size
+    } catch (err) {
+      if (controller.signal.aborted || seq !== wfsRefreshSeq || unmounted) return
+      loadErrors.value.push(
+        `矢量 WFS 图层「${layer.name}」加载失败：${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
+  }
+  if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
+  loadedWfsCount.value = wfsDataSourceMap.size
+  if (wfsDataSourceMap.size > 0) maybeFitOgcCamera()
+  viewer.scene.requestRender()
 }
 
 // ---------------------------------------------------------------------------
@@ -3208,6 +3503,8 @@ async function initScene() {
   engineLoading.value = false
   emit('ready')
   void refreshSceneLayers()
+  syncWmsImageryLayers()
+  void syncWfsLayers()
   void loadActiveGravity()
   void loadActiveGeology()
 }
@@ -3229,6 +3526,15 @@ watch(basemapMode, () => {
 })
 watch(sceneSignature, () => {
   if (ready.value) void refreshSceneLayers()
+})
+watch(wmsLayerSignature, () => {
+  if (ready.value) syncWmsImageryLayers()
+})
+watch(wmsOpacitySignature, () => {
+  if (ready.value) syncWmsOpacity()
+})
+watch(wfsLayerSignature, () => {
+  if (ready.value) void syncWfsLayers()
 })
 watch(gravityLayerSignature, () => {
   if (ready.value) void loadActiveGravity()
@@ -3404,10 +3710,16 @@ onBeforeUnmount(() => {
   geologyStyleGeneration += 1
   abortGravityRequests()
   abortGeologyRequests()
+  wfsAbort?.abort()
+  wfsAbort = null
   stopGravityPlayback()
   clearGravityPlayTimer()
   gravityPick.value = null
   gravityFrameCache.clear()
+  wmsImageryMap.clear()
+  wfsDataSourceMap.clear()
+  loadedWmsCount.value = 0
+  loadedWfsCount.value = 0
   clearHighlight()
   removeGeologyDebugHandle()
   teardownGeology()
@@ -3542,7 +3854,7 @@ defineExpose({
     >
       <div class="gis-scene-empty-title text-sm font-semibold text-cyan-200">暂无可预览的三维场景图层</div>
       <p class="mt-1.5 mb-0">
-        当前没有可见的三维场景图层。请在左侧勾选地形、3D Tiles、重力数据或地质模型图层，或切回 OpenLayers 查看二维图层。
+        当前没有可见的图层。请在左侧勾选栅格/矢量（WMS/WMTS、WFS）、地形、3D Tiles、重力数据或地质模型图层。
       </p>
       <div v-if="showSwitchOpenLayers" class="mt-3 flex justify-center">
         <button
