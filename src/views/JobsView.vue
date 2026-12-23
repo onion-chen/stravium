@@ -872,7 +872,7 @@ onMounted(async () => {
     </NModal>
 
     <!-- Job Detail Drawer -->
-    <NDrawer v-model:show="detailDrawerShow" :width="520" placement="right">
+    <NDrawer v-model:show="detailDrawerShow" width="min(520px, 100vw)" placement="right">
       <NDrawerContent :title="activeJob ? `任务详情 · #${activeJob.id}` : '任务详情'" closable>
         <div v-if="activeJob" class="space-y-4">
           <div class="space-y-1.5">

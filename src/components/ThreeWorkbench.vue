@@ -1233,8 +1233,7 @@ defineExpose({
       </div>
       <div class="state-title">暂无可预览的三维模型</div>
       <p class="state-desc">
-        当前没有可见的 Three.js 模型图层。请先在图层面板中勾选
-        <code>serviceType = three_model</code> 的图层，再查看三维预览。
+        当前没有可见的三维模型图层。请在左侧勾选三维模型或地质模型图层后再查看三维预览。
       </p>
       <div v-if="showSwitchOpenLayers" class="state-actions">
         <button

@@ -259,7 +259,7 @@ onMounted(() => {
     </NCard>
 
     <!-- 客户端接入指引 Drawer：默认关闭，点击「接入指引」后按需查看 -->
-    <NDrawer v-model:show="guideDrawerShow" :width="560" placement="right">
+    <NDrawer v-model:show="guideDrawerShow" width="min(560px, 100vw)" placement="right">
       <NDrawerContent title="客户端接入指引（QGIS / ArcGIS / Cesium）" closable>
         <div class="space-y-3" data-integration-guide>
           <p class="m-0 text-xs leading-relaxed text-slate-400">

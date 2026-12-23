@@ -3542,7 +3542,7 @@ defineExpose({
     >
       <div class="gis-scene-empty-title text-sm font-semibold text-cyan-200">暂无可预览的三维场景图层</div>
       <p class="mt-1.5 mb-0">
-        当前没有可见的地形、3D Tiles、重力数据或地质模型图层。请在左侧勾选 terrain / 3D Tiles / gravity_field / geology_model 图层后再查看 Cesium 场景。
+        当前没有可见的三维场景图层。请在左侧勾选地形、3D Tiles、重力数据或地质模型图层，或切回 OpenLayers 查看二维图层。
       </p>
       <div v-if="showSwitchOpenLayers" class="mt-3 flex justify-center">
         <button
@@ -4488,9 +4488,9 @@ defineExpose({
       </div>
     </div>
 
-    <!-- Bottom hint（有播放器时让位给播放器；gravity 文案自适应） -->
+    <!-- Bottom hint（有播放器或无可见三维图层时隐藏；gravity 文案自适应） -->
     <div
-      v-if="ready && !gravityTimeVarying"
+      v-if="ready && hasVisible3dLayers && !gravityTimeVarying"
       class="gis-scene-hint pointer-events-none absolute bottom-2 right-2 z-10 rounded border border-cyan-500/20 bg-[#0b1120]/80 px-2 py-1 font-mono-code text-[10px] text-slate-400 shadow"
     >
       {{ sceneHintText }}

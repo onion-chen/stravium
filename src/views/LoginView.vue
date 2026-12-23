@@ -145,8 +145,8 @@ onBeforeUnmount(() => {
         <h1 class="m-0 text-2xl font-semibold text-slate-50 tracking-tight">
           GIS 数据处理控制台
         </h1>
-        <p class="m-0 mt-1.5 text-sm text-slate-400">
-          矢量 · 影像 · 地形 · 三维模型 · 重力数据与 OGC 服务编排平台
+        <p class="m-0 mt-1.5 text-xs sm:text-sm text-slate-400">
+          矢量 · 栅格 · 地形 · 三维模型 · 重力与地质模型编排平台
         </p>
       </div>
 

@@ -58,7 +58,7 @@ const darkThemeOverrides: GlobalThemeOverrides = {
     textColor1: '#f1f5f9',
     textColor2: '#cbd5e1',
     textColor3: '#94a3b8',
-    placeholderColor: '#64748b',
+    placeholderColor: '#7c8fa8',
   },
   Layout: {
     color: '#070b14',

@@ -1448,12 +1448,12 @@ defineExpose({
 
     <!-- Bottom-right WGS84 coordinate readout -->
     <div
-      class="absolute bottom-2 right-2 z-10 rounded bg-[#0b1120]/90 px-2.5 py-1 text-[11px] font-mono-code text-cyan-300 shadow-lg border border-cyan-500/25"
+      class="absolute bottom-2 right-2 z-10 max-w-[calc(100%-130px)] truncate rounded bg-[#0b1120]/90 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-mono-code text-cyan-300 shadow-lg border border-cyan-500/25"
     >
       <template v-if="cursorCoord">
-        WGS84 // {{ cursorCoord.lng.toFixed(5) }}, {{ cursorCoord.lat.toFixed(5) }}
+        <span class="hidden sm:inline">WGS84 // </span>{{ cursorCoord.lng.toFixed(5) }}, {{ cursorCoord.lat.toFixed(5) }}
       </template>
-      <template v-else>WGS84 // --.-----, --.-----</template>
+      <template v-else><span class="hidden sm:inline">WGS84 // </span>--.-----, --.-----</template>
     </div>
   </div>
 </template>

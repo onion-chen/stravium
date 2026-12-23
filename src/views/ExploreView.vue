@@ -35,9 +35,9 @@ import { copyText, parseBbox, toAbsoluteUrl } from '@/utils/format'
 import { CATEGORY_LABELS, normalizeServiceVersion } from '@/utils/gisMeta'
 import {
   PREVIEW_ENGINE_OPTIONS,
-  countPreviewEngineLayers,
   previewEngineLabel,
   recommendedEngineForLayers,
+  recommendedPreviewEngine,
   type PreviewEngine,
 } from '@/utils/previewEngine'
 
@@ -125,12 +125,46 @@ function toggleLayerOptions(id: number) {
   expandedLayerIds[key] = !expandedLayerIds[key]
 }
 
+function isLayerRenderableInEngine(
+  layer: { serviceType: OpenGisLayer['serviceType'] },
+  engine: PreviewEngine,
+): boolean {
+  if (engine === 'openlayers') {
+    return (
+      layer.serviceType === 'wms_wmts' ||
+      layer.serviceType === 'wfs' ||
+      layer.serviceType === 'mvt'
+    )
+  }
+  if (engine === 'cesium') {
+    return (
+      layer.serviceType === 'terrain' ||
+      layer.serviceType === '3dtiles' ||
+      layer.serviceType === 'gravity_field' ||
+      layer.serviceType === 'geology_model'
+    )
+  }
+  return layer.serviceType === 'three_model' || layer.serviceType === 'geology_model'
+}
+
+function unsupportedEngineHint(layer: OpenGisLayer): string {
+  if (layer.serviceType === 'geology_model') return '仅 3D 引擎'
+  return `仅 ${previewEngineLabel(recommendedPreviewEngine(layer.serviceType))}`
+}
+
 function layerCardClass(layer: OpenGisLayer): string {
+  const supported = isLayerRenderableInEngine(layer, activeEngine.value)
   const visible = Boolean(layerState[String(layer.id)]?.visible)
   if (isLight.value) {
+    if (!supported) {
+      return 'bg-slate-100/80 border-slate-200/80 opacity-60'
+    }
     return visible
       ? 'bg-cyan-50/50 border-cyan-500/45'
       : 'bg-white border-slate-200 opacity-75 hover:opacity-100'
+  }
+  if (!supported) {
+    return 'bg-[#0d1526]/60 border-slate-800/80 opacity-60'
   }
   return visible
     ? 'bg-cyan-950/30 border-cyan-400/40'
@@ -199,8 +233,13 @@ const hasGeologyThreeLayers = computed(() =>
 const recommendedEngine = computed<PreviewEngine>(() => recommendedEngineForLayers(workbenchLayers.value))
 const activeEngine = computed<PreviewEngine>(() => selectedEngine.value ?? recommendedEngine.value)
 
-/** 三引擎按钮直接展示各自可用图层数（按 serviceType 互斥归属，与显隐无关）。 */
-const engineCounts = computed(() => countPreviewEngineLayers(openLayers.value))
+/** 三引擎按钮直接展示各自当前实际可渲染的图层数（与下方 Workbench 过滤条件严格一致）。 */
+const engineCounts = computed(() => ({
+  openlayers: openLayers.value.filter((layer) => isLayerRenderableInEngine(layer, 'openlayers'))
+    .length,
+  cesium: openLayers.value.filter((layer) => isLayerRenderableInEngine(layer, 'cesium')).length,
+  three: openLayers.value.filter((layer) => isLayerRenderableInEngine(layer, 'three')).length,
+}))
 const engineOptions = computed(() =>
   PREVIEW_ENGINE_OPTIONS.map((option) => ({
     ...option,
@@ -311,20 +350,20 @@ onMounted(() => {
   <div class="h-screen w-screen flex flex-col tech-canvas overflow-hidden">
     <!-- Top Bar -->
     <header
-      class="h-16 px-5 bg-[#0a1020]/90 backdrop-blur-md border-b border-cyan-500/20 flex items-center justify-between shrink-0"
+      class="min-h-16 px-3 sm:px-5 py-2 bg-[#0a1020]/90 backdrop-blur-md border-b border-cyan-500/20 flex items-center justify-between gap-2 sm:gap-4 shrink-0"
     >
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
         <div
-          class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-300 flex items-center justify-center shadow-[0_0_16px_rgba(34,211,238,0.2)]"
+          class="w-9 h-9 shrink-0 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-300 flex items-center justify-center shadow-[0_0_16px_rgba(34,211,238,0.2)]"
         >
           <NIcon size="20"><GlobeOutline /></NIcon>
         </div>
-        <div>
-          <div class="text-sm font-semibold text-slate-100 tracking-wide">
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-semibold text-slate-100 tracking-wide truncate">
             公开图层与 3D 服务浏览
           </div>
           <div
-            class="text-xs"
+            class="hidden md:block text-xs truncate"
             :class="isLight ? 'text-slate-500' : 'text-cyan-300/80'"
           >
             支持 OGC 图层叠加、点击属性查询与 OpenLayers / Cesium / Three.js 三引擎预览
@@ -332,7 +371,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <NButton
           size="small"
           secondary
@@ -345,13 +384,26 @@ onMounted(() => {
           </template>
           <span class="hidden sm:inline">{{ isLight ? '深色主题' : '白色主题' }}</span>
         </NButton>
-        <NButton size="small" secondary :loading="loading" @click="fetchOpenLayers">
+        <NButton
+          size="small"
+          secondary
+          :loading="loading"
+          title="刷新目录"
+          aria-label="刷新目录"
+          @click="fetchOpenLayers"
+        >
           <template #icon><NIcon><RefreshOutline /></NIcon></template>
-          刷新目录
+          <span class="hidden sm:inline">刷新目录</span>
         </NButton>
-        <NButton size="small" type="primary" @click="router.push('/')">
+        <NButton
+          size="small"
+          type="primary"
+          title="进入控制台"
+          aria-label="进入控制台"
+          @click="router.push('/')"
+        >
           <template #icon><NIcon><SettingsOutline /></NIcon></template>
-          进入控制台
+          <span class="hidden sm:inline">进入控制台</span>
         </NButton>
       </div>
     </header>
@@ -458,6 +510,7 @@ onMounted(() => {
                     <NCheckbox
                       v-if="layerState[String(layer.id)]"
                       v-model:checked="layerState[String(layer.id)].visible"
+                      :aria-label="layer.name"
                       class="min-w-0 flex-1"
                     >
                       <span
@@ -472,9 +525,17 @@ onMounted(() => {
                       <NButton
                         quaternary
                         size="tiny"
-                        title="定位到图层范围"
-                        aria-label="定位到图层范围"
-                        :disabled="!resolveLayerBbox(layer)"
+                        :title="
+                          activeEngine === 'three'
+                            ? 'Three.js 模式按模型包围盒自动居中，不支持地理坐标定位'
+                            : '定位到图层范围'
+                        "
+                        :aria-label="
+                          activeEngine === 'three'
+                            ? 'Three.js 模式不支持地理坐标定位'
+                            : '定位到图层范围'
+                        "
+                        :disabled="activeEngine === 'three' || !resolveLayerBbox(layer)"
                         @click="locateLayer(layer)"
                       >
                         <template #icon><NIcon size="14"><LocateOutline /></NIcon></template>
@@ -509,13 +570,25 @@ onMounted(() => {
                         :service-version="layer.serviceVersion"
                       />
                       <span
-                        class="truncate text-[11px] font-mono-code text-slate-500"
+                        v-if="!isLayerRenderableInEngine(layer, activeEngine)"
+                        class="shrink-0 rounded border px-1 py-0.5 text-[10px] leading-none"
+                        :class="
+                          isLight
+                            ? 'border-amber-600/35 bg-amber-50 text-amber-800'
+                            : 'border-amber-400/35 bg-amber-500/10 text-amber-300'
+                        "
+                      >
+                        {{ unsupportedEngineHint(layer) }}
+                      </span>
+                      <span
+                        v-else
+                        class="truncate text-[11px] font-mono-code text-slate-400"
                         :title="layer.slug"
                       >
                         {{ layer.slug }}
                       </span>
                     </div>
-                    <span class="text-[10px] font-mono-code text-slate-500 shrink-0">
+                    <span class="text-[10px] font-mono-code text-slate-400 shrink-0">
                       <template
                         v-if="
                           supportsOpacity(layer) &&
@@ -537,7 +610,7 @@ onMounted(() => {
                       v-if="supportsOpacity(layer) && layerState[String(layer.id)]"
                       class="flex items-center gap-2"
                     >
-                      <span class="text-[11px] text-slate-500 shrink-0">透明度</span>
+                      <span class="text-[11px] text-slate-400 shrink-0">透明度</span>
                       <NSlider
                         v-model:value="layerState[String(layer.id)].opacity"
                         :min="0"
@@ -545,11 +618,11 @@ onMounted(() => {
                         :step="0.05"
                         class="flex-1"
                       />
-                      <span class="w-8 text-right text-[11px] font-mono-code text-slate-500 shrink-0">
+                      <span class="w-8 text-right text-[11px] font-mono-code text-slate-400 shrink-0">
                         {{ Math.round(layerState[String(layer.id)].opacity * 100) }}%
                       </span>
                     </div>
-                    <div class="text-[11px] font-mono-code text-slate-500">
+                    <div class="text-[11px] font-mono-code text-slate-400">
                       样式 v{{ layer.styleVersion }} · 缩放 z{{ layer.minZoom }}–{{ layer.maxZoom }}
                     </div>
                   </div>
