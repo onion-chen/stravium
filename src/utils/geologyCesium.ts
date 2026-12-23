@@ -37,7 +37,7 @@ import type {
 
 export const GEOLOGY_ZSCALE_MIN = 1
 export const GEOLOGY_ZSCALE_MAX = 5
-export const GEOLOGY_EXPLODE_MAX = 200
+export const GEOLOGY_EXPLODE_MAX = 2000
 export const GEOLOGY_GLOBE_OPACITY_MIN = 0.1
 export const GEOLOGY_GLOBE_OPACITY_MAX = 0.9
 export const GEOLOGY_DEFAULT_GLOBE_OPACITY = 0.35
@@ -143,22 +143,51 @@ export function createGeologyEnuFrame(
 }
 
 /**
- * 单层模型矩阵：`ENU * translate(0, explode, 0) * scale(1, zScale, 1)`。
- * - translate 在 scale 左侧：爆炸位移不随 Z-Scale 放大；
- * - 局部 +Y 即天向（glTF Y-up），因此爆炸沿竖直方向抬升，Z-Scale 只拉伸高度。
+ * 根据局部包围盒与 Z-Scale 自适应计算「分层剥离」滑块最大层间距离（米）。
+ */
+export function resolveGeologyPeelMax(
+  bboxEnu: GeologyEnuBbox | null | undefined,
+  zScale = 1,
+): number {
+  const safeZ = Number.isFinite(zScale) && zScale > 0 ? zScale : 1
+  if (!bboxEnu) return GEOLOGY_EXPLODE_MAX
+  const verticalSpan = Math.max(0, bboxEnu.maxY - bboxEnu.minY)
+  const horizontalSpan = Math.max(0, bboxEnu.maxX - bboxEnu.minX, bboxEnu.maxZ - bboxEnu.minZ)
+  const raw = Math.max(verticalSpan * safeZ * 2.5, horizontalSpan * 0.25)
+  return Math.max(500, Math.ceil(raw / 50) * 50)
+}
+
+/**
+ * 计算单层分层剥离天向位移（米）：自底向上逐层剥离，最底层贴合原位 0，上覆地层逐层沿天向抬升。
+ */
+export function computeGeologyStratumPeelOffset(
+  uiIndex: number,
+  totalCount: number,
+  stepMeters: number,
+): number {
+  const step = Number.isFinite(stepMeters) ? Math.max(0, stepMeters) : 0
+  if (totalCount <= 1 || step <= 0) return 0
+  return Math.max(0, totalCount - 1 - uiIndex) * step
+}
+
+/**
+ * 单层模型矩阵：`ENU * translate(0, 0, peelOffset) * scale(1, 1, zScale)`。
+ * - Cesium 内部会在 `modelMatrix` 右侧乘 `_axisCorrectionMatrix` 把 glTF Y-up 转为 ENU（+X 东, +Y 北, +Z 天），
+ *   因此平移与垂向缩放必须作用于 ENU 天向 `+Z`；
+ * - translate 在 scale 左侧：剥离间距不随 Z-Scale 放大。
  */
 export function buildGeologyModelMatrix(
   Cesium: CesiumModule,
   enuFrame: import('cesium').Matrix4,
-  explode: number,
+  peelOffset: number,
   zScale: number,
 ): import('cesium').Matrix4 {
   const translate = Cesium.Matrix4.fromTranslation(
-    new Cesium.Cartesian3(0, Number.isFinite(explode) ? explode : 0, 0),
+    new Cesium.Cartesian3(0, 0, Number.isFinite(peelOffset) ? peelOffset : 0),
     new Cesium.Matrix4(),
   )
   const scale = Cesium.Matrix4.fromScale(
-    new Cesium.Cartesian3(1, Number.isFinite(zScale) ? zScale : 1, 1),
+    new Cesium.Cartesian3(1, 1, Number.isFinite(zScale) ? zScale : 1),
     new Cesium.Matrix4(),
   )
   const local = Cesium.Matrix4.multiply(translate, scale, new Cesium.Matrix4())

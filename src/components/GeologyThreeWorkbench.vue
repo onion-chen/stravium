@@ -5,7 +5,7 @@
  * - 仅消费 visible !== false && serviceType === 'geology_model' 的图层；
  * - manifest.json → 分层 GLB（本地 ENU / glTF Y-up 原点加载，不做自动居中）；
  * - 样式上下文复用 loadGeologyRenderContext（图层 styleJson / 管理端方案 / 内置兜底）；
- * - 支持 scheme / solid 切换、单层显隐与透明度、垂直爆炸、Z-Scale、3D 钻孔柱；
+ * - 支持 scheme / solid 切换、单层显隐与透明度、分层剥离、Z-Scale、3D 钻孔柱；
  * - 贴图按方案 / 覆盖项异步准备，失败自动降级为纯色并记录告警，不重载 GLB；
  * - 点击（pointerdown → pointerup 位移 ≤ 5px）射线拾取：优先钻孔柱，其次地层；
  * - 所有异步加载带 generation + AbortController 竞态保护；卸载 / 切换释放 GPU 资源。
@@ -153,6 +153,7 @@ const CAMERA_DIRECTION = new THREE.Vector3(0.95, 0.72, 1.25).normalize()
 const GRID_DIVISIONS = 20
 const Z_SCALE_MIN = 1
 const Z_SCALE_MAX = 5
+const PEEL_MAX = 3
 const BOREHOLE_RENDER_ORDER_BASE = 1000
 const WEBGL_ERROR_MESSAGE =
   '当前浏览器环境无法初始化 WebGL 渲染上下文，请检查浏览器图形加速设置后重试。'
@@ -1117,8 +1118,86 @@ function resolveVerticalSpan(): number {
   return 0
 }
 
+function resolveHorizontalSpan(): number {
+  const bounds = geologyManifestBounds(manifest.value)
+  if (bounds) {
+    const spanX = bounds.max[0] - bounds.min[0]
+    const spanZ = bounds.max[2] - bounds.min[2]
+    const maxSpan = Math.max(spanX, spanZ)
+    if (maxSpan > 0) return maxSpan
+  }
+  const box = computeGeometryBox()
+  if (box) {
+    const size = box.getSize(new THREE.Vector3())
+    const maxSpan = Math.max(size.x, size.z)
+    if (maxSpan > 0) return maxSpan
+  }
+  return 0
+}
+
 function explodeGap(): number {
-  return Math.max(0.5, resolveVerticalSpan() * 0.12)
+  const verticalSpan = resolveVerticalSpan()
+  const horizontalSpan = resolveHorizontalSpan()
+  return Math.max(5, verticalSpan * zScale.value * 0.65, horizontalSpan * 0.08)
+}
+
+const peelGapMeters = computed(() => explodeGap() * explode.value)
+
+const peelGapLabel = computed(() => {
+  const gap = peelGapMeters.value
+  if (gap <= 0) return '0 m'
+  return gap < 10 ? `${gap.toFixed(1)} m` : `${Math.round(gap)} m`
+})
+
+const canPeelTop = computed(() => rows.value.filter((row) => row.visible).length > 1)
+const canRestoreLayer = computed(() => rows.value.some((row) => !row.visible))
+
+function isStratumSolo(order: number): boolean {
+  const row = rows.value[order]
+  if (!row || !row.visible || rows.value.length <= 1) return false
+  return rows.value.every((item) => item.order === order || !item.visible)
+}
+
+function setStratumVisibility(order: number, visible: boolean): void {
+  const row = rows.value[order]
+  if (!row) return
+  row.visible = visible
+  const runtime = runtimeByOrder.get(order)
+  if (runtime) runtime.group.visible = visible
+  applyBoreholeRow(order)
+  if (!visible) clearPickForRow(order)
+}
+
+function peelTopStratum(): void {
+  const target = rows.value.find((row) => row.visible)
+  if (!target || !canPeelTop.value) return
+  setStratumVisibility(target.order, false)
+  renderNow()
+}
+
+function restoreNextStratum(): void {
+  const hidden = rows.value.filter((row) => !row.visible)
+  const target = hidden[hidden.length - 1]
+  if (!target) return
+  setStratumVisibility(target.order, true)
+  renderNow()
+}
+
+function resetAllPeeling(): void {
+  for (const row of rows.value) {
+    setStratumVisibility(row.order, true)
+  }
+  explode.value = 0
+  applyStratumTransforms()
+}
+
+function toggleStratumSolo(order: number): void {
+  if (rows.value.length <= 1) return
+  const solo = isStratumSolo(order)
+  for (const row of rows.value) {
+    setStratumVisibility(row.order, solo ? true : row.order === order)
+  }
+  renderNow()
 }
 
 function applyStratumTransforms(): void {
@@ -2455,7 +2534,7 @@ function onStratumOpacityInput(order: number, event: Event): void {
 function onExplodeInput(event: Event): void {
   const value = readRangeValue(event)
   if (value === null) return
-  explode.value = clamp01(value)
+  explode.value = Math.min(PEEL_MAX, Math.max(0, value))
   applyStratumTransforms()
 }
 
@@ -3305,23 +3384,55 @@ defineExpose({
 
           <section class="g3-section">
             <div class="g3-section-head">
-              <span class="g3-section-title">垂直爆炸</span>
-              <span class="g3-value" data-geology-explode-value>{{ explode.toFixed(2) }}</span>
+              <span class="g3-section-title">分层剥离</span>
+              <span class="g3-value" data-geology-explode-value>{{ peelGapLabel }}</span>
             </div>
             <input
               type="range"
               class="g3-range"
               min="0"
-              max="1"
-              step="0.01"
+              :max="PEEL_MAX"
+              step="0.05"
               :value="explode"
               data-geology-explode
-              aria-label="垂直爆炸系数"
+              aria-label="分层剥离间距"
               @input="onExplodeInput"
               @change="onExplodeInput"
             />
-            <div class="g3-range-scale" aria-hidden="true"><span>0</span><span>1</span></div>
-            <p class="g3-range-desc">按层序沿 +Y 方向拉开地层，钻孔柱保持原位。</p>
+            <div class="g3-range-scale" aria-hidden="true"><span>0</span><span>1×</span><span>2×</span><span>3×</span></div>
+            <div v-if="rows.length > 0" class="g3-peel-actions">
+              <button
+                type="button"
+                class="g3-inline-btn g3-peel-btn"
+                data-geology-peel-top
+                :disabled="!canPeelTop"
+                title="隐藏当前最顶层可见地层"
+                @click="peelTopStratum"
+              >
+                剥离顶层
+              </button>
+              <button
+                type="button"
+                class="g3-inline-btn g3-peel-btn"
+                data-geology-restore-layer
+                :disabled="!canRestoreLayer"
+                title="恢复最靠下的一层已隐藏地层"
+                @click="restoreNextStratum"
+              >
+                恢复一层
+              </button>
+              <button
+                type="button"
+                class="g3-inline-btn g3-peel-btn"
+                data-geology-reset-peel
+                :disabled="!canRestoreLayer && explode === 0"
+                title="恢复全部地层显示并归零剥离间距"
+                @click="resetAllPeeling"
+              >
+                全部还原
+              </button>
+            </div>
+            <p class="g3-range-desc">按层序沿垂向逐层拉开地层间距，钻孔柱保持原位。</p>
           </section>
 
           <section class="g3-section">
@@ -3342,7 +3453,7 @@ defineExpose({
               @change="onZScaleInput"
             />
             <div class="g3-range-scale" aria-hidden="true"><span>1×</span><span>5×</span></div>
-            <p class="g3-range-desc">同时缩放各地层组与钻孔柱的 Y 轴，保持空间对应；钻孔不参与爆炸。</p>
+            <p class="g3-range-desc">同时缩放各地层组与钻孔柱的 Y 轴，保持空间对应；钻孔不参与分层剥离。</p>
           </section>
 
           <section class="g3-section">
@@ -3407,6 +3518,18 @@ defineExpose({
                     >
                       {{ rowStatusLabel(row) }}
                     </span>
+                    <button
+                      v-if="rows.length > 1"
+                      type="button"
+                      class="g3-solo-btn"
+                      :class="{ 'is-active': isStratumSolo(row.order) }"
+                      :data-geology-stratum-solo="row.code"
+                      :title="isStratumSolo(row.order) ? '恢复显示全部地层' : '仅显示此地层'"
+                      :aria-pressed="isStratumSolo(row.order) ? 'true' : 'false'"
+                      @click.stop.prevent="toggleStratumSolo(row.order)"
+                    >
+                      独显
+                    </button>
                   </label>
                 </div>
                 <div class="g3-stratum-meta">
@@ -3461,7 +3584,7 @@ defineExpose({
             <p class="g3-range-desc">
               <template v-if="boreholesState === 'ready'">
                 已加载 {{ boreholeCount }} 个钻孔、{{ boreholeSegmentsCount }} 段分层；<code>depthTest=false</code>
-                透视显示，随地层显隐 / 透明度 / Z-Scale 联动，不参与爆炸。
+                透视显示，随地层显隐 / 透明度 / Z-Scale 联动，不参与分层剥离。
               </template>
               <template v-else-if="boreholesState === 'loading'">正在加载钻孔数据…</template>
               <template v-else-if="boreholesState === 'empty'">钻孔数据为空，未渲染钻孔柱。</template>
@@ -4696,6 +4819,54 @@ defineExpose({
   border-color: var(--g3-border-soft);
   background: var(--g3-panel-inset);
   color: var(--g3-text-faint);
+}
+
+.g3-peel-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 7px;
+}
+
+.g3-peel-btn {
+  padding: 0 4px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.g3-peel-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.g3-solo-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--g3-border-soft);
+  border-radius: 5px;
+  background: var(--g3-btn-bg);
+  color: var(--g3-text-faint);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.g3-solo-btn:hover {
+  border-color: var(--g3-border-strong);
+  color: var(--g3-text);
+}
+
+.g3-solo-btn.is-active {
+  border-color: var(--g3-border-strong);
+  background: var(--g3-accent-soft);
+  color: var(--g3-accent);
 }
 
 .g3-stratum-meta {

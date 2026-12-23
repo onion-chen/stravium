@@ -11,7 +11,7 @@
  * - v1.10 geology_model（钻孔地质模型）渲染：
  *   - manifest.json + boreholes.json + strata/*.glb，ENU 锚定（glTF Y-up → Cesium ENU）
  *   - 纯色 / 贴图 / 底色+花纹（CustomShader + TextureUniform），贴图失败自动降级纯色
- *   - 逐层显隐 / 不透明度、垂直爆炸、Z-Scale、3D 钻孔柱、地表半透明、地下相机
+ *   - 逐层显隐 / 不透明度、分层剥离、Z-Scale、3D 钻孔柱、地表半透明、地下相机
  *   - 地层 / 钻孔柱点查（优先于重力与 3D Tiles），与既有行为互不干扰
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
@@ -61,6 +61,7 @@ import {
   buildGeologyManifestUrl,
   buildGeologyModelMatrix,
   computeGeologyCameraTarget,
+  computeGeologyStratumPeelOffset,
   createGeologyEnuFrame,
   createGeologyShader,
   formatGeologyNumber,
@@ -72,6 +73,7 @@ import {
   isGeologyPickModelMeta,
   loadGeologyTexturePixels,
   resolveGeologyOrigin,
+  resolveGeologyPeelMax,
   resolveStratumEnuBounds,
   type GeologyBoreholePickInfo,
   type GeologyPickState,
@@ -356,6 +358,16 @@ const geologyLayerName = ref('')
 const geologyDisplayMode = ref<GeologyDisplayMode>('scheme')
 const geologyZScale = ref(1)
 const geologyExplode = ref(0)
+const geologyBboxRef = ref<GeologyEnuBbox | null>(null)
+const geologyPeelMax = computed(() =>
+  resolveGeologyPeelMax(geologyBboxRef.value, geologyZScale.value),
+)
+const geologyCanPeelTop = computed(
+  () => geologyStrataUi.value.filter((item) => item.visible).length > 1,
+)
+const geologyCanRestoreLayer = computed(() =>
+  geologyStrataUi.value.some((item) => !item.visible),
+)
 const geologyBoreholesVisible = ref(true)
 const geologyGlobeOpacity = ref(GEOLOGY_DEFAULT_GLOBE_OPACITY)
 const geologyWarnings = ref<string[]>([])
@@ -2227,6 +2239,7 @@ function teardownGeology(): void {
   geologyEnuFrame = null
   geologyOrigin = null
   geologyBbox = null
+  geologyBboxRef.value = null
   geologyCameraFitKey = ''
   geologyManifestUrl = ''
   geologyLayerName.value = ''
@@ -2524,12 +2537,18 @@ function updateGeologyBoreholeStyles(): void {
 
 function updateGeologyModelMatrices(): void {
   if (!Cesium || !viewer || viewer.isDestroyed() || !geologyEnuFrame) return
+  const totalCount = geologyStrataRuntime.length
   for (const rt of geologyStrataRuntime) {
     if (!rt.model) continue
+    const offset = computeGeologyStratumPeelOffset(
+      rt.uiIndex,
+      totalCount,
+      geologyExplode.value,
+    )
     rt.model.modelMatrix = buildGeologyModelMatrix(
       Cesium,
       geologyEnuFrame,
-      geologyExplode.value,
+      offset,
       geologyZScale.value,
     )
   }
@@ -2626,12 +2645,17 @@ async function loadOneGeologyStratum(
   }
   // 3) 加载 GLB：forwardAxis=X / upAxis=Y 使 glTF (+X 东, +Y 上, -Z 北) 对齐 ENU
   try {
+    const offset = computeGeologyStratumPeelOffset(
+      rt.uiIndex,
+      geologyStrataRuntime.length,
+      geologyExplode.value,
+    )
     const model = await Cesium.Model.fromGltfAsync({
       url: rt.manifest.glbUrl,
       modelMatrix: buildGeologyModelMatrix(
         Cesium,
         geologyEnuFrame,
-        geologyExplode.value,
+        offset,
         geologyZScale.value,
       ),
       forwardAxis: Cesium.Axis.X,
@@ -2752,6 +2776,7 @@ async function loadActiveGeology(): Promise<void> {
     geologyEnuFrame = createGeologyEnuFrame(Cesium, origin)
     geologyBoreholes = boreholes
     geologyBbox = resolveGeologyEnuBbox(manifest, boreholes)
+    geologyBboxRef.value = geologyBbox
     geologyLayerName.value = layer.name || manifest.name || '地质模型'
     geologyDisplayMode.value = context.style.displayMode === 'solid' ? 'solid' : 'scheme'
     geologyZScale.value = clampNumber(
@@ -2898,7 +2923,63 @@ function onGeologyZScaleInput(event: Event): void {
 function onGeologyExplodeInput(event: Event): void {
   const value = Number((event.target as HTMLInputElement).value)
   if (!Number.isFinite(value)) return
-  geologyExplode.value = clampNumber(value, 0, GEOLOGY_EXPLODE_MAX)
+  geologyExplode.value = clampNumber(value, 0, geologyPeelMax.value)
+}
+
+function isGeologyStratumSolo(index: number): boolean {
+  const list = geologyStrataUi.value
+  const target = list[index]
+  if (!target || !target.visible || list.length <= 1) return false
+  return list.every((item, i) => i === index || !item.visible)
+}
+
+function setGeologyStratumVisibility(index: number, visible: boolean): void {
+  const rt = geologyStrataRuntime[index]
+  const ui = geologyStrataUi.value[index]
+  if (!rt || !ui) return
+  ui.visible = visible
+  if (rt.model) rt.model.show = visible && ui.opacity > 0.001
+}
+
+function peelTopGeologyStratum(): void {
+  const index = geologyStrataUi.value.findIndex((item) => item.visible)
+  if (index < 0 || !geologyCanPeelTop.value) return
+  setGeologyStratumVisibility(index, false)
+  updateGeologyBoreholeStyles()
+  viewer?.scene.requestRender()
+}
+
+function restoreNextGeologyStratum(): void {
+  const list = geologyStrataUi.value
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (!list[i].visible) {
+      setGeologyStratumVisibility(i, true)
+      updateGeologyBoreholeStyles()
+      viewer?.scene.requestRender()
+      return
+    }
+  }
+}
+
+function resetAllGeologyPeeling(): void {
+  for (let i = 0; i < geologyStrataUi.value.length; i += 1) {
+    setGeologyStratumVisibility(i, true)
+  }
+  geologyExplode.value = 0
+  updateGeologyModelMatrices()
+  updateGeologyBoreholeStyles()
+  viewer?.scene.requestRender()
+}
+
+function toggleGeologyStratumSolo(index: number): void {
+  const list = geologyStrataUi.value
+  if (list.length <= 1) return
+  const solo = isGeologyStratumSolo(index)
+  for (let i = 0; i < list.length; i += 1) {
+    setGeologyStratumVisibility(i, solo ? true : i === index)
+  }
+  updateGeologyBoreholeStyles()
+  viewer?.scene.requestRender()
 }
 
 function onGeologyGlobeOpacityInput(event: Event): void {
@@ -4261,7 +4342,7 @@ defineExpose({
             </div>
           </div>
 
-          <!-- Z-Scale 与垂直爆炸 -->
+          <!-- Z-Scale 与分层剥离 -->
           <div class="gis-geology-section">
             <div class="gis-geology-section-head">
               <span>Z-Scale 垂直放大</span>
@@ -4279,13 +4360,13 @@ defineExpose({
               @input="onGeologyZScaleInput"
             >
             <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
-              仅拉伸局部 +Y（高度）方向；钻孔柱位置与长度同步缩放。
+              仅拉伸垂向（高度）方向；钻孔柱位置与长度同步缩放。
             </div>
           </div>
 
           <div class="gis-geology-section">
             <div class="gis-geology-section-head">
-              <span>垂直爆炸</span>
+              <span>分层剥离</span>
               <span class="gis-geology-muted font-mono-code text-[10px]" data-geology-explode-value>{{ geologyExplode.toFixed(0) }} m</span>
             </div>
             <input
@@ -4293,14 +4374,46 @@ defineExpose({
               class="gis-geology-range mt-1 w-full"
               data-geology-explode
               min="0"
-              :max="GEOLOGY_EXPLODE_MAX"
-              step="1"
-              aria-label="垂直爆炸位移"
+              :max="geologyPeelMax"
+              step="10"
+              aria-label="分层剥离间距"
               :value="geologyExplode"
               @input="onGeologyExplodeInput"
             >
+            <div v-if="geologyStrataCount > 0" class="gis-geology-peel-actions mt-1.5">
+              <button
+                type="button"
+                class="gis-geology-peel-btn"
+                data-geology-peel-top
+                :disabled="!geologyCanPeelTop"
+                title="隐藏当前最顶层可见地层"
+                @click="peelTopGeologyStratum"
+              >
+                剥离顶层
+              </button>
+              <button
+                type="button"
+                class="gis-geology-peel-btn"
+                data-geology-restore-layer
+                :disabled="!geologyCanRestoreLayer"
+                title="恢复最靠下的一层已隐藏地层"
+                @click="restoreNextGeologyStratum"
+              >
+                恢复一层
+              </button>
+              <button
+                type="button"
+                class="gis-geology-peel-btn"
+                data-geology-reset-peel
+                :disabled="!geologyCanRestoreLayer && geologyExplode === 0"
+                title="恢复全部地层显示并归零剥离间距"
+                @click="resetAllGeologyPeeling"
+              >
+                全部还原
+              </button>
+            </div>
             <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
-              沿局部 +Y（天向）逐层抬升地层模型，不移动钻孔柱。
+              按层序沿天向逐层拉开各覆盖地层间距，便于观察下伏地层结构，不移动钻孔柱。
             </div>
           </div>
 
@@ -4405,6 +4518,18 @@ defineExpose({
                     <span v-else-if="!stratum.loaded" class="gis-geology-muted">· 未加载</span>
                   </div>
                 </div>
+                <button
+                  v-if="geologyStrataCount > 1"
+                  type="button"
+                  class="gis-geology-solo-btn shrink-0"
+                  :class="{ 'is-active': isGeologyStratumSolo(index) }"
+                  :data-geology-stratum-solo="stratum.stratumCode"
+                  :title="isGeologyStratumSolo(index) ? '恢复显示全部地层' : '仅显示此地层'"
+                  :aria-pressed="isGeologyStratumSolo(index) ? 'true' : 'false'"
+                  @click="toggleGeologyStratumSolo(index)"
+                >
+                  独显
+                </button>
               </div>
               <div class="mt-1 flex items-center gap-2 pl-[22px]">
                 <span class="gis-geology-muted shrink-0 text-[10px]">不透明度</span>
@@ -5939,6 +6064,50 @@ html.light .gis-geology-warnings {
 
 .gis-geology-stratum-meta {
   color: var(--gg-muted);
+}
+
+.gis-geology-peel-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.gis-geology-peel-btn,
+.gis-geology-solo-btn {
+  border: 1px solid var(--gg-border-soft);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--gg-text);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.gis-geology-peel-btn {
+  height: 24px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.gis-geology-solo-btn {
+  height: 20px;
+  padding: 0 5px;
+  color: var(--gg-muted);
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.gis-geology-peel-btn:hover:not(:disabled),
+.gis-geology-solo-btn:hover,
+.gis-geology-solo-btn.is-active {
+  border-color: var(--gg-accent);
+  color: var(--gg-accent);
+}
+
+.gis-geology-peel-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .gis-geology-hint {
