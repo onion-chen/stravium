@@ -151,6 +151,16 @@ function parseQueryDatasetId(raw: unknown): number | null {
 
 const linkedQueryId = parseQueryDatasetId(route.query.datasetId)
 
+function parseQueryFolderId(raw: unknown): number | null {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return null
+  const id = Number(value.trim())
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+/** 从数据集页「钻孔建模」入口带入的默认数据集文件夹（仅上传模式生效）。 */
+const linkedFolderId = parseQueryFolderId(route.query.folderId)
+
 // ---------------- 向导与数据源状态 ----------------
 const step = ref(1)
 const mode = ref<WizardMode>(linkedQueryId !== null ? 'existing' : 'upload')
@@ -397,7 +407,7 @@ const paramSummaryText = computed(() => {
 function computeUploadCacheKey(): string {
   const file = selectedFile.value
   if (!file) return ''
-  return `${file.name}|${file.size}|${file.lastModified}|${datasetName.value.trim()}`
+  return `${file.name}|${file.size}|${file.lastModified}|${datasetName.value.trim()}|${linkedFolderId ?? ''}`
 }
 
 const canReuseUploaded = computed(
@@ -864,11 +874,15 @@ async function submit(): Promise<void> {
         form.append('name', nameForUpload)
         form.append('category', 'geology')
         form.append('file', fileForUpload as File)
-        const uploaded = await uploadDataset(form, (percent) => {
-          if (Number.isFinite(percent)) {
-            uploadProgress.value = Math.max(0, Math.min(100, Math.round(percent)))
-          }
-        })
+        const uploaded = await uploadDataset(
+          form,
+          (percent) => {
+            if (Number.isFinite(percent)) {
+              uploadProgress.value = Math.max(0, Math.min(100, Math.round(percent)))
+            }
+          },
+          linkedFolderId,
+        )
         const uploadedId = Number(uploaded?.id)
         if (!uploaded || !Number.isFinite(uploadedId) || uploadedId <= 0) {
           throw new Error('上传接口未返回有效的数据集 ID，请稍后重试')

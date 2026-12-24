@@ -15,14 +15,18 @@ import {
   NInput,
   NPagination,
   NSpace,
+  NSwitch,
+  type DataTableRowKey,
   type DataTableColumns,
 } from 'naive-ui'
 import {
+  ChevronForwardOutline,
   CloudUploadOutline,
   ConstructOutline,
   CubeOutline,
   EarthOutline,
   EyeOutline,
+  FolderOpenOutline,
   ImageOutline,
   InformationCircleOutline,
   LayersOutline,
@@ -34,17 +38,36 @@ import {
   SearchOutline,
   TrashOutline,
 } from '@vicons/ionicons5'
-import { deleteDataset, getDataset, listDatasets } from '@/api/datasets'
+import {
+  deleteDataset,
+  getDataset,
+  listDatasets,
+  moveDatasets,
+} from '@/api/datasets'
+import { fetchFolderTree } from '@/api/folders'
 import DatasetMetaDetails from '@/components/DatasetMetaDetails.vue'
 import DatasetUploadModal from '@/components/DatasetUploadModal.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import Extrude3dModal from '@/components/Extrude3dModal.vue'
+import FolderMoveModal from '@/components/FolderMoveModal.vue'
+import FolderTreePanel from '@/components/FolderTreePanel.vue'
 import JsonViewer from '@/components/JsonViewer.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import type { AssetCategory, DatasetStatus, GisDataset, GisJob } from '@/types/domain'
+import type {
+  AssetCategory,
+  DatasetStatus,
+  GisDataset,
+  GisFolderTreeResponse,
+  GisJob,
+} from '@/types/domain'
 import { dialog, message } from '@/utils/discrete'
 import { parseModel3dMeta } from '@/utils/datasetMeta'
 import { formatBbox, formatBytes, formatDateTime } from '@/utils/format'
+import {
+  buildFolderBreadcrumbs,
+  findFolderPath,
+  selectedFolderName,
+} from '@/utils/folders'
 import { CATEGORY_LABELS, DATASET_CATEGORY_PAGES } from '@/utils/gisMeta'
 import type { StudioToolKey } from '@/utils/studioTools'
 
@@ -131,6 +154,16 @@ const loading = ref(false)
 const items = ref<GisDataset[]>([])
 const total = ref(0)
 const uploadModalShow = ref(false)
+/** 逻辑文件夹目录（dataset 作用域，跨资产类别共用）。 */
+const folderTree = ref<GisFolderTreeResponse | null>(null)
+const folderLoading = ref(false)
+const folderError = ref('')
+/** null=全部，0=未分类，正整数=具体文件夹。 */
+const selectedFolderId = ref<number | null>(null)
+const includeSubfolders = ref(false)
+const checkedRowKeys = ref<DataTableRowKey[]>([])
+const batchMoveModalShow = ref(false)
+const batchMoving = ref(false)
 /** 地质模型不走上传统上传弹窗，页面主入口跳转到钻孔建模向导。 */
 const GEOLOGY_WIZARD_PATH = '/geo/modeling'
 
@@ -144,6 +177,7 @@ const extrudeDataset = ref<GisDataset | null>(null)
 
 const summary = reactive<StatusSummary>({ all: 0, ready: 0, processing: 0, failed: 0 })
 let lastQueryDatasetKey = ''
+let folderSeq = 0
 
 const query = reactive<{
   page: number
@@ -205,6 +239,39 @@ function chipCount(value: StatusChipValue): number {
 function isChipActive(value: StatusChipValue): boolean {
   return value === 'all' ? query.status === null : query.status === value
 }
+
+const folderBreadcrumbs = computed(() =>
+  buildFolderBreadcrumbs(folderTree.value, selectedFolderId.value),
+)
+
+/** 「包含子目录」仅在选中具体文件夹时可用；全部/未分类下固定关闭。 */
+const includeSubfoldersDisabled = computed(
+  () => selectedFolderId.value === null || selectedFolderId.value === 0,
+)
+
+/** 上传默认归属当前选中的 dataset 文件夹；全部/未分类时落入未分类根目录。 */
+const uploadFolderId = computed<number | null>(() =>
+  selectedFolderId.value !== null && selectedFolderId.value > 0
+    ? selectedFolderId.value
+    : null,
+)
+
+const uploadFolderName = computed(() => {
+  const selection = selectedFolderId.value
+  if (selection === null || selection === 0) return '未分类'
+  return selectedFolderName(folderTree.value, selection) || `文件夹 #${selection}`
+})
+
+const selectedDatasetIds = computed<number[]>(() =>
+  checkedRowKeys.value
+    .map((key) => Number(key))
+    .filter((id) => Number.isFinite(id)),
+)
+
+const batchMoveDescription = computed(
+  () =>
+    `把已选的 ${selectedDatasetIds.value.length} 个数据集移到目标文件夹，原文件不受影响。`,
+)
 
 const centerCoordText = computed(() => {
   const ds = activeDataset.value
@@ -320,15 +387,20 @@ const drawerWidth = 'min(540px, 100vw)'
 
 const columns: DataTableColumns<GisDataset> = [
   {
+    type: 'selection',
+    width: 42,
+    fixed: 'left',
+  },
+  {
     title: 'ID',
     key: 'id',
-    width: 80,
+    width: 68,
     render: (row) => h('span', { class: 'font-mono-code text-xs text-slate-400' }, `#${row.id}`),
   },
   {
     title: '数据集名称',
     key: 'name',
-    minWidth: 220,
+    minWidth: 180,
     ellipsis: { tooltip: true },
     render: (row) =>
       h(
@@ -342,9 +414,30 @@ const columns: DataTableColumns<GisDataset> = [
       ),
   },
   {
+    title: '所属目录',
+    key: 'folderName',
+    width: 100,
+    ellipsis: { tooltip: true },
+    render: (row) =>
+      h(
+        'span',
+        {
+          class: row.folderName ? 'text-xs text-slate-300' : 'text-xs text-slate-500',
+          'data-dataset-folder': row.folderName || '未分类',
+        },
+        row.folderName || '未分类',
+      ),
+  },
+  {
+    title: '状态',
+    key: 'status',
+    width: 88,
+    render: (row) => h(StatusBadge, { kind: 'datasetStatus', value: row.status }),
+  },
+  {
     title: 'SRID',
     key: 'srid',
-    width: 150,
+    width: 140,
     ellipsis: { tooltip: true },
     render: (row) =>
       h(
@@ -354,15 +447,9 @@ const columns: DataTableColumns<GisDataset> = [
       ),
   },
   {
-    title: '状态',
-    key: 'status',
-    width: 100,
-    render: (row) => h(StatusBadge, { kind: 'datasetStatus', value: row.status }),
-  },
-  {
     title: '更新时间',
     key: 'updatedAt',
-    width: 180,
+    width: 164,
     render: (row) =>
       h(
         'span',
@@ -373,7 +460,7 @@ const columns: DataTableColumns<GisDataset> = [
   {
     title: '操作',
     key: 'actions',
-    width: 340,
+    width: 336,
     fixed: 'right',
     render: (row) =>
       h(NSpace, { size: 'small' }, () => [
@@ -442,10 +529,25 @@ const columns: DataTableColumns<GisDataset> = [
   },
 ]
 
+/** 目录筛选参数：folderId=0 必须显式传递（未分类）；全部目录缺省不传。 */
+function currentFolderParams(): { folderId?: number; includeSubfolders?: boolean } {
+  const selection = selectedFolderId.value
+  if (selection === null) return {}
+  if (selection === 0) return { folderId: 0 }
+  return { folderId: selection, includeSubfolders: includeSubfolders.value }
+}
+
+function datasetRowKey(row: GisDataset): number {
+  return row.id
+}
+
 let listSeq = 0
 async function fetchList() {
   const seq = ++listSeq
   const cat = category.value
+  const folderParams = currentFolderParams()
+  const folderKey = JSON.stringify(folderParams)
+  checkedRowKeys.value = []
   loading.value = true
   try {
     const res = await listDatasets({
@@ -454,9 +556,16 @@ async function fetchList() {
       category: cat,
       status: query.status || undefined,
       q: query.q.trim() || undefined,
+      ...folderParams,
     })
-    // 路由已切换类别 / 已有更新的筛选请求时丢弃过期响应，避免六类之间串数据
-    if (seq !== listSeq || cat !== category.value) return
+    // 路由已切换类别 / 目录 / 已有更新的筛选请求时丢弃过期响应，避免六类之间串数据
+    if (
+      seq !== listSeq ||
+      cat !== category.value ||
+      folderKey !== JSON.stringify(currentFolderParams())
+    ) {
+      return
+    }
     items.value = res.list ?? []
     total.value = res.total ?? 0
   } catch {
@@ -470,14 +579,22 @@ let summarySeq = 0
 async function loadSummary() {
   const seq = ++summarySeq
   const cat = category.value
+  const folderParams = currentFolderParams()
+  const folderKey = JSON.stringify(folderParams)
   const [all, ready, processing, failed] = await Promise.allSettled([
-    listDatasets({ page: 1, size: 1, category: cat }),
-    listDatasets({ page: 1, size: 1, category: cat, status: 'ready' }),
-    listDatasets({ page: 1, size: 1, category: cat, status: 'processing' }),
-    listDatasets({ page: 1, size: 1, category: cat, status: 'failed' }),
+    listDatasets({ page: 1, size: 1, category: cat, ...folderParams }),
+    listDatasets({ page: 1, size: 1, category: cat, status: 'ready', ...folderParams }),
+    listDatasets({ page: 1, size: 1, category: cat, status: 'processing', ...folderParams }),
+    listDatasets({ page: 1, size: 1, category: cat, status: 'failed', ...folderParams }),
   ])
-  // 路由已切换到其他类型时丢弃过期结果，避免串页统计
-  if (seq !== summarySeq || cat !== category.value) return
+  // 路由已切换类别或目录时丢弃过期结果，避免串页统计
+  if (
+    seq !== summarySeq ||
+    cat !== category.value ||
+    folderKey !== JSON.stringify(currentFolderParams())
+  ) {
+    return
+  }
   const pickTotal = (result: PromiseSettledResult<{ total?: number }>): number =>
     result.status === 'fulfilled' ? result.value.total ?? 0 : 0
   summary.all = pickTotal(all)
@@ -486,9 +603,106 @@ async function loadSummary() {
   summary.failed = pickTotal(failed)
 }
 
+async function loadFolders() {
+  const seq = ++folderSeq
+  folderLoading.value = true
+  folderError.value = ''
+  try {
+    const res = await fetchFolderTree('dataset')
+    if (seq !== folderSeq) return
+    folderTree.value = res
+  } catch {
+    if (seq !== folderSeq) return
+    // 具体错误由 http 拦截器提示；目录面板展示可重试状态，不阻塞列表
+    folderError.value = '目录加载失败，请稍后重试'
+  } finally {
+    if (seq === folderSeq) folderLoading.value = false
+  }
+}
+
 function handleFilterChange() {
   query.page = 1
+  checkedRowKeys.value = []
   void fetchList()
+}
+
+function handleFolderSelect(id: number | null) {
+  if (selectedFolderId.value === id) return
+  selectedFolderId.value = id
+  // 每次切换目录都将「包含子目录」复位为默认关闭
+  includeSubfolders.value = false
+  query.page = 1
+  checkedRowKeys.value = []
+  void fetchList()
+  void loadSummary()
+}
+
+function handleIncludeSubfoldersChange(value: boolean) {
+  if (includeSubfoldersDisabled.value) return
+  if (includeSubfolders.value === value) return
+  includeSubfolders.value = value
+  query.page = 1
+  checkedRowKeys.value = []
+  void fetchList()
+  void loadSummary()
+}
+
+async function handleFoldersChanged() {
+  await loadFolders()
+  const selection = selectedFolderId.value
+  if (
+    selection !== null &&
+    selection > 0 &&
+    findFolderPath(folderTree.value?.tree, selection).length === 0
+  ) {
+    // 当前目录已被删除或移出可见树：回退「全部」
+    selectedFolderId.value = null
+    includeSubfolders.value = false
+    query.page = 1
+  }
+  // 目录 mutate 后重新拉取列表与状态统计（子目录移动可能影响 includeSubfolders 结果）
+  void fetchList()
+  void loadSummary()
+}
+
+function handleCheckedRowKeysChange(keys: DataTableRowKey[]) {
+  checkedRowKeys.value = keys
+}
+
+function openBatchMove() {
+  if (selectedDatasetIds.value.length === 0) return
+  batchMoveModalShow.value = true
+}
+
+async function handleBatchMoveConfirm(targetFolderId: number | null) {
+  const ids = selectedDatasetIds.value
+  if (ids.length === 0 || batchMoving.value) {
+    batchMoveModalShow.value = false
+    return
+  }
+  batchMoving.value = true
+  try {
+    const res = await moveDatasets(ids, targetFolderId)
+    message.success(`已移动 ${res?.moved ?? ids.length} 个数据集`)
+    batchMoveModalShow.value = false
+    checkedRowKeys.value = []
+    await Promise.all([loadFolders(), fetchList(), loadSummary()])
+    if (items.value.length === 0 && query.page > 1) {
+      // 整页数据集被移走后回退到最后一个有效页（当前目录已无数据则回第 1 页）
+      query.page = Math.max(1, Math.ceil(total.value / query.size))
+      await fetchList()
+    }
+  } catch {
+    // 错误提示由 http 拦截器统一展示；保留弹窗供用户重试或取消
+  } finally {
+    batchMoving.value = false
+  }
+}
+
+function refreshAll() {
+  void fetchList()
+  void loadSummary()
+  void loadFolders()
 }
 
 function applyStatusChip(value: StatusChipValue) {
@@ -496,11 +710,6 @@ function applyStatusChip(value: StatusChipValue) {
   if (query.status === nextStatus) return
   query.status = nextStatus
   handleFilterChange()
-}
-
-function refreshAll() {
-  void fetchList()
-  void loadSummary()
 }
 
 async function openDetail(row: GisDataset) {
@@ -561,7 +770,10 @@ function goWorkshop(dataset: GisDataset) {
 
 /** 打开独立的钻孔建模向导（页面主入口，不携带数据集）。 */
 function openGeologyWizard() {
-  void router.push({ path: GEOLOGY_WIZARD_PATH })
+  void router.push({
+    path: GEOLOGY_WIZARD_PATH,
+    query: uploadFolderId.value ? { folderId: String(uploadFolderId.value) } : undefined,
+  })
 }
 
 /** 从地质模型详情进入建模向导，并携带 datasetId 以便回显数据集/质检结果。 */
@@ -626,6 +838,12 @@ watch(category, () => {
   techExpandedNames.value = []
   detailDrawerShow.value = false
   uploadModalShow.value = false
+  batchMoveModalShow.value = false
+  checkedRowKeys.value = []
+  selectedFolderId.value = null
+  includeSubfolders.value = false
+  folderTree.value = null
+  folderError.value = ''
   items.value = []
   total.value = 0
   summary.all = 0
@@ -635,6 +853,7 @@ watch(category, () => {
   lastQueryDatasetKey = ''
   void fetchList().then(() => openDatasetFromQuery())
   void loadSummary()
+  void loadFolders()
 })
 
 watch(
@@ -646,16 +865,20 @@ watch(
 )
 
 onMounted(async () => {
-  await Promise.all([fetchList(), loadSummary()])
+  await Promise.all([fetchList(), loadSummary(), loadFolders()])
   await openDatasetFromQuery()
 })
 
 /** 空态提示：地质模型页面引导到钻孔建模向导，而非上传弹窗。 */
-const emptyStateHint = computed(() =>
-  category.value === 'geology'
+const emptyStateHint = computed(() => {
+  if (selectedFolderId.value !== null) {
+    const includeHint = selectedFolderId.value > 0 ? '、开启「包含子目录」' : ''
+    return `当前文件夹暂无${pageMeta.value.title}；可切换文件夹${includeHint}或调整筛选条件后重试`
+  }
+  return category.value === 'geology'
     ? '可切换状态或调整关键词，或点击右上角「钻孔建模」进入建模向导创建'
-    : `可切换状态或调整关键词，或点击右上角「上传${pageMeta.value.menuLabel}」创建`,
-)
+    : `可切换状态或调整关键词，或点击右上角「上传${pageMeta.value.menuLabel}」创建`
+})
 </script>
 
 <template>
@@ -801,51 +1024,140 @@ const emptyStateHint = computed(() =>
       </div>
     </NCard>
 
-    <!-- 数据集列表（筛选统一收敛在页头筛选栏，此处不再重复状态筛选器） -->
-    <NCard size="small" class="hud-card" data-tour="datasets-list">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-sm font-medium text-slate-200">数据集列表</span>
-        <span class="font-mono-code text-[11px] text-slate-500">
-          {{ CATEGORY_LABELS[category] }} · 当前筛选
-          <span class="tabular-nums text-slate-300">{{ total }}</span> 条
-        </span>
-      </div>
+    <!-- 逻辑文件夹目录（左）+ 数据集列表（右） -->
+    <div class="datasets-layout">
+      <FolderTreePanel
+        scope="dataset"
+        :selected-folder-id="selectedFolderId"
+        :tree="folderTree"
+        :loading="folderLoading"
+        :error="folderError"
+        @update:selected-folder-id="handleFolderSelect"
+        @changed="handleFoldersChanged"
+        @retry="loadFolders"
+      />
 
-      <div>
-        <NDataTable
-          :columns="columns"
-          :data="items"
-          :loading="loading"
-          :bordered="false"
-          :scroll-x="1070"
-          size="small"
-        >
-          <template #empty>
-            <EmptyState
-              :text="`暂无${pageMeta.title}`"
-              :hint="emptyStateHint"
-            />
-          </template>
-        </NDataTable>
-        <div class="datasets-pagination mt-4 flex justify-end">
-          <NPagination
-            v-model:page="query.page"
-            v-model:page-size="query.size"
-            :item-count="total"
-            :page-sizes="[10, 20, 50, 100]"
-            show-size-picker
-            show-quick-jumper
-            @update:page="fetchList"
-            @update:page-size="handleFilterChange"
-          />
+      <!-- 数据集列表（筛选统一收敛在页头筛选栏，此处不再重复状态筛选器） -->
+      <NCard size="small" class="hud-card min-w-0" data-tour="datasets-list">
+        <div class="mb-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-medium text-slate-200">数据集列表</span>
+              <span
+                v-if="checkedRowKeys.length > 0"
+                class="font-mono-code text-[11px] text-cyan-300"
+                data-selection-count
+              >
+                已选 <span class="tabular-nums">{{ checkedRowKeys.length }}</span> 项
+              </span>
+              <NButton
+                size="tiny"
+                secondary
+                type="info"
+                :disabled="checkedRowKeys.length === 0"
+                data-batch-move
+                @click="openBatchMove"
+              >
+                <template #icon><NIcon><FolderOpenOutline /></NIcon></template>
+                批量移动到文件夹
+              </NButton>
+            </div>
+            <span class="font-mono-code text-[11px] text-slate-500">
+              {{ CATEGORY_LABELS[category] }} · 当前筛选
+              <span class="tabular-nums text-slate-300">{{ total }}</span> 条
+            </span>
+          </div>
+
+          <div class="datasets-scope-bar">
+            <nav class="datasets-breadcrumb" aria-label="当前目录" data-folder-breadcrumb>
+              <template v-for="(crumb, index) in folderBreadcrumbs" :key="crumb.key">
+                <NIcon v-if="index > 0" size="12" class="datasets-crumb-sep">
+                  <ChevronForwardOutline />
+                </NIcon>
+                <button
+                  type="button"
+                  class="datasets-crumb"
+                  :class="{ 'is-current': crumb.current }"
+                  :aria-current="crumb.current ? 'page' : undefined"
+                  :title="crumb.label"
+                  :data-folder-crumb="crumb.targetFolderId === null ? 'all' : crumb.targetFolderId"
+                  @click="handleFolderSelect(crumb.targetFolderId)"
+                >
+                  {{ crumb.label }}
+                </button>
+              </template>
+            </nav>
+            <div class="flex shrink-0 items-center gap-2">
+              <span
+                class="text-[11px] text-slate-500"
+                :class="{ 'opacity-60': includeSubfoldersDisabled }"
+              >
+                包含子目录
+              </span>
+              <NSwitch
+                :value="includeSubfolders"
+                :disabled="includeSubfoldersDisabled"
+                size="small"
+                aria-label="包含子目录"
+                data-include-subfolders
+                @update:value="handleIncludeSubfoldersChange"
+              />
+            </div>
+          </div>
         </div>
-      </div>
-    </NCard>
+
+        <div>
+          <NDataTable
+            :columns="columns"
+            :data="items"
+            :loading="loading"
+            :bordered="false"
+            :scroll-x="1120"
+            :row-key="datasetRowKey"
+            :checked-row-keys="checkedRowKeys"
+            size="small"
+            @update:checked-row-keys="handleCheckedRowKeysChange"
+          >
+            <template #empty>
+              <EmptyState
+                :text="`暂无${pageMeta.title}`"
+                :hint="emptyStateHint"
+              />
+            </template>
+          </NDataTable>
+          <div class="datasets-pagination mt-4 flex justify-end">
+            <NPagination
+              v-model:page="query.page"
+              v-model:page-size="query.size"
+              :item-count="total"
+              :page-sizes="[10, 20, 50, 100]"
+              show-size-picker
+              show-quick-jumper
+              @update:page="fetchList"
+              @update:page-size="handleFilterChange"
+            />
+          </div>
+        </div>
+      </NCard>
+    </div>
 
     <DatasetUploadModal
       v-model:show="uploadModalShow"
       :category="category"
+      :folder-id="uploadFolderId"
+      :folder-name="uploadFolderName"
       @success="handleUploadSuccess"
+    />
+
+    <FolderMoveModal
+      :show="batchMoveModalShow"
+      :tree="folderTree"
+      title="批量移动数据集"
+      :description="batchMoveDescription"
+      root-label="根目录（未分类）"
+      :loading="batchMoving"
+      @update:show="batchMoveModalShow = $event"
+      @confirm="handleBatchMoveConfirm"
     />
 
     <Extrude3dModal
@@ -1016,6 +1328,17 @@ const emptyStateHint = computed(() =>
               <NDescriptionsItem label="类别 category">
                 <StatusBadge kind="category" :value="activeDataset.category" />
               </NDescriptionsItem>
+              <NDescriptionsItem label="所属文件夹">
+                <span class="text-xs text-slate-200">
+                  {{ activeDataset.folderName || '未分类' }}
+                </span>
+                <span
+                  v-if="activeDataset.folderId"
+                  class="ml-2 font-mono-code text-[11px] text-slate-500"
+                >
+                  #{{ activeDataset.folderId }}
+                </span>
+              </NDescriptionsItem>
               <NDescriptionsItem label="状态">
                 <StatusBadge kind="datasetStatus" :value="activeDataset.status" />
               </NDescriptionsItem>
@@ -1111,12 +1434,106 @@ const emptyStateHint = computed(() =>
   max-width: 100%;
 }
 
+.datasets-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 1280px) {
+  .datasets-layout {
+    grid-template-columns: 274px minmax(0, 1fr);
+  }
+}
+
+.datasets-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--gis-border);
+}
+
+.datasets-breadcrumb {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  color: var(--gis-text-muted);
+}
+
+.datasets-crumb-sep {
+  flex: none;
+  color: var(--gis-text-muted);
+  opacity: 0.7;
+}
+
+.datasets-crumb {
+  max-width: 180px;
+  overflow: hidden;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--gis-text-secondary);
+  font-size: 11.5px;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.datasets-crumb:hover {
+  background: var(--gis-accent-soft);
+  color: var(--gis-accent);
+}
+
+.datasets-crumb:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.datasets-crumb.is-current {
+  color: var(--gis-text);
+  font-weight: 600;
+  cursor: default;
+}
+
+.datasets-crumb.is-current:hover {
+  background: transparent;
+  color: var(--gis-text);
+}
+
 /* 窄屏下分页器允许自身横向滚动，避免撑破页面宽度 */
 .datasets-pagination {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 2px;
+}
+
+/*
+ * 两栏布局下表格需要横向滚动；固定列在 Naive UI 默认会继承半透明的
+ * hover/selected 行背景，滚动时下方列文字会透出。这里给固定列铺不透明卡片底色，
+ * 再用主题强调色叠层模拟行高亮，保证固定操作列始终清晰遮挡底层内容。
+ */
+.datasets-view :deep(.n-data-table-td--fixed-left),
+.datasets-view :deep(.n-data-table-td--fixed-right) {
+  background-color: var(--gis-card) !important;
+}
+
+.datasets-view :deep(.n-data-table-tr:hover .n-data-table-td--fixed-left),
+.datasets-view :deep(.n-data-table-tr:hover .n-data-table-td--fixed-right),
+.datasets-view :deep(.n-data-table-tr--checked .n-data-table-td--fixed-left),
+.datasets-view :deep(.n-data-table-tr--checked .n-data-table-td--fixed-right) {
+  background-image: linear-gradient(var(--gis-accent-soft), var(--gis-accent-soft));
 }
 
 /* 新类别强调色：浅色主题下使用更深的文字色，保证白底对比度 */

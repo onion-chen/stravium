@@ -33,6 +33,7 @@ import {
   SparklesOutline,
 } from '@vicons/ionicons5'
 import { getDataset, listDatasets } from '@/api/datasets'
+import { fetchFolderTree } from '@/api/folders'
 import { createLayer, getLayer, updateLayer } from '@/api/layers'
 import { listGeologySchemes } from '@/api/geology'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
@@ -40,6 +41,7 @@ import { ApiError } from '@/types/api'
 import type {
   BboxTuple,
   GisDataset,
+  GisFolderTreeResponse,
   GisLayer,
   LayerVisibility,
   SaveLayerRequest,
@@ -47,6 +49,7 @@ import type {
 } from '@/types/domain'
 import type { GeologyScheme, GeologyStyleConfig } from '@/types/geology'
 import { message } from '@/utils/discrete'
+import { flattenFolderTree } from '@/utils/folders'
 import { copyText, extractMetaFields, parseBbox, toAbsoluteUrl } from '@/utils/format'
 import {
   buildServiceUrl,
@@ -106,6 +109,11 @@ const geologySchemeLoading = ref(false)
 const geologySchemeLoadError = ref('')
 let geologySchemesRequested = false
 
+/** 图层逻辑目录树（仅用于「所属文件夹」下拉；加载失败不阻塞编辑）。 */
+const folderTree = ref<GisFolderTreeResponse | null>(null)
+const folderTreeLoading = ref(false)
+const folderTreeError = ref('')
+
 const submitStyle = ref(false)
 let suppressStyleWatch = false
 let suppressGeologyStyleWatch = false
@@ -123,6 +131,8 @@ const form = reactive({
   name: '',
   slug: '',
   datasetId: null as number | null,
+  /** 所属图层文件夹 ID：0=未分类/根目录；正整数=具体文件夹。 */
+  folderId: 0 as number | null,
   serviceType: 'wms_wmts' as ServiceType,
   serviceVersion: DEFAULT_SERVICE_VERSION.wms_wmts,
   visibility: 'private' as LayerVisibility,
@@ -212,6 +222,62 @@ const datasetOptions = computed(() =>
     value: d.id,
   })),
 )
+
+/** 将未知值归一为文件夹 ID：仅正整数视为具体文件夹，其余（null/undefined/0/非法）归为未分类 0。 */
+function normalizeFolderId(raw: unknown): number {
+  const num =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && raw.trim() !== ''
+        ? Number(raw.trim())
+        : NaN
+  return Number.isInteger(num) && num > 0 ? num : 0
+}
+
+/** 解析 route.query.folderId：仅合法正整数生效，否则忽略（默认未分类）。 */
+function parseQueryFolderId(raw: unknown): number | null {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = String(value).trim()
+  if (!/^\d+$/.test(text)) return null
+  const num = Number(text)
+  return Number.isSafeInteger(num) && num > 0 ? num : null
+}
+
+/**
+ * 所属文件夹下拉：未分类（0）+ 目录树扁平化完整路径。
+ * 即使目录树加载失败或当前目录不在树中（如编辑旧数据/目录已被删），也为当前 folderId
+ * 追加兜底选项，保证回显且保存时不丢失原归属。
+ */
+const folderOptions = computed(() => {
+  const options: Array<{ label: string; value: number }> = [{ label: '未分类', value: 0 }]
+  for (const { node, path } of flattenFolderTree(folderTree.value?.tree)) {
+    options.push({
+      label: path.map((item) => item.name).join(' / '),
+      value: node.id,
+    })
+  }
+  const current = form.folderId
+  if (
+    typeof current === 'number' &&
+    current > 0 &&
+    !options.some((item) => item.value === current)
+  ) {
+    const knownName =
+      savedLayer.value && normalizeFolderId(savedLayer.value.folderId) === current
+        ? savedLayer.value.folderName
+        : null
+    options.push({
+      label: knownName ? `${knownName}（#${current}）` : `文件夹 #${current}`,
+      value: current,
+    })
+  }
+  return options
+})
+
+function handleFolderIdChange(value: number | null) {
+  form.folderId = typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
+}
 
 /** 未选择数据集时可选全部服务类型（含 three_model 与 gravity_field）；选择数据集后按类别限定 */
 const DEFAULT_ALLOWED_SERVICE_TYPES: ServiceType[] = [
@@ -600,6 +666,19 @@ async function loadReadyDatasets() {
   readyDatasets.value = res.list ?? []
 }
 
+/** 加载图层目录树；失败只展示行内提示，不阻塞表单编辑与保存。 */
+async function loadFolderTree() {
+  folderTreeLoading.value = true
+  folderTreeError.value = ''
+  try {
+    folderTree.value = await fetchFolderTree('layer')
+  } catch {
+    folderTreeError.value = '文件夹列表加载失败，暂时无法切换；当前选择仍会保留。'
+  } finally {
+    folderTreeLoading.value = false
+  }
+}
+
 async function handleDatasetChange(id: number | null, preserveServiceType = false) {
   if (id === null || id === undefined) {
     selectedDatasetDetail.value = null
@@ -640,6 +719,8 @@ async function loadLayer() {
     activeSection.value = 'basic'
     advancedOpen.value = false
     form.datasetId = data.datasetId
+    // 编辑时回显所属文件夹；目录树加载失败也不影响此值保留与保存
+    form.folderId = normalizeFolderId(data.folderId)
     form.serviceType = data.serviceType
     form.serviceVersion = normalizeServiceVersion(data.serviceType, data.serviceVersion)
     form.visibility = data.visibility
@@ -768,6 +849,8 @@ async function handleSave() {
       minZoom: form.minZoom,
       maxZoom: form.maxZoom,
       enabled: form.enabled,
+      // 更新时 0 表示移回根目录（未分类）；创建时 0/缺省即未分类
+      folderId: form.folderId ?? 0,
     }
 
     if (shouldSendStyle) {
@@ -793,6 +876,8 @@ async function handleSave() {
     if (isEdit.value) {
       result = await updateLayer(layerId.value, payload)
       savedLayer.value = result
+      // 返回 folderId 时以服务端为准；缺省（旧后端）保留当前所选，避免丢失归属
+      if (result.folderId !== undefined) form.folderId = normalizeFolderId(result.folderId)
       form.serviceType = result.serviceType
       form.serviceVersion = normalizeServiceVersion(result.serviceType, result.serviceVersion)
       styleRestoredFromServer.value = Boolean(result.styleJson)
@@ -809,6 +894,7 @@ async function handleSave() {
     } else {
       result = await createLayer(payload)
       savedLayer.value = result
+      if (result.folderId !== undefined) form.folderId = normalizeFolderId(result.folderId)
       form.serviceType = result.serviceType
       form.serviceVersion = normalizeServiceVersion(result.serviceType, result.serviceVersion)
       styleRestoredFromServer.value = Boolean(result.styleJson)
@@ -837,6 +923,14 @@ function handleCopyServiceUrl() {
 }
 
 onMounted(async () => {
+  // 新建时读取带入的目录（仅合法正整数）；目录树异步加载，失败不阻塞表单
+  if (!isEdit.value) {
+    const queryFolderId = parseQueryFolderId(route.query.folderId)
+    if (queryFolderId !== null) {
+      form.folderId = queryFolderId
+    }
+  }
+  void loadFolderTree()
   await loadReadyDatasets()
   if (isEdit.value) {
     await loadLayer()
@@ -907,7 +1001,7 @@ onMounted(async () => {
               @click="activeSection = 'basic'"
             >
               <span class="layer-segment-title">① 基础配置</span>
-              <span class="layer-segment-desc">数据集 · 名称 · 服务类型与版本</span>
+              <span class="layer-segment-desc">数据集 · 名称 · 文件夹 · 服务类型与版本</span>
             </button>
             <button
               v-if="hasStyleTab"
@@ -932,7 +1026,7 @@ onMounted(async () => {
             </button>
           </div>
 
-          <!-- ① 基础配置：默认首屏只露出 4 项核心字段 -->
+          <!-- ① 基础配置：默认首屏展示核心字段（关联数据集、图层名称、所属文件夹、服务类型与协议版本） -->
           <div
             v-show="activeSection === 'basic'"
             id="layer-panel-basic"
@@ -966,6 +1060,40 @@ onMounted(async () => {
                 placeholder="例如：全国主干河流"
                 :input-props="{ id: 'layer-name-input' }"
               />
+            </NFormItem>
+
+            <NFormItem
+              label="所属文件夹"
+              path="folderId"
+              :label-props="{ for: 'layer-folder-select' }"
+            >
+              <div class="w-full space-y-1.5">
+                <NSelect
+                  :value="form.folderId ?? 0"
+                  :options="folderOptions"
+                  :loading="folderTreeLoading"
+                  filterable
+                  clearable
+                  placeholder="未分类"
+                  :input-props="{ id: 'layer-folder-select' }"
+                  data-layer-folder-select
+                  @update:value="handleFolderIdChange"
+                />
+                <div
+                  v-if="folderTreeError"
+                  class="layer-folder-error"
+                  role="status"
+                  data-layer-folder-error
+                >
+                  <span>{{ folderTreeError }}</span>
+                  <NButton size="tiny" quaternary type="primary" @click="loadFolderTree">
+                    重试
+                  </NButton>
+                </div>
+                <div v-else class="layer-folder-hint">
+                  只修改图层所在的文件夹；选择「未分类」或清空即可放回最上层。
+                </div>
+              </div>
             </NFormItem>
 
             <NGrid :cols="2" :x-gap="12">
@@ -1025,17 +1153,17 @@ onMounted(async () => {
                 </p>
               </div>
               <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
-                <span>提交样式（保存后 styleVersion +1）</span>
+                <span>更新图层样式</span>
                 <NSwitch v-model:value="submitStyle" size="small" />
               </div>
             </div>
 
             <div v-if="isEdit" class="layer-style-hint">
               <template v-if="styleRestoredFromServer">
-                已从图层 styleJson 回显上次保存的受控样式；修改任意样式项将自动开启「提交样式」，保存后 styleVersion +1。
+                已加载上次保存的样式，修改后点击保存即可更新。
               </template>
               <template v-else>
-                暂无已保存样式可回显（styleJson 为空或无法解析），当前展示默认样式；修改任意样式项将自动开启「提交样式」。
+                当前为默认样式，修改后点击保存即可应用。
               </template>
             </div>
 
@@ -1099,9 +1227,7 @@ onMounted(async () => {
             </NGrid>
 
             <div class="text-xs text-slate-400 leading-relaxed">
-              保存并提交样式后，后端将生成安全 Mapnik XML 写入 RustFS 并递增
-              <code class="font-mono-code">styleVersion</code>，右侧预览地图自动以新
-              <code class="font-mono-code">?v={styleVersion}</code> 刷新瓦片。
+              保存样式后，右侧预览地图会自动刷新显示最新效果。
             </div>
             </template>
 
@@ -1116,17 +1242,17 @@ onMounted(async () => {
                   </p>
                 </div>
                 <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
-                  <span>提交地质样式（保存后 styleVersion +1）</span>
+                  <span>更新地质样式</span>
                   <NSwitch v-model:value="submitStyle" size="small" data-geology-submit-style />
                 </div>
               </div>
 
               <div v-if="isEdit" class="layer-style-hint" data-geology-style-hint>
                 <template v-if="geologyStyleRestoredFromServer">
-                  已从图层 styleJson 回显上次保存的地质样式；修改配色方案、显示模式或垂直夸张将自动开启「提交地质样式」。
+                  已加载上次保存的地质样式，修改后点击保存即可更新。
                 </template>
                 <template v-else>
-                  暂无已保存的地质样式可回显，当前使用默认值；保存后后端会初始化 style_json 并写入默认方案。
+                  当前使用默认配色方案，保存后将应用到图层。
                 </template>
               </div>
 
@@ -1147,11 +1273,10 @@ onMounted(async () => {
                   />
                   <div class="layer-hint layer-hint--inline">
                     <template v-if="selectedGeologyScheme">
-                      当前方案「{{ selectedGeologyScheme.name }}」：{{ selectedGeologyScheme.rules.length }} 条规则，按
-                      stratumCode → lithologyCode → matchKeywords → 兜底调色板匹配。
+                      当前方案「{{ selectedGeologyScheme.name }}」包含 {{ selectedGeologyScheme.rules.length }} 条配色规则，未匹配到的地层会自动分配默认颜色。
                     </template>
                     <template v-else>
-                      未选择具体方案时由服务端使用租户默认方案；规则未命中的新地层将自动使用兜底高区分度纯色。
+                      未选择时将使用默认配色方案，未匹配到的地层会自动分配默认颜色。
                     </template>
                   </div>
                   <NAlert v-if="geologySchemeLoadError" type="warning" :bordered="false" class="text-xs">
@@ -1189,11 +1314,7 @@ onMounted(async () => {
               </div>
 
               <div class="text-xs text-slate-400 leading-relaxed">
-                保存并提交地质样式后，后端将更新
-                <code class="font-mono-code">style_json</code> 并递增
-                <code class="font-mono-code">styleVersion</code>，不会生成 Mapnik XML；右侧 Three.js / Cesium 预览将以新
-                <code class="font-mono-code">?v={styleVersion}</code> 刷新 manifest、GLB 与贴图。已有
-                <code class="font-mono-code">layerOverrides</code> 将被保留。
+                保存后右侧预览会自动刷新，已单独调整过的地层样式会继续保留。
               </div>
             </template>
           </div>
@@ -1562,6 +1683,23 @@ onMounted(async () => {
 .layer-hint--inline {
   margin-top: 6px;
   margin-bottom: 8px;
+}
+
+.layer-folder-hint {
+  margin: 0;
+  color: var(--gis-text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.layer-folder-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--gis-health-warn-text);
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .layer-style-hint {

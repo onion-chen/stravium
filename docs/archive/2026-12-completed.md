@@ -205,3 +205,39 @@
   - 真实后端：重建 jar 后启动 8081（V7 迁移成功、`/ping` 3/3）；真实 Dashboard 单请求与指标一致（6/6 数据集）；真实 `/datasets/model_3d`、`/explore`（3 个真实公开 WMS→`OpenLayers (3)`/`Cesium (0)`/`Three.js (0)`、首屏 fit）、LayerEditor 绑定真实 layer 36 可用；未向真实库写入/上传/发布/提交任务。
 - **子任务实测**：asset-core 42/42（生产预览包，含 701–710 单体/3D Tiles/嵌套/缺省/非法、legacy kind、probe 单模型、上传链路、Jobs）；navigation 69/69（侧栏宽度矩阵/菜单顺序/图标差异/手动展开与跨断点、9 路由 390 无溢出、LayerEditor 7 默认/类别限定/版本、浅色徽标 6.12:1）；dashboard 8 场景 88 断言（含失败/部分畸形/竞态）；explore 覆盖 980/1024/1140/768/900/1280 深浅主题、隐藏首屏补 fit、仅中心/全球/乱序/无效 bbox、空态键盘可达、WMS/WFS/MVT/gravity/Three 回归（预期 404 仅为故意错误态）。
 - **遗留/说明**：① `.3ds` 前端按 TASKS 接受并提示分流，但当前控制面 `STANDALONE_MODEL_EXTENSIONS` 不含 `.3ds`（会走 `package_3dtiles`），而该 Worker 仅接受 `.zip/.glb/.gltf`，`.3ds` 实际入库需上游补齐；② `AUTO_JOB_BY_CATEGORY` 现为 `Partial` 且无 `model_3d` 项，model_3d 走 `model3dAutoJobType`；③ 服务版本前缀仍为 `Gravity 1.0`（协议标签保持，中文标签统一「重力数据」）；④ 真实库无 ready `model_3d`/`gravity_field` 数据集，相关详情/上传/Jobs 用 mock 验收；⑤ 本轮未改后端业务、地图服务与处理器。
+
+## 9. v1.12：逻辑文件夹管理（数据集与图层共用目录树）（2026-12-24）
+
+> 触发：控制面 V9 已落地逻辑文件夹管理（`/api/v1/admin/folders`，`scope=dataset|layer` 隔离；契约见主文档 **3.8**）。本轮完成前端全部内容，未改后端业务、地图服务与处理器。
+
+### 9.1 API 与类型层
+
+- [x] `src/types/domain.ts`：新增 `FolderScope`、`GisFolderView`、`GisFolderTreeNodeView`、`GisFolderTreeResponse`；`GisDataset` / `GisLayer` 增加 `folderId?`、`folderName?`；`CreateDatasetRequest` / `SaveLayerRequest` 增加 `folderId?`。
+- [x] 新增 `src/api/folders.ts`：`fetchFolderTree(scope)`、`createFolder`、`updateFolder`、`deleteFolder`；删除可按需传 `silentError`，供调用方自行展示后端 `40901` 文案。
+- [x] `src/api/datasets.ts`：列表查询增加 `folderId?`、`includeSubfolders?`，新增 `fetchDatasets` 别名；新增 `updateDataset`（`PATCH /datasets/{id}`）、`moveDatasets`（`POST /datasets/move`）；`createDataset` / `uploadDataset` 支持 `folderId`（上传为 multipart 字段）。
+- [x] `src/api/layers.ts`：列表查询增加 `folderId?`、`includeSubfolders?`，新增 `fetchLayers` 别名与 `moveLayers`（`POST /layers/move`）；`SaveLayerRequest.folderId` 经 `createLayer` / `updateLayer` 传递。
+- [x] 新增 `src/utils/folders.ts`：目录树扁平化、路径/子树查询、目标选项生成（移动文件夹时排除自身及子孙）、面包屑/路径标签等纯函数。
+
+### 9.2 通用目录组件与数据集管理
+
+- [x] 新增 `FolderTreePanel.vue` + `FolderTreeItem.vue`：支持 `scope: 'dataset' | 'layer'`；固定「全部」「未分类」入口、多级树（`totalItemCount` 角标、展开/收起、当前项高亮）、根目录新建与节点菜单（新建子文件夹/重命名/移动到…/删除）。
+- [x] 新增 `FolderMoveModal.vue`：目标文件夹搜索下拉（完整路径、根目录/未分类选项）；移动文件夹时排除自身及子孙；批量移动默认根目录，确认后按 `folderId`（根为 `null`）提交。
+- [x] 非空删除：删除前不预判；后端 `409/40901` 时以「无法删除文件夹」弹窗原样展示后端 message（含子文件夹/数据集/图层场景），不误删节点、不弹成功 toast；成功删除当前选中目录后回退「全部」。
+- [x] `DatasetsView.vue`：改为左侧目录树 + 右侧列表（`xl` 两栏 274px + 列表，窄屏单栏）；列表请求传 `folderId`（`0` 显式传未分类，不误丢）与 `includeSubfolders`；面包屑可点击切换；「包含子目录」默认关闭、仅具体文件夹可用、切目录复位；表格勾选后「批量移动到文件夹」（含移回根目录/未分类、整页移空回退有效页）；新增「所属目录」列与详情「所属文件夹」；空态/加载/错误重试/请求竞态处理；上传弹窗展示归属并带入当前选中 `folderId`（全部/未分类不传）。
+- [x] `DatasetUploadModal.vue`：新增 `folderId` / `folderName` 入参；预签名登记 JSON 带 `folderId`；后端直传 / `local` 降级 multipart 均携带 `folderId`；归属文案随当前目录变化。
+- [x] `GeologyWizardView.vue`：数据集页「钻孔建模」入口带入当前 `folderId`，上传分支透传到 `uploadDataset`（保持原探测/建模链路）。
+
+### 9.3 图层发布管理与图层编辑
+
+- [x] `LayersView.vue`：同款「左侧目录树 + 右侧列表」（`xl` 两栏 280px + 列表）；列表 `folderId`/`includeSubfolders`、面包屑、默认关闭且按目录复位的「包含子目录」开关；表格勾选批量移动（`POST /layers/move`，含根目录 `folderId=null`）；新增「所属目录」列；新建图层在当前选中具体文件夹时跳转 `/layers/new?folderId=...`；目录变更/删除图层后刷新树计数，当前目录不存在时回退「全部」。
+- [x] `LayerEditorView.vue`：基础配置新增「所属文件夹」可搜索下拉（`fetchFolderTree('layer')`，未分类 + 完整路径，编辑回显，加载失败不阻塞保存并保留当前选择）；新建读取 `?folderId=` 带入默认值；创建/更新载荷带 `folderId`（更新时 `0` 移回未分类，避免传 `null` 仍保留原目录的后端语义）；创建/更新成功后同步返回的 `folderId`。
+
+### 9.4 验收与证据
+
+- **类型/构建**：`vue-tsc --noEmit` exit 0；`corepack pnpm build` exit 0（约 17–20s，仅既有大 chunk 提示；日志 `logs/e2e/v112-folders/build.log`）。
+- **API 契约核对（真实后端 V9，27/27）**：路径/参数/请求体、scope 隔离、`folderId=0`、`includeSubfolders`、批量移动 `folderId` 省略/null/0、非空/重名/环路/深度/作用域 `40901`/`40001` 语义、上传 multipart `folderId`、图层 `PUT` 改 `folderId=0` 等与后端源码及实测一致；证据 `api-contract-checks.cjs`、`api-checks.log`、`api-checks-report.json`。
+- **数据集页 UI（真实后端，17/17，20 张截图）**：目录树固定入口计数、多级新建、重名 `40901` 回显、重命名、移动文件夹（root→dest→根目录，层级/面包屑更新）、非空删除 `40901` 弹窗、空目录删除回退；面包屑三级可点击、`includeSubfolders` 默认关/开启/切目录复位/全部与未分类禁用；批量移动载荷（dest `folderId` / 根 `null`）；上传预签名路径 `folderId` 与 local 降级 multipart `folderId`、全部目录不传；1440/1280 两栏、1024/390 单栏无横向溢出、暗/浅色主题；无 console/pageerror/HTTP 异常、无真实资产误写。证据 `ui-datasets.log`、`ui-datasets-report.json`、`shots/datasets-*.png`。
+- **图层页 + 编辑器 UI（真实后端，17/17，20 张截图）**：同等目录树/面包屑/开关/重命名/移动/`40901` 能力；批量移动 `{"ids":[58],"folderId":80}` 与根 `null`；真实创建临时图层（`POST /layers` 载荷 `folderId`）并 3 次 `PUT` 修改目录（目标目录/未分类/移入 root），真实 GET 回读一致；列表回显所属目录；删除含图层目录 `40901` 提示；清理后真实计数恢复；固定操作列铺不透明底色（选中/悬停无透字）；布局与主题断言通过。证据 `ui-layers.log`、`ui-layers-report.json`、`shots/layers-*.png`。
+- **纯函数**：目录树扁平化/路径/子树排除/选项/面包屑/未分类与缺失目录回退 9/9。
+- **真实环境与清理**：控制面 V9 运行于 8081、5173 dev 正常；验证期间仅在真实库创建名称带 `__e2e_tmp_` 前缀的临时文件夹与 1 个临时图层并在结束前全部删除，基线恢复为数据集 `13/13`、图层 `12/12`、两 scope 目录树为空；复跑说明见 `logs/e2e/v112-folders/README.md`。
+- **备注**：数据集/图层目录 `POST`/`PATCH` 返回的计数恒为 0，前端不以此更新树，变更后均重拉 tree；根目录移动统一用 `moveToRoot:true`（文件夹）/`folderId:null`（批量数据集与图层）/`folderId:0`（图层 PUT）。外部 Google Fonts 在本机网络的 `ERR_ABORTED` 属既有外部资源请求，与功能及控制台业务错误无关。

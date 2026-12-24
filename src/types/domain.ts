@@ -48,6 +48,39 @@ export type ServiceType =
 export type PreviewEngine = 'openlayers' | 'cesium' | 'three'
 export type BboxTuple = [number, number, number, number]
 
+/** 逻辑文件夹作用域：数据集与图层共用一套目录树，按 scope 隔离（v1.12）。 */
+export type FolderScope = 'dataset' | 'layer'
+
+/** 逻辑文件夹视图（GET /api/v1/admin/folders/tree、POST/PATCH 响应）。 */
+export interface GisFolderView {
+  id: number
+  tenantId: number
+  scope: FolderScope
+  parentId: number | null
+  name: string
+  /** 物化路径（如 `/1/2/`），用于定位目录层级而非展示名称。 */
+  path: string
+  depth: number
+  sortOrder: number
+  /** 直属当前文件夹的数据集/图层数量。 */
+  itemCount: number
+  /** 当前文件夹及所有子目录的数据集/图层总数（树角标使用）。 */
+  totalItemCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface GisFolderTreeNodeView extends GisFolderView {
+  children: GisFolderTreeNodeView[]
+}
+
+export interface GisFolderTreeResponse {
+  scope: FolderScope
+  totalCount: number
+  uncategorizedCount: number
+  tree: GisFolderTreeNodeView[]
+}
+
 /** 标准坐标系目录项（GET /api/v1/admin/crs）。 */
 export interface CrsOption {
   srid: number
@@ -66,6 +99,9 @@ export interface CrsOption {
 export interface GisDataset {
   id: number
   tenantId: number
+  /** 所属数据集文件夹 ID（null 表示未分类/根目录，v1.12）。 */
+  folderId?: number | null
+  folderName?: string | null
   /** 派生源数据集 ID（clip / buffer 产物溯源，V2） */
   sourceDatasetId: number | null
   name: string
@@ -103,6 +139,8 @@ export interface CreateDatasetRequest {
   name: string
   category: AssetCategory
   rawKey: string
+  /** 所属数据集文件夹 ID（可选，缺省未分类）。 */
+  folderId?: number | null
 }
 
 export type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'canceled'
@@ -168,6 +206,9 @@ export interface LayerStyle {
 export interface GisLayer {
   id: number
   tenantId: number
+  /** 所属图层文件夹 ID（null 表示未分类/根目录，v1.12）。 */
+  folderId?: number | null
+  folderName?: string | null
   datasetId: number
   slug: string
   name: string
@@ -202,6 +243,8 @@ export interface SaveLayerRequest {
   style?: LayerStyle
   /** 地质模型图层样式（仅 serviceType = geology_model；写入 style_json，跳过 Mapnik XML） */
   geologyStyle?: GeologyStyleConfig
+  /** 所属图层文件夹 ID（创建缺省未分类；更新不传保持原目录，传 0 移回根目录） */
+  folderId?: number | null
 }
 
 export interface OpenGisLayer {

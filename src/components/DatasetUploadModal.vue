@@ -16,7 +16,12 @@ import {
   NUploadDragger,
   type UploadFileInfo,
 } from 'naive-ui'
-import { ChevronDownOutline, CloudUploadOutline, OptionsOutline } from '@vicons/ionicons5'
+import {
+  ChevronDownOutline,
+  CloudUploadOutline,
+  FolderOutline,
+  OptionsOutline,
+} from '@vicons/ionicons5'
 import { createDataset, presignDataset, uploadDataset } from '@/api/datasets'
 import { ApiError } from '@/types/api'
 import type { AssetCategory, JobType } from '@/types/domain'
@@ -37,6 +42,10 @@ const MAX_DIRECT_UPLOAD_BYTES = 100 * 1024 * 1024
 const props = defineProps<{
   show: boolean
   category: AssetCategory
+  /** 当前选中的数据集文件夹 ID；0/null 表示未分类（根目录）。 */
+  folderId?: number | null
+  /** 上传目标目录名称，用于弹窗内明确归属。 */
+  folderName?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -204,9 +213,13 @@ async function doDirectUpload(file: File, datasetName: string) {
   fd.append('name', datasetName)
   fd.append('category', category.value)
   fd.append('file', file)
-  await uploadDataset(fd, (pct) => {
-    progress.value = pct
-  })
+  await uploadDataset(
+    fd,
+    (pct) => {
+      progress.value = pct
+    },
+    props.folderId,
+  )
 }
 
 async function handleSubmit() {
@@ -266,7 +279,7 @@ async function handleSubmit() {
       throw err
     }
 
-    statusText.value = '正在直传文件至对象存储（RustFS）...'
+    statusText.value = '正在上传文件...'
     await uploadToPresignedUrl(
       presign.uploadUrl,
       file,
@@ -281,6 +294,7 @@ async function handleSubmit() {
       name: trimmedName,
       category: category.value,
       rawKey: presign.rawKey,
+      folderId: props.folderId && props.folderId > 0 ? props.folderId : undefined,
     })
 
     message.success('数据集上传并登记成功，处理任务已自动投递')
@@ -330,6 +344,17 @@ async function handleSubmit() {
           <span class="upload-category-pill">{{ CATEGORY_LABELS[category] }}</span>
           <code class="font-mono-code text-[11px] text-slate-400">{{ category }}</code>
           <span class="text-[11px] text-slate-500">类别由当前数据集页面决定</span>
+        </div>
+        <div
+          v-if="folderName"
+          class="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-[11px] text-slate-400"
+          data-upload-folder
+        >
+          <NIcon size="13" class="shrink-0 text-cyan-400/80"><FolderOutline /></NIcon>
+          <span class="shrink-0">归属文件夹</span>
+          <span class="truncate font-medium text-cyan-200" :title="folderName">
+            {{ folderName }}
+          </span>
         </div>
         <p class="upload-context__hint">
           <template v-if="isModel3d">
@@ -412,7 +437,7 @@ async function handleSubmit() {
         :show-icon="true"
         data-upload-limit
       >
-        <span class="text-xs">当前文件超过 100MB 上限，请切换为预签名直传 RustFS 模式。</span>
+        <span class="text-xs">文件超过 100MB，请切换为「大文件直传」方式上传。</span>
       </NAlert>
       <NAlert v-if="errorText" type="error" class="mt-3" :show-icon="true" data-upload-error>
         <span class="text-xs break-all">{{ errorText }}</span>
@@ -454,12 +479,11 @@ async function handleSubmit() {
         >
           <div class="mb-1.5 text-xs text-slate-300">上传方式</div>
           <NRadioGroup v-model:value="mode" :disabled="uploading">
-            <NRadioButton value="presign">预签名直传 RustFS（推荐大文件）</NRadioButton>
-            <NRadioButton value="direct">后端直传（≤100MB）</NRadioButton>
+            <NRadioButton value="presign">大文件直传（推荐大文件）</NRadioButton>
+            <NRadioButton value="direct">普通上传（≤100MB）</NRadioButton>
           </NRadioGroup>
           <p class="upload-advanced-hint">
-            默认使用预签名直传：先签发对象存储地址，直传完成后登记数据集。后端为 local
-            存储模式时会自动降级为后端直传（≤100MB）；超过 100MB 的文件请使用预签名直传。
+            大文件推荐使用直传方式上传，单个文件超过 100MB 时必须使用大文件直传。
           </p>
         </div>
       </div>
