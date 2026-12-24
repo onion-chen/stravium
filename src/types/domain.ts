@@ -276,13 +276,34 @@ export interface GisApiKey {
   scopes: string
   expiresAt: string | null
   revoked: boolean
+  /** 是否可访问全部已发布服务（含后续新增）。 */
+  allLayers: boolean
+  /** 指定授权时直接勾选的服务 ID；allLayers=true 时为空。 */
+  layerIds: number[]
+  /** 指定授权时勾选的图层逻辑文件夹 ID（含其下现有及后续新增服务）；allLayers=true 时为空。 */
+  folderIds: number[]
+  /** 当前授权范围实际覆盖的已发布服务数（文件夹按子树展开并去重）。 */
+  authorizedLayerCount: number
   createdAt: string
+  updatedAt?: string
 }
 
 export interface CreateApiKeyRequest {
   name: string
   scopes?: string
   expiresAt?: string | null
+  allLayers: boolean
+  layerIds: number[]
+  folderIds: number[]
+}
+
+export interface UpdateApiKeyRequest {
+  name: string
+  scopes?: string
+  expiresAt?: string | null
+  allLayers: boolean
+  layerIds: number[]
+  folderIds: number[]
 }
 
 export interface CreateApiKeyResponse {
@@ -292,5 +313,38 @@ export interface CreateApiKeyResponse {
   plainKey: string
   scopes: string
   expiresAt: string | null
+  allLayers: boolean
+  layerIds: number[]
+  folderIds: number[]
   createdAt: string
+}
+
+/** 授权树中的单个已发布数据服务。 */
+export interface ApiKeyServiceItem {
+  id: number
+  slug: string
+  name: string
+  serviceType: ServiceType | string
+  visibility: 'public' | 'private' | string
+  enabled: boolean
+  folderId: number | null
+}
+
+/** 授权树中的图层逻辑文件夹节点（含直属服务与子文件夹）。 */
+export interface ApiKeyServiceFolderNode {
+  id: number
+  parentId: number | null
+  name: string
+  path: string
+  depth: number
+  sortOrder: number
+  layers: ApiKeyServiceItem[]
+  children: ApiKeyServiceFolderNode[]
+}
+
+/** GET /api/v1/admin/api-keys/service-tree：授权勾选所需的已发布服务目录树。 */
+export interface ApiKeyServiceTreeResponse {
+  totalLayerCount: number
+  folders: ApiKeyServiceFolderNode[]
+  uncategorizedLayers: ApiKeyServiceItem[]
 }

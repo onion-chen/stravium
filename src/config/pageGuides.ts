@@ -353,7 +353,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'apikeys-guide',
         title: '客户端接入指引',
         description:
-          '点击「接入指引」查看 QGIS、ArcGIS、CesiumJS、MVT 与 curl 的请求头配置示例，按步骤在客户端携带 X-API-Key。',
+          '点击「接入指引」查看 QGIS、ArcGIS、CesiumJS、MVT 与 curl 的请求头配置示例，并了解如何用 X-API-Key 查看该密钥已授权的服务。',
         target: '[data-tour="apikeys-guide"]',
         fallbackTargets: ['[data-tour="apikeys-toolbar"]'],
       },
@@ -361,7 +361,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'apikeys-create',
         title: '签发新密钥',
         description:
-          '点击「签发密钥」创建新密钥并设置名称、作用域与有效期；生成后请立即复制并妥善保存明文。',
+          '点击「签发密钥」创建新密钥并设置名称、作用域、有效期与可访问的服务范围；可选择全部服务，或按服务/文件夹指定；生成后请立即复制并妥善保存明文。',
         target: '[data-tour="apikeys-create"]',
         fallbackTargets: ['[data-tour="apikeys-toolbar"]'],
       },
@@ -369,7 +369,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'apikeys-list',
         title: '密钥列表与吊销',
         description:
-          '列表展示密钥名称、前缀、作用域、过期时间与状态；不再使用的密钥可停用或吊销，吊销后使用该密钥的请求将立即失效。',
+          '列表展示密钥名称、前缀、作用域、已授权服务数、过期时间与状态；可随时点「编辑权限」调整授权范围；不再使用的密钥可吊销，吊销后使用该密钥的请求将立即失效。',
         target: '[data-tour="apikeys-list"]',
       },
     ],

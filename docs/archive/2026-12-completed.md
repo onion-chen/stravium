@@ -241,3 +241,48 @@
 - **纯函数**：目录树扁平化/路径/子树排除/选项/面包屑/未分类与缺失目录回退 9/9。
 - **真实环境与清理**：控制面 V9 运行于 8081、5173 dev 正常；验证期间仅在真实库创建名称带 `__e2e_tmp_` 前缀的临时文件夹与 1 个临时图层并在结束前全部删除，基线恢复为数据集 `13/13`、图层 `12/12`、两 scope 目录树为空；复跑说明见 `logs/e2e/v112-folders/README.md`。
 - **备注**：数据集/图层目录 `POST`/`PATCH` 返回的计数恒为 0，前端不以此更新树，变更后均重拉 tree；根目录移动统一用 `moveToRoot:true`（文件夹）/`folderId:null`（批量数据集与图层）/`folderId:0`（图层 PUT）。外部 Google Fonts 在本机网络的 `ERR_ABORTED` 属既有外部资源请求，与功能及控制台业务错误无关。
+
+## 10. API Key 按服务与逻辑文件夹授权（契约 v1.13，2026-12-24）
+
+> 触发：控制面 V10 已落地 `GET /api/v1/admin/api-keys/service-tree`、`GET /{id}`、`PUT /{id}` 及 `allLayers` / `layerIds` / `folderIds` / `authorizedLayerCount`（契约见主文档 **3.5**）。本轮完成 TASKS 原 v1.10 待办的全部前端内容，并同步更新契约文档；后端业务、地图服务与处理器未改。
+
+### 10.1 类型、接口封装与授权选择纯函数
+
+- [x] `src/types/domain.ts`：`GisApiKey` 增加 `allLayers`、`layerIds`、`folderIds`、`authorizedLayerCount`、`updatedAt?`；`CreateApiKeyRequest` / 新增 `UpdateApiKeyRequest` 增加 `allLayers`、`layerIds`、`folderIds`；`CreateApiKeyResponse` 同步返回三项授权字段；新增 `ApiKeyServiceItem`、`ApiKeyServiceFolderNode`、`ApiKeyServiceTreeResponse`。
+- [x] `src/api/apiKeys.ts`：新增 `getApiKeyServiceTree`（`GET /api/v1/admin/api-keys/service-tree`，支持 `silentError` 供页面自行展示错误）、`getApiKey`（`GET /{id}`）、`updateApiKey`（`PUT /{id}`）；`listApiKeys` / 详情 / 更新统一归一化授权字段（数组去重、缺失字段按旧控制面回退为「全部服务」）；`createApiKey` 兼容补齐响应字段。
+- [x] 新增 `src/utils/apiKeyScope.ts`：授权树索引与纯函数——`normalizeScopeSelection`（剔除失效 ID、丢弃被上级文件夹覆盖的冗余子项、排序去重）、`countEffectiveScopeLayers`（文件夹按子树展开并去重计数）、`countAllScopeLayers`、`flattenScopeRows`（层级展开、覆盖/锁定/半选状态、折叠）、`toggleScopeFolder` / `toggleScopeLayer`（勾选文件夹替换其下显式子项；被覆盖项不可单独改）。
+
+### 10.2 授权树组件与签发/编辑弹窗
+
+- [x] 新增 `src/components/ApiKeyScopeTree.vue`：带复选框的已发布服务目录树；逻辑文件夹（含空目录）与直属/未分类服务均可勾选；勾选文件夹后全部子孙锁定为选中，取消后释放；部分选择显示半选；文件夹角标显示子树服务数；支持逐级折叠/展开、加载/空/错误重试状态；显示服务类型、停用标记、未分类分组；深浅主题变量与 390 窄屏适配；提供 `data-scope-folder` / `data-scope-layer` / `data-scope-uncategorized` 等稳定验收钩子；采用分组 + 原生复选框/按钮语义（不声明不完整的 ARIA tree），覆盖项补充可见/读屏说明，保存中禁用清空/折叠/重试。
+- [x] `src/views/ApiKeysView.vue`：
+  - 签发与编辑共用弹窗：名称、作用域、过期时间、授权服务范围；新密钥默认「指定服务/文件夹」；支持切换「全部服务」；指定模式至少勾选一项（仅勾选空文件夹也允许，摘要显示「已选 N 个文件夹」）；「清空已选」。
+  - 编辑弹窗进入即调用 `GET /{id}` 与 `service-tree` 回显（名称/作用域/过期时间/模式/文件夹/半选锁定状态）；加载期间不展示表单，详情失败显示错误 + 重试并禁用保存；文件目录失败时提示 + 重试，指定模式禁用保存，切「全部服务」仍可保存；保存后关闭弹窗并刷新列表。
+  - 列表新增「已授权服务数」列：`allLayers` 显示「全部」，否则显示 `${authorizedLayerCount} 项`；操作列新增「编辑权限」；已吊销密钥的编辑按钮禁用且点击不打开弹窗；调整列宽/横向滚动使 1440 下八列完整显示。
+  - 接入指引抽屉新增可见说明与「查看密钥已授权的服务（open/layers）」折叠项：`GET /api/v1/open/layers` 仅返回已授权服务、`folderId` / `includeSubfolders` 筛选、有效但未授权的 403 与 curl 示例；签发成功明文弹窗补充授权范围摘要。
+  - 清理旧逻辑：签发默认指定模式、`allLayers=true` 时提交空 `layerIds`/`folderIds`；服务目录请求/详情请求使用序号防竞态。
+- [x] `src/config/pageGuides.ts`：更新 API Key 页三步指引文案，补充授权范围、编辑权限与已授权服务查看说明。
+
+### 10.3 文档
+
+- [x] `docs/前端开发任务与接口契约.md` 升至 **v1.13**：3.4 补充 `/api/v1/open/layers` 的匿名/`X-API-Key` 过滤、`folderId`/`includeSubfolders` 与 401/403 语义；3.5 重写 API Key 管理契约（service-tree、详情、POST/PUT 请求体、视图/树接口结构、全部/指定/文件夹覆盖/空文件夹/计数去重语义、前端约定）。
+- [x] `docs/TASKS.md`：用户预先加入的 v1.10 待办已销项并移除（工作区文件回到 HEAD 的 v1.9/v1.8 编号与内容，故相对 HEAD 无 diff）；`docs/archive/2026-12-completed.md` 归档本节。
+
+### 10.4 验收与证据
+
+- **类型/构建**：最终 `corepack pnpm build` exit 0（22.61s，`logs/e2e/v113-apikeys/build.log`）；`ApiKeysView` 36.21 kB / gzip 12.07 kB，样式 7.89 kB / gzip 1.70 kB；仅既有大 chunk 提示。
+- **授权选择纯函数 32/32**（`scope-unit.ts`）：空/失效/重复归一化、文件夹子树计数、折叠、已选父级覆盖锁定、半选、文件夹替换子项、空文件夹、未知 ID、取消选择。
+- **真实后端接口契约 20/20**（`api-contract-checks.cjs`，控制面 V10，8081）：
+  - 列表/`service-tree` 字段与嵌套校验（folder→layers/children、未分类、`totalLayerCount`）。
+  - 临时文件夹 root/child/empty + 临时图层 l1(root)/l2(child)/l3(child)；`POST` 指定 `layerIds`、`allLayers=true` 忽略并归空 ids；`GET` 详情、`PUT` 修改名称/作用域/过期时间/服务授权；列表同步；`PUT` 改为全部服务。
+  - `/open/layers` 携带 `X-API-Key` 仅返回已授权启用服务；`folderId=root` 含子(l1+l2)、`includeSubfolders=false` 仅 l1、`folderId=child` 仅 l2、`folderId=empty` 空、`folderId=0` 空。
+  - 文件夹覆盖后续新增：密钥创建后再新增 l3 → 覆盖数 2→3、`open/layers` 同时包含 l3；删除 l3 后回落 3→2；空文件夹授权 count=0。
+  - 校验：指定模式空选择 400/40001；不存在 `layerId` 400/40001；不存在 `folderId` 404/40401；无效/已吊销密钥请求 `open/layers` 401；已吊销密钥 `PUT` 409/40901。
+  - 清理：临时图层/文件夹全部删除、临时密钥按前缀精确删除，无残留（结束时真实基线：API Key 仅 `Qgis` 1 个、图层 12 个、图层文件夹 0 个）。
+- **浏览器 UI 验收 20/20**（`ui-apikeys-acceptance.cjs`，真实后端 + 局部 mock，20 张截图 `logs/e2e/v113-apikeys/shots/apikeys-*.png`）：
+  - 真实流程：列表授权数（全部/3 项）；接入指引说明与示例；签发弹窗默认指定模式、树层级/子树计数/未分类/空目录；名称为空与未选择校验；root 勾选覆盖子孙并锁定、取消释放、child 半选、再点 root 替换子项、u1 独立勾选、折叠展开；POST 载荷 `folderIds=[root]` / `layerIds=[u1]`、明文弹窗与授权摘要、列表 3 项、真实详情与 `open/layers` 一致。
+  - 编辑：`GET` 详情 + `service-tree` 回显（名称/空日期/选中与锁定/半选/摘要），切换全部↔指定保留选择；修改名称、追加 `tiles:read`、日期 `2026-12-31 23:59:59`（PUT `2026-12-31T15:59:59.000Z`）、改为 `folderIds=[child]` + `layerIds=[u1,u2]`，PUT 载荷/列表/详情/`open/layers` 全部一致。
+  - 错误与恢复：详情 500 → 错误态/表单隐藏/保存禁用/重试恢复完整回显；改为全部服务 → PUT `allLayers=true` + ids `[]`、列表「全部」；吊销 → 行「已吊销」、编辑按钮禁用、强制点击不弹窗、后端 `revoked=true`；真实流程未预期 console/page/http/requestfailed 均为 0（仅 favicon 与故意 mock 的详情 500 被过滤）。
+  - Mock 边界：`service-tree` 500 → 错误态、指定模式保存禁用、全部模式可保存、重试恢复；POST 40001 → 弹窗/名称/选择保留、内联错误、无明文弹窗、不新增密钥；空服务树 → 空态、可切全部服务；mock 页仅预期 500/400 被过滤，其余异常 0。
+  - 主题/响应式：浅色 1440 列表与弹窗可读、无页面横向溢出、表单无外层滚动（717/717）；浅色 390 列表/弹窗/树无页面横向溢出，弹窗 374px 在视口内。
+- **说明/边界**：`/open/layers` 的有效密钥未授权 403 属网关行为，本机直连控制面未启动网关验证，已写入指引与契约；后端不存在的文件夹实际返回 404/40401（已按实测记录）。临时资源验收期间与其它并发验证隔离：按名称前缀清理，动态读取 `service-tree` 总数，未硬编码；测试完成后基线已恢复。证据与复跑说明见 `logs/e2e/v113-apikeys/README.md`（该目录被 `.gitignore` 忽略，不提交）。
