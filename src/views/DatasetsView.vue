@@ -661,7 +661,12 @@ const emptyStateHint = computed(() =>
 <template>
   <div class="datasets-view space-y-4" :data-dataset-category="category">
     <!-- 数据类型页头：每个数据类型拥有独立路由与专属说明 -->
-    <NCard size="small" class="hud-card overflow-hidden" content-style="padding: 0;">
+    <NCard
+      size="small"
+      class="hud-card overflow-hidden"
+      content-style="padding: 0;"
+      data-tour="datasets-hero"
+    >
       <div class="relative overflow-hidden px-5 py-5 sm:px-6 sm:py-6">
         <div
           class="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full opacity-40 blur-3xl"
@@ -717,13 +722,20 @@ const emptyStateHint = computed(() =>
               type="primary"
               data-toolbar-upload
               data-toolbar-modeling
+              data-tour="datasets-upload"
               title="进入钻孔建模向导：上传或选择地质数据集，显式选择 SRID 并校验后建模"
               @click="openGeologyWizard"
             >
               <template #icon><NIcon><PrismOutline /></NIcon></template>
               钻孔建模
             </NButton>
-            <NButton v-else type="primary" data-toolbar-upload @click="uploadModalShow = true">
+            <NButton
+              v-else
+              type="primary"
+              data-toolbar-upload
+              data-tour="datasets-upload"
+              @click="uploadModalShow = true"
+            >
               <template #icon><NIcon><CloudUploadOutline /></NIcon></template>
               上传{{ pageMeta.menuLabel }}
             </NButton>
@@ -733,6 +745,7 @@ const emptyStateHint = computed(() =>
         <!-- 唯一筛选栏：状态芯片 + 搜索 + 刷新（已移除与状态芯片重复的状态下拉框） -->
         <div
           class="relative mt-5 flex flex-wrap items-center gap-x-3 gap-y-2.5 border-t border-cyan-500/10 pt-4"
+          data-tour="datasets-filters"
         >
           <div
             class="flex flex-wrap items-center gap-1.5"
@@ -789,7 +802,7 @@ const emptyStateHint = computed(() =>
     </NCard>
 
     <!-- 数据集列表（筛选统一收敛在页头筛选栏，此处不再重复状态筛选器） -->
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="datasets-list">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <span class="text-sm font-medium text-slate-200">数据集列表</span>
         <span class="font-mono-code text-[11px] text-slate-500">

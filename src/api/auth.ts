@@ -1,6 +1,18 @@
 import { http } from '@/utils/http'
-import type { AdminUser, LoginRequest, LoginResponse } from '@/types/domain'
+import type {
+  AdminUser,
+  CaptchaResponse,
+  LoginRequest,
+  LoginResponse,
+} from '@/types/domain'
 import type { PingStatusView } from '@/types/api'
+
+export function fetchCaptcha(): Promise<CaptchaResponse> {
+  return http.get<CaptchaResponse>('/api/v1/auth/captcha', {
+    skipAuth: true,
+    silentError: true,
+  })
+}
 
 export function login(payload: LoginRequest): Promise<LoginResponse> {
   return http.post<LoginResponse>('/api/v1/auth/login', payload, {

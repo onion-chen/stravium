@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import {
   NButton,
@@ -14,6 +14,7 @@ import {
   type MenuOption,
 } from 'naive-ui'
 import {
+  BookOutline,
   CloudUploadOutline,
   ColorPaletteOutline,
   CompassOutline,
@@ -35,8 +36,15 @@ import {
   SpeedometerOutline,
   SunnyOutline,
 } from '@vicons/ionicons5'
+import PageGuideTour from '@/components/PageGuideTour.vue'
 import { serviceStateLabel, useServiceHealth } from '@/composables/useServiceHealth'
 import { useTheme } from '@/composables/useTheme'
+import { usePageGuide } from '@/composables/usePageGuide'
+import {
+  CONSOLE_GLOBAL_GUIDE_STEPS,
+  resolveConsolePageGuide,
+  type GuideStep,
+} from '@/config/pageGuides'
 import { useAuthStore } from '@/stores/auth'
 import { DATASET_CATEGORY_PAGES, DATASET_CATEGORY_PAGE_LIST } from '@/utils/gisMeta'
 
@@ -67,6 +75,14 @@ function renderIcon(icon: typeof SpeedometerOutline) {
   return () => h(NIcon, null, { default: () => h(icon) })
 }
 
+/**
+ * 侧栏菜单标签渲染函数：在文字节点上携带稳定 data-tour，供页面指引定位；
+ * PageGuideTour 会通过 highlightFrom `.n-menu-item-content` 上溯到整行菜单项高亮。
+ */
+function renderMenuLabel(text: string, tour: string) {
+  return () => h('span', { 'data-tour': tour, class: 'tour-menu-label' }, text)
+}
+
 /** 数据集分类图标：重力数据使用 PlanetOutline 星球图标（与重力数据集页头一致），任务中心仍用 PulseOutline */
 function datasetCategoryIcon(category: string) {
   switch (category) {
@@ -87,54 +103,54 @@ function datasetCategoryIcon(category: string) {
 
 const menuOptions: MenuOption[] = [
   {
-    label: '工作台概览',
+    label: renderMenuLabel('工作台概览', 'menu-overview'),
     key: '/',
     icon: renderIcon(SpeedometerOutline),
   },
   {
-    label: '数据集管理',
+    label: renderMenuLabel('数据集管理', 'menu-datasets'),
     key: '/datasets',
     icon: renderIcon(CloudUploadOutline),
     children: DATASET_CATEGORY_PAGE_LIST.map((page) => ({
-      label: page.menuLabel,
+      label: renderMenuLabel(page.menuLabel, `menu-dataset-${page.category}`),
       key: page.route,
       icon: renderIcon(datasetCategoryIcon(page.category)),
     })),
   },
   {
-    label: '数据工坊',
+    label: renderMenuLabel('数据工坊', 'menu-processing'),
     key: '/processing',
     icon: renderIcon(ConstructOutline),
   },
   {
-    label: '地质模型',
+    label: renderMenuLabel('地质模型', 'menu-geology'),
     key: '/geo',
     icon: renderIcon(ColorPaletteOutline),
     children: [
       {
-        label: '钻孔建模向导',
+        label: renderMenuLabel('钻孔建模向导', 'menu-geology-modeling'),
         key: '/geo/modeling',
         icon: renderIcon(PrismOutline),
       },
       {
-        label: '配色方案与贴图库',
+        label: renderMenuLabel('配色方案与贴图库', 'menu-geology-styles'),
         key: '/geo/styles',
         icon: renderIcon(ColorPaletteOutline),
       },
     ],
   },
   {
-    label: '任务中心',
+    label: renderMenuLabel('任务中心', 'menu-jobs'),
     key: '/jobs',
     icon: renderIcon(PulseOutline),
   },
   {
-    label: '图层与样式',
+    label: renderMenuLabel('图层与样式', 'menu-layers'),
     key: '/layers',
     icon: renderIcon(LayersOutline),
   },
   {
-    label: 'API Key 管理',
+    label: renderMenuLabel('API Key 管理', 'menu-api-keys'),
     key: '/api-keys',
     icon: renderIcon(KeyOutline),
   },
@@ -143,7 +159,7 @@ const menuOptions: MenuOption[] = [
     key: 'divider-1',
   },
   {
-    label: '公开图层浏览',
+    label: renderMenuLabel('公开图层浏览', 'menu-explore'),
     key: '/explore',
     icon: renderIcon(CompassOutline),
   },
@@ -214,10 +230,93 @@ const aggregateLabel = computed(() => {
   return '探测中…'
 })
 
+/* ---------------- v1.11 页面指引：全局入门 + 当前页重点操作 ---------------- */
+const guideMenuOpen = ref(false)
+const currentPageGuide = computed(() => resolveConsolePageGuide(route.path))
+
+const {
+  visible: globalGuideVisible,
+  open: openGlobalGuide,
+  close: closeGlobalGuide,
+  complete: completeGlobalGuide,
+  dismiss: dismissGlobalGuide,
+  cancelAutoOpen: cancelGlobalAutoOpen,
+} = usePageGuide('console', {
+  autoOpen: true,
+  autoOpenDelay: 700,
+  onOpen: () => {
+    guideMenuOpen.value = false
+  },
+})
+
+const {
+  visible: pageGuideVisible,
+  open: openPageGuide,
+  close: closePageGuide,
+  complete: completePageGuide,
+  dismiss: dismissPageGuide,
+  cancelAutoOpen: cancelPageAutoOpen,
+} = usePageGuide('console', {
+  onOpen: () => {
+    guideMenuOpen.value = false
+  },
+})
+
+/**
+ * 高亮前准备（PageGuideTour beforeLocate）：
+ * 步骤可通过 reveal.sidebar 要求展开折叠侧栏，通过 reveal.expandedKeys 展开数据集/地质子菜单；
+ * 窄屏（≤768px）由 PageGuideTour 回退居中卡片，无需展开侧栏干扰页面。
+ */
+async function prepareGuideStep(step: GuideStep): Promise<void> {
+  const reveal = step.reveal
+  if (!reveal) return
+  if (typeof window !== 'undefined' && window.innerWidth <= 768) return
+  let changed = false
+  if (reveal.sidebar && collapsed.value) {
+    collapsed.value = false
+    changed = true
+  }
+  if (reveal.expandedKeys?.length) {
+    const merged = new Set([...expandedKeys.value, ...reveal.expandedKeys])
+    if (merged.size !== expandedKeys.value.length) {
+      expandedKeys.value = Array.from(merged)
+      changed = true
+    }
+  }
+  if (changed) await nextTick()
+}
+
+/** 顶栏「页面指引」→ 重看全局入门指引（手动重看不受完成态限制） */
+function handleOpenGlobalGuide(): void {
+  guideMenuOpen.value = false
+  if (pageGuideVisible.value) dismissPageGuide()
+  cancelPageAutoOpen()
+  openGlobalGuide()
+}
+
+/** 顶栏「页面指引」→ 当前页重点操作指引（仅当前路由有上下文指引时可用） */
+function handleOpenPageGuide(): void {
+  if (!currentPageGuide.value) return
+  guideMenuOpen.value = false
+  if (globalGuideVisible.value) dismissGlobalGuide()
+  cancelGlobalAutoOpen()
+  openPageGuide()
+}
+
 function handleLogout() {
+  guideMenuOpen.value = false
   authStore.logout()
   router.replace('/login')
 }
+
+// 路由切换：关闭指引菜单；当前页上下文指针对应旧页面，被动收起且不写完成态
+watch(
+  () => route.path,
+  () => {
+    guideMenuOpen.value = false
+    if (pageGuideVisible.value) dismissPageGuide()
+  },
+)
 
 onMounted(() => {
   narrowViewport?.addEventListener('change', handleNarrowViewportChange)
@@ -285,10 +384,88 @@ onBeforeUnmount(() => {
           </h1>
         </div>
 
-        <div class="flex items-center gap-1.5 sm:gap-2 md:gap-3.5 shrink-0">
+        <div
+          class="flex items-center gap-1.5 sm:gap-2 md:gap-3.5 shrink-0"
+          data-tour="topbar-actions"
+        >
+          <NPopover
+            v-if="authStore.isAuthenticated"
+            v-model:show="guideMenuOpen"
+            trigger="click"
+            placement="bottom-end"
+            :width="296"
+            :show-arrow="false"
+            :style="{ maxWidth: 'calc(100vw - 24px)' }"
+          >
+            <template #trigger>
+              <NButton
+                size="small"
+                secondary
+                data-page-guide-trigger
+                data-tour="topbar-guide"
+                title="页面指引：重看全局入门指引或当前页重点操作"
+                aria-label="页面指引"
+                aria-haspopup="true"
+                :aria-expanded="guideMenuOpen ? 'true' : 'false'"
+              >
+                <template #icon><NIcon><BookOutline /></NIcon></template>
+                <span class="hidden sm:inline">页面指引</span>
+              </NButton>
+            </template>
+            <div class="guide-menu" role="group" aria-label="页面指引选项">
+              <div class="guide-menu__head">
+                <div class="guide-menu__kicker font-mono-code">PAGE GUIDE</div>
+                <div class="guide-menu__title">页面指引</div>
+                <p class="guide-menu__desc">
+                  跟随高亮逐步了解控制台；完成或关闭后刷新不再自动弹出，可随时从这里重看。
+                </p>
+              </div>
+              <button
+                type="button"
+                class="guide-menu__item"
+                data-guide-action="global"
+                @click="handleOpenGlobalGuide"
+              >
+                <span class="guide-menu__icon" aria-hidden="true">
+                  <NIcon size="16"><CompassOutline /></NIcon>
+                </span>
+                <span class="guide-menu__item-text">
+                  <span class="guide-menu__item-title">重看全局入门指引</span>
+                  <span class="guide-menu__item-sub">
+                    工作台 → 六类数据集 → 工坊与建模 → 任务 → 图层 → 公开浏览 → 三服务探针 ·
+                    {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
+                  </span>
+                </span>
+              </button>
+              <button
+                v-if="currentPageGuide"
+                type="button"
+                class="guide-menu__item"
+                data-guide-action="page"
+                @click="handleOpenPageGuide"
+              >
+                <span class="guide-menu__icon" aria-hidden="true">
+                  <NIcon size="16"><LayersOutline /></NIcon>
+                </span>
+                <span class="guide-menu__item-text">
+                  <span class="guide-menu__item-title">
+                    当前页重点操作 · {{ currentPageGuide.title }}
+                  </span>
+                  <span class="guide-menu__item-sub">
+                    {{ currentPageGuide.steps.length }} 步 · 只讲本页关键操作与入口
+                  </span>
+                </span>
+              </button>
+              <div v-else class="guide-menu__empty" role="note">
+                当前页面暂无重点操作指引，可先重看全局入门指引。
+              </div>
+            </div>
+          </NPopover>
+
           <NButton
             size="small"
             secondary
+            data-tour="topbar-theme"
             :title="isLight ? '切换为深色主题' : '切换为白色主题'"
             :aria-label="isLight ? '切换为深色主题' : '切换为白色主题'"
             @click="toggleTheme"
@@ -306,6 +483,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="health-pill"
                   :class="[`health-pill--${aggregateHealth}`, { 'health-pill--probing': healthProbing }]"
+                  data-tour="topbar-health"
                   :aria-label="`${badgeText}，点击查看三服务明细并重新探测`"
                   :aria-busy="healthProbing"
                   title="点击查看 API / GDAL / Mapnik 明细并重新探测 /api/v1/ping"
@@ -388,7 +566,10 @@ onBeforeUnmount(() => {
             </NPopover>
           </div>
 
-          <div class="hidden lg:flex items-center gap-2 text-sm text-slate-200 pl-3 border-l border-cyan-500/20">
+          <div
+            class="hidden lg:flex items-center gap-2 text-sm text-slate-200 pl-3 border-l border-cyan-500/20"
+            data-tour="topbar-user"
+          >
             <NIcon size="19" class="text-cyan-400/80"><PersonCircleOutline /></NIcon>
             <span class="font-medium">{{ authStore.user?.username || '管理员' }}</span>
             <NTag v-if="authStore.user?.role" size="tiny" :bordered="false" type="info" class="font-mono-code">
@@ -400,6 +581,7 @@ onBeforeUnmount(() => {
             size="small"
             quaternary
             type="error"
+            data-tour="topbar-logout"
             aria-label="退出登录"
             title="退出登录"
             @click="handleLogout"
@@ -412,9 +594,143 @@ onBeforeUnmount(() => {
         </div>
       </NLayoutHeader>
 
-      <NLayoutContent class="flex-1 tech-canvas" :content-style="contentStyle">
+      <NLayoutContent
+        class="flex-1 tech-canvas"
+        :content-style="contentStyle"
+        data-tour="page-content"
+      >
         <RouterView />
       </NLayoutContent>
     </NLayout>
   </NLayout>
+
+  <PageGuideTour
+    v-model:show="globalGuideVisible"
+    tour-id="console-global"
+    :steps="CONSOLE_GLOBAL_GUIDE_STEPS"
+    :before-locate="prepareGuideStep"
+    @close="closeGlobalGuide"
+    @complete="completeGlobalGuide"
+  />
+  <PageGuideTour
+    v-model:show="pageGuideVisible"
+    tour-id="console-page"
+    :steps="currentPageGuide?.steps ?? []"
+    :before-locate="prepareGuideStep"
+    @close="closePageGuide"
+    @complete="completePageGuide"
+  />
 </template>
+
+<style scoped>
+.guide-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.guide-menu__head {
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--gis-border);
+  margin-bottom: 2px;
+}
+
+.guide-menu__kicker {
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--gis-accent);
+  opacity: 0.9;
+  line-height: 1.4;
+}
+
+.guide-menu__title {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gis-text);
+  line-height: 1.5;
+}
+
+.guide-menu__desc {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--gis-text-secondary);
+}
+
+.guide-menu__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.guide-menu__item:hover {
+  background: var(--gis-accent-soft);
+  border-color: var(--gis-border-strong);
+}
+
+.guide-menu__item:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.guide-menu__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 7px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-accent-soft);
+  color: var(--gis-accent);
+}
+
+.guide-menu__item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.guide-menu__item-title {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--gis-text);
+}
+
+.guide-menu__item-sub {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--gis-text-secondary);
+}
+
+.guide-menu__empty {
+  padding: 8px 9px;
+  border-radius: 8px;
+  border: 1px dashed var(--gis-border);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--gis-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-menu__item {
+    transition: none;
+  }
+}
+</style>

@@ -218,7 +218,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-4">
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="apikeys-toolbar">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-sm font-semibold text-slate-100">访问密钥列表</div>
@@ -227,7 +227,12 @@ onMounted(() => {
           </div>
         </div>
         <NSpace>
-          <NButton secondary data-open-guide @click="guideDrawerShow = true">
+          <NButton
+            secondary
+            data-open-guide
+            data-tour="apikeys-guide"
+            @click="guideDrawerShow = true"
+          >
             <template #icon><NIcon><BookOutline /></NIcon></template>
             接入指引
           </NButton>
@@ -235,7 +240,7 @@ onMounted(() => {
             <template #icon><NIcon><RefreshOutline /></NIcon></template>
             刷新
           </NButton>
-          <NButton type="primary" @click="openCreateModal">
+          <NButton type="primary" data-tour="apikeys-create" @click="openCreateModal">
             <template #icon><NIcon><AddOutline /></NIcon></template>
             签发密钥
           </NButton>
@@ -243,7 +248,7 @@ onMounted(() => {
       </div>
     </NCard>
 
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="apikeys-list">
       <NDataTable
         :columns="columns"
         :data="items"

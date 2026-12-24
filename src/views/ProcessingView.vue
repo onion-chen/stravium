@@ -275,7 +275,13 @@ onMounted(() => {
 <template>
   <div class="space-y-4">
     <!-- 工坊首页：紧凑 Hero -->
-    <NCard v-if="!activeTool" size="small" class="hud-card overflow-hidden" content-style="padding: 0;">
+    <NCard
+      v-if="!activeTool"
+      size="small"
+      class="hud-card overflow-hidden"
+      content-style="padding: 0;"
+      data-tour="processing-hero"
+    >
       <div class="relative overflow-hidden px-5 py-5 sm:px-6 sm:py-6">
         <div class="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-cyan-500/15 opacity-50 blur-3xl" />
         <div class="pointer-events-none absolute inset-y-0 right-0 hidden select-none items-center pr-8 lg:flex">
@@ -309,7 +315,7 @@ onMounted(() => {
           </div>
 
           <NSpace align="center">
-            <NButton secondary @click="router.push('/jobs')">
+            <NButton secondary data-tour="processing-jobs-link" @click="router.push('/jobs')">
               <template #icon><NIcon><PulseOutline /></NIcon></template>
               任务中心
             </NButton>
@@ -340,7 +346,7 @@ onMounted(() => {
         <span class="font-mono-code text-[10px] uppercase tracking-wider text-slate-500">PICK A TOOL · START</span>
       </div>
 
-      <div class="space-y-5" data-tool-grid>
+      <div class="space-y-5" data-tool-grid data-tour="processing-tool-grid">
         <section
           v-for="group in toolGroups"
           :key="group.key"
@@ -414,7 +420,12 @@ onMounted(() => {
       </div>
 
       <!-- 最近任务：紧凑展示最近 5 条 -->
-      <NCard size="small" class="hud-card" data-section="recent-processing">
+      <NCard
+        size="small"
+        class="hud-card"
+        data-section="recent-processing"
+        data-tour="processing-recent"
+      >
         <template #header>
           <div class="flex flex-wrap items-center gap-2">
             <NIcon class="text-cyan-300"><TimeOutline /></NIcon>

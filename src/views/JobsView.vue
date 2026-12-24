@@ -525,7 +525,7 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-4">
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="jobs-hero">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
@@ -542,7 +542,7 @@ onMounted(async () => {
 
         <div class="flex flex-col items-start gap-1.5 sm:items-end">
           <NSpace align="center" :wrap="true">
-            <NButton type="primary" data-create-job @click="goProcessing">
+            <NButton type="primary" data-create-job data-tour="jobs-create" @click="goProcessing">
               <template #icon><NIcon><AddOutline /></NIcon></template>
               新建任务
             </NButton>
@@ -557,7 +557,10 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-cyan-500/10 pt-3">
+      <div
+        class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-cyan-500/10 pt-3"
+        data-tour="jobs-filters"
+      >
         <NSpace wrap>
           <NSelect
             v-model:value="query.status"
@@ -592,7 +595,7 @@ onMounted(async () => {
       </div>
     </NCard>
 
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="jobs-list">
       <NDataTable
         :columns="columns"
         :data="items"

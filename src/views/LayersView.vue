@@ -280,7 +280,7 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-4">
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="layers-toolbar">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <NSpace wrap>
           <NSelect
@@ -313,14 +313,14 @@ onMounted(async () => {
           </NButton>
         </NSpace>
 
-        <NButton type="primary" @click="router.push('/layers/new')">
+        <NButton type="primary" data-tour="layers-create" @click="router.push('/layers/new')">
           <template #icon><NIcon><AddOutline /></NIcon></template>
           新建图层
         </NButton>
       </div>
     </NCard>
 
-    <NCard size="small" class="hud-card">
+    <NCard size="small" class="hud-card" data-tour="layers-list">
       <NDataTable
         :columns="columns"
         :data="items"

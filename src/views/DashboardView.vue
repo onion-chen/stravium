@@ -338,7 +338,7 @@ onMounted(() => {
 <template>
   <div class="dash-page space-y-4">
     <!-- 欢迎语 + 全局操作 -->
-    <header class="dash-hero">
+    <header class="dash-hero" data-tour="dashboard-hero">
       <div class="min-w-0">
         <div class="font-mono-code text-[11px] uppercase tracking-[0.2em] text-cyan-400/80 mb-0.5">
           Workbench · Telemetry Overview
@@ -365,6 +365,7 @@ onMounted(() => {
       class="hud-card dash-panel"
       aria-labelledby="dash-quick-title"
       data-section="quick-start"
+      data-tour="dashboard-quick"
     >
       <div class="dash-section-head">
         <div class="dash-section-title">
@@ -417,6 +418,7 @@ onMounted(() => {
       aria-labelledby="dash-overview-title"
       :aria-busy="showInitialSkeleton"
       data-section="core-metrics"
+      data-tour="dashboard-metrics"
     >
       <div class="dash-section-head">
         <div class="dash-section-title">

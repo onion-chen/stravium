@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -18,6 +18,8 @@ import {
   EyeOffOutline,
   EyeOutline,
   GlobeOutline,
+  HelpCircleOutline,
+  InformationCircleOutline,
   LocateOutline,
   MoonOutline,
   OptionsOutline,
@@ -28,7 +30,11 @@ import {
 } from '@vicons/ionicons5'
 import { listOpenLayers } from '@/api/openGis'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
+import PageGuideTour from '@/components/PageGuideTour.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import { EXPLORE_GUIDE_STEPS } from '@/config/pageGuides'
+import { usePageGuide } from '@/composables/usePageGuide'
+import { useAuthStore } from '@/stores/auth'
 import type { AssetCategory, BboxTuple, OpenGisLayer } from '@/types/domain'
 import { useTheme } from '@/composables/useTheme'
 import { copyText, parseBbox, toAbsoluteUrl } from '@/utils/format'
@@ -37,6 +43,7 @@ import {
   PREVIEW_ENGINE_OPTIONS,
   countPreviewEngineLayers,
   isLayerSupportedByEngine,
+  layerSupportedEngines,
   previewEngineLabel,
   recommendedEngineForLayers,
   recommendedPreviewEngine,
@@ -50,10 +57,33 @@ const GeologyThreeWorkbench = defineAsyncComponent(
 const ThreeWorkbench = defineAsyncComponent(() => import('@/components/ThreeWorkbench.vue'))
 
 const router = useRouter()
+const route = useRoute()
+const authStore = useAuthStore()
 const { isLight, toggleTheme } = useTheme()
+
+// setup 同步判定登录态（未登录时首帧即不渲染指引按钮 / 挂载点）
+authStore.syncFromStorage()
+
+/**
+ * Explore 轻量指引（仅已登录可用）：完成态按 userId/username 持久化，与 ConsoleLayout 使用同一 userKey。
+ * 不启用 composable 自带自动首开，由页面在「身份 + 图层目录」都就绪后再 tryAutoOpen()，
+ * 确保稳定目标已渲染，避免在目录加载前弹出。
+ */
+const {
+  visible: guideVisible,
+  open: openGuide,
+  close: closeGuide,
+  complete: completeGuide,
+  canOpen: guideCanOpen,
+  tryAutoOpen: tryAutoOpenGuide,
+} = usePageGuide('explore', { autoOpen: false })
 
 const loading = ref(false)
 const loadError = ref('')
+/** 公开图层目录是否已完成首次加载（成功或失败）；用于等目录与身份都就绪后再尝试自动打开指引 */
+const catalogLoaded = ref(false)
+/** 仅当已登录且用户身份（user）就绪时为 true；匿名访问恒为 false */
+const guideAuthReady = ref(false)
 const openLayers = ref<OpenGisLayer[]>([])
 const mapRef = ref<InstanceType<typeof MapWorkbench> | null>(null)
 const focusBbox = ref<BboxTuple | null>(null)
@@ -86,6 +116,9 @@ const categoryOrder: AssetCategory[] = [
   'gravity_field',
   'geology',
 ]
+
+/** 三引擎可见状态键顺序（与 PREVIEW_ENGINE_OPTIONS 一致）。 */
+const PREVIEW_ENGINES: PreviewEngine[] = PREVIEW_ENGINE_OPTIONS.map((option) => option.value)
 
 const hasUnsupportedLayers = computed(() =>
   openLayers.value.some((layer) => !isLayerSupportedByEngine(layer, activeEngine.value)),
@@ -182,6 +215,11 @@ const visibleCount = computed(() =>
     (acc, l) => acc + (isLayerVisible(l.id, activeEngine.value) ? 1 : 0),
     0,
   ),
+)
+
+/** 当前引擎有公开图层但一个都未勾选：显示轻量非阻塞提示条（与登录 / 指引无关，匿名同样适用）。 */
+const showEmptySelectionHint = computed(
+  () => openLayers.value.length > 0 && visibleCount.value === 0,
 )
 
 const maxSelectableCount = computed(() => {
@@ -389,7 +427,7 @@ function unionBboxes(list: BboxTuple[]): BboxTuple | null {
 
 /**
  * 首屏自动取景目标：当前可见图层的联合 bbox；可见图层均无有效 bbox 时，
- * 回退为第一个有效图层范围（bbox 或中心点）。仅作为 MapWorkbench 首次自动适配的输入，
+ * 不自动定位到任何未勾选图层（保持世界视图）。仅作为 MapWorkbench 首次自动适配的输入，
  * 后续显隐切换、手动定位 / 适配按钮不受它影响。
  */
 const initialFitBbox = computed<BboxTuple | null>(() => {
@@ -401,60 +439,80 @@ const initialFitBbox = computed<BboxTuple | null>(() => {
     .map((layer) => parseBbox(layer.bbox))
     .filter((bbox): bbox is BboxTuple => bbox !== null)
     .map(normalizeBboxTuple)
-  if (visibleBboxes.length) return unionBboxes(visibleBboxes)
-  const fallbackOrder = [...layers.filter(isVisible), ...layers.filter((layer) => !isVisible(layer))]
-  for (const layer of fallbackOrder) {
-    const resolved = resolveLayerBbox(layer)
-    if (resolved) return normalizeBboxTuple(resolved)
-  }
-  return null
+  return visibleBboxes.length ? unionBboxes(visibleBboxes) : null
 })
 
 function selectEngine(engine: PreviewEngine) {
   selectedEngine.value = engine
 }
 
-function initLayerSelectionDefaults(layers: OpenGisLayer[]) {
-  const hadThreeState = layers.some(
-    (l) => isLayerSupportedByEngine(l, 'three') && visibleByEngine.three[String(l.id)] !== undefined,
-  )
-  for (const l of layers) {
-    const key = String(l.id)
-    if (opacityById[key] === undefined) opacityById[key] = 0.9
-    if (visibleByEngine.openlayers[key] === undefined) {
-      visibleByEngine.openlayers[key] = isLayerSupportedByEngine(l, 'openlayers')
-    }
-    if (visibleByEngine.cesium[key] === undefined) {
-      if (!isLayerSupportedByEngine(l, 'cesium')) {
-        visibleByEngine.cesium[key] = false
-      } else if (CESIUM_SINGLE_SELECT_TYPES.has(l.serviceType)) {
-        const hasAlreadySelected = layers.some(
-          (other) =>
-            other.id !== l.id &&
-            other.serviceType === l.serviceType &&
-            visibleByEngine.cesium[String(other.id)] === true,
-        )
-        visibleByEngine.cesium[key] = !hasAlreadySelected
-      } else {
-        visibleByEngine.cesium[key] = true
-      }
-    }
-    if (visibleByEngine.three[key] === undefined) {
-      visibleByEngine.three[key] = false
+/** 将三引擎的全部可见状态置为 false（保留键结构，便于后续精确勾选）。 */
+function resetVisibleState() {
+  for (const engine of PREVIEW_ENGINES) {
+    for (const key of Object.keys(visibleByEngine[engine])) {
+      visibleByEngine[engine][key] = false
     }
   }
-  if (!hadThreeState) {
-    const threeCompatible = layers.filter((l) => isLayerSupportedByEngine(l, 'three'))
-    const hasStandalone = threeCompatible.some((l) => l.serviceType === 'three_model')
-    if (hasStandalone) {
-      for (const l of threeCompatible) {
-        visibleByEngine.three[String(l.id)] = l.serviceType === 'three_model'
-      }
-    } else {
-      const firstGeology = threeCompatible.find((l) => l.serviceType === 'geology_model')
-      if (firstGeology) {
-        visibleByEngine.three[String(firstGeology.id)] = true
-      }
+}
+
+/**
+ * 单个图层的首选预览引擎：优先推荐引擎，其次控制面声明的兼容引擎。
+ * 多引擎兼容图层（wms_wmts / wfs / geology_model）只启用一个引擎，避免同一图层同时叠三处。
+ */
+function preferredEngineForLayer(layer: OpenGisLayer): PreviewEngine {
+  const recommended = recommendedPreviewEngine(layer.serviceType)
+  if (isLayerSupportedByEngine(layer, recommended)) return recommended
+  return layerSupportedEngines(layer)[0] ?? recommended
+}
+
+/**
+ * `?layer=<slug>` 精准定位：重置三引擎全部可见状态，仅为目标图层在其首选引擎勾选一次，
+ * 并按既有单选互斥规则保持其它图层全部未勾选；slug 不存在时回退为全部未勾选。
+ * 目标不在推荐引擎时（如声明仅兼容 Cesium 的 WMS）同时切到该引擎，确保能直接看到目标。
+ */
+function applyLayerQuerySelection(layers: OpenGisLayer[]): OpenGisLayer | null {
+  const raw = route.query.layer
+  const slug = (Array.isArray(raw) ? raw[0] : raw)?.toString().trim() ?? ''
+  if (!slug) return null
+  resetVisibleState()
+  const target = layers.find((layer) => layer.slug === slug)
+  if (!target) return null
+  const engine = preferredEngineForLayer(target)
+  visibleByEngine[engine][String(target.id)] = true
+  selectedEngine.value = engine
+  return target
+}
+
+let layerQueryApplied = false
+
+/**
+ * 初始化 / 刷新目录的按需勾选状态（v1.11）：
+ * - 新加载图层在 openlayers / cesium / three 下默认全部 false，不再默认全选或自动勾选首层；
+ * - 「刷新目录」只保留刷新前用户已手动勾选且当前仍兼容的 (engine, id) 状态，新出现图层为 false；
+ * - 已从目录消失的图层 id 清理残留状态；
+ * - `?layer=<slug>` 仅在首次拿到非空目录时应用一次，之后刷新尊重用户手动勾选。
+ */
+function initLayerSelectionDefaults(layers: OpenGisLayer[]): void {
+  const ids = new Set(layers.map((layer) => String(layer.id)))
+  for (const engine of PREVIEW_ENGINES) {
+    for (const key of Object.keys(visibleByEngine[engine])) {
+      if (!ids.has(key)) delete visibleByEngine[engine][key]
+    }
+  }
+  for (const key of Object.keys(opacityById)) {
+    if (!ids.has(key)) delete opacityById[key]
+  }
+  for (const key of Object.keys(expandedLayerIds)) {
+    if (!ids.has(key)) delete expandedLayerIds[key]
+  }
+  for (const layer of layers) {
+    const key = String(layer.id)
+    if (opacityById[key] === undefined) opacityById[key] = 0.9
+    for (const engine of PREVIEW_ENGINES) {
+      const supported = isLayerSupportedByEngine(layer, engine)
+      // 仅保留刷新前用户已勾选（true）且仍兼容的状态；其余（新图层、不可用引擎）一律 false
+      const wasVisible = visibleByEngine[engine][key] === true
+      visibleByEngine[engine][key] = supported && wasVisible
     }
   }
 }
@@ -466,6 +524,10 @@ async function fetchOpenLayers() {
     const data = await listOpenLayers()
     openLayers.value = Array.isArray(data) ? data : []
     initLayerSelectionDefaults(openLayers.value)
+    if (!layerQueryApplied && openLayers.value.length > 0) {
+      layerQueryApplied = true
+      applyLayerQuerySelection(openLayers.value)
+    }
     // 等目录、显隐状态与三引擎栏渲染完成后再显式触发首屏取景，避免按旧布局 / 空图层计算
     await nextTick()
     mapRef.value?.refreshViewport()
@@ -474,6 +536,7 @@ async function fetchOpenLayers() {
     openLayers.value = []
   } finally {
     loading.value = false
+    catalogLoaded.value = true
   }
 }
 
@@ -499,7 +562,75 @@ watch(activeEngine, async (engine) => {
   })
 })
 
+/**
+ * 解析已登录身份：/explore 是 public 路由，从控制台 window.open 新标签打开时
+ * localStorage 已有 token 但 Pinia 的 authStore.user 仍为 null，这里补拉 /auth/me；
+ * 拉取失败（token 失效 / 接口不可用）则 logout 并按匿名处理，绝不启用指引。
+ */
+async function validateStoredSession(): Promise<boolean> {
+  const token = authStore.token
+  if (!token) return false
+  const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
+  try {
+    // 公开页自校验：不走全局 axios 拦截器，避免失效 token 的 401 触发全局跳转 /login
+    const response = await fetch(`${base}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      cache: 'no-store',
+    })
+    if (!response.ok) return false
+    const payload = (await response.json()) as { code?: number } | null
+    return payload?.code === 0
+  } catch {
+    return false
+  }
+}
+
+async function initGuideAuth(): Promise<void> {
+  authStore.syncFromStorage()
+  if (!authStore.isAuthenticated) {
+    guideAuthReady.value = false
+    return
+  }
+  if (!authStore.user) {
+    const sessionValid = await validateStoredSession()
+    if (!sessionValid) {
+      // token 已失效或身份接口不可用：按匿名处理（/explore 公开页继续可用），不渲染任何指引
+      authStore.logout()
+      guideAuthReady.value = false
+      return
+    }
+    try {
+      await authStore.fetchMe()
+    } catch {
+      authStore.logout()
+    }
+  }
+  guideAuthReady.value = authStore.isAuthenticated === true && Boolean(authStore.user)
+}
+
+let guideAutoOpenScheduled = false
+
+/**
+ * 等「用户身份 + 图层目录」都就绪后再尝试自动首开一次 Explore 轻量指引。
+ * 延迟 500ms 让 PageGuideTour 测量到已渲染的目录 / 引擎栏 / 定位 / 复制目标；
+ * 是否真正打开仍由 usePageGuide 校验（已登录、userKey 就绪、未完成）。
+ */
+function scheduleGuideAutoOpen(): void {
+  if (guideAutoOpenScheduled) return
+  if (!guideAuthReady.value || !catalogLoaded.value) return
+  if (authStore.isAuthenticated !== true || !authStore.user) return
+  guideAutoOpenScheduled = true
+  window.setTimeout(() => {
+    if (authStore.isAuthenticated !== true || !authStore.user) return
+    tryAutoOpenGuide()
+  }, 500)
+}
+
+watch([guideAuthReady, catalogLoaded], scheduleGuideAutoOpen)
+
 onMounted(() => {
+  // 先判定登录态（匿名不会拉 /auth/me、不会展示或自动触发任何指引）
+  void initGuideAuth()
   void fetchOpenLayers()
 })
 
@@ -531,6 +662,20 @@ onMounted(() => {
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <NButton
+          v-if="guideCanOpen"
+          size="small"
+          secondary
+          data-page-guide-trigger
+          title="重新查看当前页面操作指引"
+          aria-label="页面指引"
+          @click="openGuide"
+        >
+          <template #icon>
+            <NIcon><HelpCircleOutline /></NIcon>
+          </template>
+          <span class="hidden sm:inline">页面指引</span>
+        </NButton>
         <NButton
           size="small"
           secondary
@@ -571,6 +716,7 @@ onMounted(() => {
     <div class="flex-1 flex flex-col md:flex-row min-h-0">
       <!-- Left Layer Tree -->
       <aside
+        data-tour="explore-layer-panel"
         class="w-full md:w-[300px] lg:w-[320px] md:shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-72 md:max-h-none"
         :class="
           isLight
@@ -645,7 +791,7 @@ onMounted(() => {
           </NButton>
         </div>
 
-        <div class="flex-1 overflow-auto p-3 space-y-2">
+        <div data-tour="explore-layer-list" class="flex-1 overflow-auto p-3 space-y-2">
           <NAlert v-if="loadError" type="warning" class="text-xs">
             {{ loadError }}
           </NAlert>
@@ -677,6 +823,7 @@ onMounted(() => {
                 <div
                   v-for="layer in group.layers"
                   :key="layer.id"
+                  data-tour="explore-layer-item"
                   class="rounded-md border px-2.5 py-2 transition-colors"
                   :class="layerCardClass(layer)"
                 >
@@ -684,6 +831,7 @@ onMounted(() => {
                     <NCheckbox
                       :checked="isLayerVisible(layer.id, activeEngine)"
                       :aria-label="layer.name"
+                      :data-layer-checkbox="layer.slug"
                       :disabled="!isLayerSupportedByEngine(layer, activeEngine)"
                       class="min-w-0 flex-1"
                       @update:checked="(checked: boolean) => setLayerVisible(layer, activeEngine, checked)"
@@ -700,6 +848,7 @@ onMounted(() => {
                       <NButton
                         quaternary
                         size="tiny"
+                        data-tour="explore-locate"
                         :title="
                           activeEngine === 'three'
                             ? 'Three.js 模式按模型包围盒自动居中，不支持地理坐标定位'
@@ -718,6 +867,7 @@ onMounted(() => {
                       <NButton
                         quaternary
                         size="tiny"
+                        data-tour="explore-copy-service"
                         title="复制服务地址"
                         aria-label="复制服务地址"
                         @click="copyServiceUrl(layer)"
@@ -829,6 +979,7 @@ onMounted(() => {
       <main class="flex flex-1 flex-col min-w-0 p-3 min-h-[360px]">
         <div
           v-if="openLayers.length > 0"
+          data-tour="explore-engine-bar"
           class="mb-2 flex shrink-0 flex-wrap items-center gap-2 min-w-0 md:flex-nowrap"
           data-explore-engine-bar
           :data-active-engine="activeEngine"
@@ -857,6 +1008,27 @@ onMounted(() => {
             :title="`当前公开图层默认推荐 ${previewEngineLabel(recommendedEngine)} 引擎`"
           >
             智能推荐：{{ previewEngineLabel(recommendedEngine) }}
+          </span>
+        </div>
+        <!-- 空选提示：仅当前引擎可见数为 0 时出现；位于画布上方独立一行，不遮挡画布、不拦截三引擎切换 -->
+        <div
+          v-if="showEmptySelectionHint"
+          data-explore-empty-hint
+          role="status"
+          aria-live="polite"
+          class="pointer-events-none mb-2 flex shrink-0 items-center gap-2 self-start rounded-md border px-3 py-1.5 text-xs leading-relaxed"
+          :class="
+            isLight
+              ? 'border-cyan-600/30 bg-cyan-50/90 text-slate-700'
+              : 'border-cyan-400/30 bg-cyan-500/10 text-cyan-100/90'
+          "
+        >
+          <NIcon size="15" class="shrink-0" aria-hidden="true">
+            <InformationCircleOutline />
+          </NIcon>
+          <span class="min-w-0">
+            当前共 {{ openLayers.length }} 个公开图层，默认不自动叠加以免卡顿，请在左侧目录按需勾选。
+            <span v-if="engineSupportedLayers.length === 0">当前引擎暂无兼容图层，可切换其他引擎。</span>
           </span>
         </div>
         <div
@@ -901,5 +1073,15 @@ onMounted(() => {
         </div>
       </main>
     </div>
+
+    <!-- 已登录 Explore 轻量指引：匿名（guideCanOpen=false）时完全不挂载 -->
+    <PageGuideTour
+      v-if="guideCanOpen"
+      v-model:show="guideVisible"
+      tour-id="explore-light"
+      :steps="EXPLORE_GUIDE_STEPS"
+      @close="closeGuide"
+      @complete="completeGuide"
+    />
   </div>
 </template>

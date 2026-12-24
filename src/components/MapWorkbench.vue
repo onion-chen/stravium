@@ -140,6 +140,14 @@ const props = withDefaults(
 const customBasemapUrl = (import.meta.env.VITE_BASEMAP_TILE_URL || '').trim()
 const { isLight } = useTheme()
 
+/**
+ * 仅同步显式可见的图层（`visible !== false`；缺省按旧行为视为可见，兼容 LayerEditor 等调用方）。
+ * 不可见图层在源头被过滤：不创建 XYZ / MVT / WFS / bbox 源与图层，因此不会发起任何瓦片或 OGC 请求。
+ */
+const visibleLayers = computed<WorkbenchLayerItem[]>(() =>
+  (props.layers || []).filter((layer) => Boolean(layer) && layer.visible !== false),
+)
+
 const mapContainer = ref<HTMLDivElement | null>(null)
 const mapReady = ref(false)
 const basemapMode = ref<BasemapMode>('blank')
@@ -262,10 +270,11 @@ function unionBboxes(bboxes: Array<BboxTuple | null | undefined>): BboxTuple | n
 
 /**
  * 首屏自动取景的图层范围：当前可见图层中全部有效 bbox 的联合范围；
- * 若没有可见图层带有效 bbox，则回退为第一个有效图层 bbox（忽略显隐）。
+ * 若可见图层均无有效 bbox，则回退为第一个可见且带有效 bbox 的图层。
+ * 不可见图层不参与取景（默认全部未勾选时保持世界视图，不自动定位到未加载图层）。
  */
 function resolveInitialLayerBbox(): BboxTuple | null {
-  const layers = props.layers || []
+  const layers = visibleLayers.value
   const visibleBboxes: BboxTuple[] = []
   let firstValid: BboxTuple | null = null
   for (const layer of layers) {
@@ -611,7 +620,8 @@ function createWfsPreviewOverlay(
 
 function syncOverlayLayers() {
   if (!map || !mapReady.value) return
-  const desired = props.layers || []
+  // 防御性过滤：只有可见图层才进入同步，不可见图层不会创建任何 layer/source（也不会触发请求）
+  const desired = visibleLayers.value
 
   interface Spec {
     key: string
@@ -769,7 +779,7 @@ function resolveInitialFitTarget(): BboxTuple | null {
 function ensureInitialFit(): boolean {
   if (!map || initialFitApplied.value || !syncMapSize()) return false
   const target = resolveInitialFitTarget()
-  const hasLayers = (props.layers || []).length > 0
+  const hasLayers = visibleLayers.value.length > 0
   if (!target && !hasLayers) return false
   initialFitApplied.value = true
   if (target) fitToBbox(target)
@@ -802,9 +812,7 @@ function refreshViewport() {
 
 function fitAllLayers() {
   if (!map || !syncMapSize()) return
-  const visibleBboxes = (props.layers || [])
-    .filter((layer) => layer.visible !== false)
-    .map((layer) => normalizeBbox(layer.bbox))
+  const visibleBboxes = visibleLayers.value.map((layer) => normalizeBbox(layer.bbox))
   const union = unionBboxes(visibleBboxes)
   if (union) {
     fitToBbox(union)
@@ -820,8 +828,7 @@ function fitAllLayers() {
 
 /** 可点查的可见图层：矢量 WMS 与 WFS；栅格影像 WMS、地形、3D Tiles 不参与要素查询 */
 function queryableLayerTargets(): WorkbenchLayerItem[] {
-  return (props.layers || []).filter((layer) => {
-    if (layer.visible === false) return false
+  return visibleLayers.value.filter((layer) => {
     if (layer.serviceType === 'wms_wmts' || layer.serviceType === 'wfs') {
       // 未携带 category 的调用方保持旧行为视为可查；显式 imagery 的 WMS 不可点查
       return !layer.category || layer.category === 'vector'

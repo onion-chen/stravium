@@ -3,10 +3,21 @@ import type { GeologyStyleConfig } from './geology'
 export interface LoginRequest {
   username: string
   password: string
+  captchaId: string
+  captchaCode: string
 }
 
 export interface LoginResponse {
   accessToken: string
+  expiresIn: number
+}
+
+/** GET /api/v1/auth/captcha 响应 data（图形验证码一次性消费，有效期默认 300 秒）。 */
+export interface CaptchaResponse {
+  captchaId: string
+  /** data:image/svg+xml;base64,... */
+  imageDataUrl: string
+  /** 有效期（秒），默认 300 */
   expiresIn: number
 }
 

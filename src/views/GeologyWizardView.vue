@@ -1160,7 +1160,11 @@ onBeforeUnmount(() => {
     :data-submitting="submitting ? 'true' : 'false'"
   >
     <!-- 页面 Hero -->
-    <section class="hud-card geo-card geo-hero" aria-labelledby="geo-wizard-heading">
+    <section
+      class="hud-card geo-card geo-hero"
+      aria-labelledby="geo-wizard-heading"
+      data-tour="geo-hero"
+    >
       <div class="relative flex flex-wrap items-start justify-between gap-3">
         <div class="flex min-w-0 items-start gap-3">
           <div class="geo-hero__icon" aria-hidden="true">
@@ -1212,7 +1216,11 @@ onBeforeUnmount(() => {
     </section>
 
     <!-- 向导主体 -->
-    <section class="hud-card geo-card geo-main" :aria-busy="validating || submitting ? 'true' : 'false'">
+    <section
+      class="hud-card geo-card geo-main"
+      :aria-busy="validating || submitting ? 'true' : 'false'"
+      data-tour="geo-main"
+    >
       <GeologyWizardStepBar :current="step" :all-done="submittedInfo !== null" />
       <div class="geo-divider" role="presentation" />
 
@@ -1243,7 +1251,12 @@ onBeforeUnmount(() => {
               上传钻孔文件或复用已入库的地质数据集，并显式指定钻孔坐标所属的 EPSG SRID；点击「解析并质检」/「质检已有数据集」查看质检结果。质检不会创建数据集或提交任务。
             </p>
           </div>
-          <div class="geo-mode-switch" role="radiogroup" aria-label="数据源模式">
+          <div
+            class="geo-mode-switch"
+            role="radiogroup"
+            aria-label="数据源模式"
+            data-tour="geo-mode-switch"
+          >
             <button
               type="button"
               role="radio"
