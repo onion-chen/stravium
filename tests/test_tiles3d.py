@@ -146,6 +146,46 @@ def test_tiles3d_head_requests_return_headers_without_body(app_factory):
     ]
 
 
+def test_tiles3d_conditional_requests_return_304_for_matching_etag(app_factory):
+    ctx = _models_ctx(app_factory)
+    tileset = b'{"asset":{"version":"1.1"},"root":{}}'
+    b3dm = b"b3dm-conditional-payload"
+    ctx.put_object("models/12/tileset.json", tileset, etag='"wm-tileset"')
+    ctx.put_object("models/12/tiles/0.b3dm", b3dm, etag='"wm-b3dm"')
+    origin = "http://127.0.0.1:5173"
+    cases = [
+        ("/3dtiles/models/12/tileset.json?v=4", '"wm-tileset"', IMMUTABLE_CACHE_CONTROL),
+        ("/3dtiles/models/12/tiles/0.b3dm?v=4", '"wm-b3dm"', IMMUTABLE_CACHE_CONTROL),
+        ("/3dtiles/models/12/tiles/0.b3dm", '"wm-b3dm"', SHORT_CACHE_CONTROL),
+    ]
+    with TestClient(ctx.app) as client:
+        for path, etag, cache in cases:
+            for if_none_match in (etag, f"W/{etag}", f'"other", {etag}', "*"):
+                response = client.get(
+                    path,
+                    headers={"If-None-Match": if_none_match, "Origin": origin},
+                )
+                assert response.status_code == 304, (path, if_none_match)
+                assert response.content == b""
+                assert response.headers["etag"] == etag
+                assert response.headers["cache-control"] == cache
+                assert response.headers["access-control-allow-origin"] == "*"
+                assert "etag" in response.headers["access-control-expose-headers"].lower()
+            head = client.head(path, headers={"If-None-Match": etag, "Origin": origin})
+            assert head.status_code == 304, path
+            assert head.content == b""
+            assert head.headers["etag"] == etag
+            assert head.headers["access-control-allow-origin"] == "*"
+
+        missed = client.get(
+            "/3dtiles/models/12/tiles/0.b3dm",
+            headers={"If-None-Match": '"stale"'},
+        )
+        assert missed.status_code == 200
+        assert missed.content == b3dm
+        assert missed.headers["etag"] == '"wm-b3dm"'
+
+
 def test_tiles3d_passes_object_content_encoding_etag_and_compressed_content_length(app_factory):
     ctx = _models_ctx(app_factory)
     plain = b'{"asset":{"version":"1.1"},"root":{"children":[]}}'

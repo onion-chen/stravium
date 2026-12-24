@@ -102,4 +102,5 @@ async def tiles3d_asset(path: str, request: Request) -> Response:
         relative_path,
         content_type_resolver=lambda stored: mime_type_for_3d_tiles(relative_path, stored),
         cache_control=cache_control_for(version_hint, layer.style_version),
+        allow_not_modified=True,
     )
