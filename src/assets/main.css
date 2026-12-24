@@ -44,6 +44,13 @@
   --gis-health-bad-bg: rgba(244, 63, 94, 0.12);
   --gis-health-bad-border: rgba(244, 63, 94, 0.4);
   --gis-health-bad-text: #fda4af;
+  /* 统一动效 Token：自然减速/阻尼曲线，避免 linear 与夸张回弹 */
+  --gis-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --gis-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --gis-dur-fast: 160ms;
+  --gis-dur-base: 220ms;
+  --gis-dur-panel: 280ms;
+  --gis-stagger-step: 45ms;
 }
 
 html.light {
@@ -144,7 +151,9 @@ code {
   border: 1px solid var(--gis-border) !important;
   background: var(--gis-hud-bg) !important;
   box-shadow: var(--gis-hud-shadow);
-  transition: border-color 200ms ease, box-shadow 200ms ease;
+  transition:
+    border-color var(--gis-dur-base) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .hud-card::before,
@@ -156,7 +165,7 @@ code {
   pointer-events: none;
   border-color: var(--gis-hud-bracket);
   border-style: solid;
-  transition: border-color 200ms ease;
+  transition: border-color var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .hud-card::before {
@@ -200,13 +209,21 @@ code {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease,
-    color 180ms ease;
+  transition:
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out),
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    color var(--gis-dur-fast) var(--gis-ease-out),
+    transform var(--gis-dur-fast) var(--gis-ease-out);
 }
 
 .health-pill:hover {
   border-color: var(--gis-border-strong);
   box-shadow: var(--gis-hud-glow);
+}
+
+.health-pill:active {
+  transform: scale(0.98);
 }
 
 .health-pill:focus-visible {
@@ -377,14 +394,236 @@ code {
   animation: tech-pulse 2s infinite;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pulse-dot-online {
-    animation: none;
+/* =====================================================================
+ * 统一动效体系：路由 / 面板 / Tab / 折叠展开 / 浮层 / 交错进场
+ * 仅使用 GPU 合成属性（transform、opacity），避免触发布局重排
+ * ===================================================================== */
+.gis-route-stage {
+  min-height: 100%;
+}
+
+/* 顶层路由切换（Login / Explore / ConsoleLayout） */
+.gis-root-fade-enter-active {
+  transition: opacity var(--gis-dur-base) var(--gis-ease-out);
+}
+
+.gis-root-fade-leave-active {
+  transition: opacity var(--gis-dur-fast) var(--gis-ease-in-out);
+}
+
+.gis-root-fade-enter-from,
+.gis-root-fade-leave-to {
+  opacity: 0;
+}
+
+/* 控制台子页面切换 */
+.gis-page-enter-active {
+  transition:
+    opacity 260ms var(--gis-ease-out),
+    transform 260ms var(--gis-ease-out);
+}
+
+.gis-page-leave-active {
+  transition:
+    opacity var(--gis-dur-fast) var(--gis-ease-in-out),
+    transform var(--gis-dur-fast) var(--gis-ease-in-out);
+}
+
+.gis-page-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.gis-page-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+/* 视图 / 向导步骤切换 */
+.gis-panel-enter-active {
+  transition:
+    opacity 240ms var(--gis-ease-out),
+    transform 240ms var(--gis-ease-out);
+}
+
+.gis-panel-leave-active {
+  transition:
+    opacity 140ms var(--gis-ease-in-out),
+    transform 140ms var(--gis-ease-in-out);
+}
+
+.gis-panel-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.gis-panel-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+/* Tab 面板切换（v-show / v-if 兼容，离场立即结束避免双面板占位抖动） */
+.gis-tab-fade-enter-active {
+  transition:
+    opacity var(--gis-dur-base) var(--gis-ease-out),
+    transform var(--gis-dur-base) var(--gis-ease-out);
+}
+
+.gis-tab-fade-leave-active {
+  transition: none;
+}
+
+.gis-tab-fade-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.gis-tab-fade-leave-to {
+  opacity: 0;
+}
+
+/* 下拉 / 折叠 / 提示条展开收起 */
+.gis-disclosure-enter-active {
+  transition:
+    opacity 200ms var(--gis-ease-out),
+    transform 200ms var(--gis-ease-out);
+}
+
+.gis-disclosure-leave-active {
+  transition:
+    opacity 140ms var(--gis-ease-in-out),
+    transform 140ms var(--gis-ease-in-out);
+}
+
+.gis-disclosure-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.gis-disclosure-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+/* 浮层 / 聚光灯遮罩 */
+.gis-overlay-enter-active {
+  transition: opacity 240ms var(--gis-ease-out);
+}
+
+.gis-overlay-leave-active {
+  transition: opacity 170ms var(--gis-ease-in-out);
+}
+
+.gis-overlay-enter-from,
+.gis-overlay-leave-to {
+  opacity: 0;
+}
+
+/* 列表 / 卡片交错进场：单步 45ms，总延迟上限 270ms */
+@keyframes gis-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gis-stagger-item {
+  animation: gis-fade-up var(--gis-dur-panel) var(--gis-ease-out) both;
+  animation-delay: min(calc(var(--stagger-index, 0) * var(--gis-stagger-step)), 270ms);
+}
+
+/* 浮层弹出入场 */
+@keyframes gis-popup-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 全局按钮柔和按压微反馈 */
+.n-button {
+  transition:
+    color var(--gis-dur-fast) var(--gis-ease-out),
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    box-shadow 180ms var(--gis-ease-out),
+    transform 150ms var(--gis-ease-out),
+    opacity var(--gis-dur-fast) var(--gis-ease-out);
+}
+
+.n-button:not(.n-button--disabled):not(.n-button--text):active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot-online,
+  .health-pill--healthy .health-pill__dot,
+  .health-pill--degraded .health-pill__dot,
+  .health-pill--probing .health-pill__dot,
+  .health-detail-item__dot.is-checking,
+  .gis-stagger-item,
+  .gis-feature-popup {
+    animation: none !important;
+  }
+
   .hud-card,
   .hud-card::before,
-  .hud-card::after {
+  .hud-card::after,
+  .health-pill,
+  .gis-ol-map .ol-zoom button,
+  .gis-feature-tab,
+  .gis-copy-btn,
+  .gis-switch-openlayers-btn,
+  .studio-tool-card,
+  .studio-source-option,
+  .studio-advanced-toggle,
+  .studio-recent-row,
+  .n-button {
     transition: none;
+  }
+
+  .gis-root-fade-enter-active,
+  .gis-root-fade-leave-active,
+  .gis-page-enter-active,
+  .gis-page-leave-active,
+  .gis-panel-enter-active,
+  .gis-panel-leave-active,
+  .gis-tab-fade-enter-active,
+  .gis-tab-fade-leave-active,
+  .gis-disclosure-enter-active,
+  .gis-disclosure-leave-active,
+  .gis-overlay-enter-active,
+  .gis-overlay-leave-active {
+    transition: opacity 100ms ease !important;
+    transform: none !important;
+  }
+
+  .gis-page-enter-from,
+  .gis-page-leave-to,
+  .gis-panel-enter-from,
+  .gis-panel-leave-to,
+  .gis-tab-fade-enter-from,
+  .gis-disclosure-enter-from,
+  .gis-disclosure-leave-to {
+    transform: none !important;
+  }
+
+  .health-pill:active,
+  .gis-ol-map .ol-zoom button:active,
+  .gis-switch-openlayers-btn:active,
+  .studio-tool-card:hover,
+  .studio-tool-card:active,
+  .studio-source-option:active,
+  .n-button:not(.n-button--disabled):not(.n-button--text):active {
+    transform: none !important;
   }
 }
 
@@ -426,7 +665,14 @@ code {
   font-size: 19px !important;
   font-weight: 500;
   line-height: 1 !important;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    transform 140ms var(--gis-ease-out);
+}
+
+.gis-ol-map .ol-zoom button:active {
+  transform: scale(0.94);
 }
 
 .gis-ol-map .ol-zoom button:hover,
@@ -458,6 +704,7 @@ code {
 .gis-feature-popup {
   background: rgba(11, 17, 32, 0.95) !important;
   border-color: rgba(34, 211, 238, 0.35) !important;
+  animation: gis-popup-enter 200ms var(--gis-ease-out) both;
 }
 
 .gis-feature-popup-header {
@@ -549,7 +796,10 @@ html.light .gis-hit-count {
   font: 500 12px/1.5 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    color var(--gis-dur-fast) var(--gis-ease-out);
 }
 
 .gis-feature-tab:hover {
@@ -596,7 +846,10 @@ html.light .gis-feature-tab[aria-selected='true'] {
   font: 500 12px/1.4 system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    color var(--gis-dur-fast) var(--gis-ease-out);
 }
 
 .gis-copy-btn:hover {
@@ -1026,6 +1279,14 @@ html.light .text-rose-400 {
   color: #e11d48;
 }
 
+/* 浅色主题下 Naive UI Tooltip 为深色底，表格 ellipsis 克隆进来的深色文字类需还原为高对比浅色 */
+html.light .n-tooltip,
+html.light .n-tooltip [class*='text-slate-'],
+html.light .n-tooltip [class*='text-cyan-'],
+html.light .n-tooltip button {
+  color: #f8fafc !important;
+}
+
 /* --- Surfaces: dark arbitrary backgrounds become white / pale blue --- */
 html.light [class~='bg-[#070b14]'] {
   background-color: var(--gis-bg);
@@ -1367,13 +1628,20 @@ html.light .gis-scene-shell .gis-scene-loading {
   background: var(--gis-hud-bg);
   box-shadow: var(--gis-hud-shadow);
   cursor: pointer;
-  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+  transition:
+    border-color var(--gis-dur-base) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out),
+    transform var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .studio-tool-card:hover {
   border-color: var(--gis-border-strong);
   box-shadow: var(--gis-hud-glow);
   transform: translateY(-1px);
+}
+
+.studio-tool-card:active {
+  transform: translateY(0) scale(0.995);
 }
 
 .studio-io-tag {
@@ -1415,12 +1683,20 @@ html.light .gis-scene-shell .gis-scene-loading {
   color: var(--gis-text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+  transition:
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    background var(--gis-dur-fast) var(--gis-ease-out),
+    box-shadow var(--gis-dur-fast) var(--gis-ease-out),
+    transform 140ms var(--gis-ease-out);
 }
 
 .studio-source-option:hover {
   border-color: var(--gis-border-strong);
   background: var(--gis-card-elevated);
+}
+
+.studio-source-option:active {
+  transform: scale(0.995);
 }
 
 .studio-source-option:focus-visible {
@@ -1496,7 +1772,9 @@ html.light .studio-radio-dot.is-selected {
   font-size: 12px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms ease, background 160ms ease;
+  transition:
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    background var(--gis-dur-fast) var(--gis-ease-out);
 }
 
 .studio-advanced-toggle:hover {
@@ -1555,7 +1833,7 @@ html.light .studio-radio-dot.is-selected {
   align-items: center;
   gap: 10px 16px;
   padding: 10px 4px;
-  transition: background 160ms ease;
+  transition: background var(--gis-dur-fast) var(--gis-ease-out);
 }
 
 .studio-recent-row:hover {

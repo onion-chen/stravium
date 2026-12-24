@@ -7,7 +7,6 @@ import {
   type DropdownOption,
 } from 'naive-ui'
 import {
-  ChevronDownOutline,
   ChevronForwardOutline,
   EllipsisHorizontalOutline,
   FolderOpenOutline,
@@ -91,9 +90,8 @@ function handleActionSelect(key: string) {
         @click.stop="emit('toggle', node.id)"
         @keydown.stop
       >
-        <NIcon size="12">
-          <ChevronDownOutline v-if="expanded" />
-          <ChevronForwardOutline v-else />
+        <NIcon size="12" class="folder-tree-chevron" :class="{ 'is-expanded': expanded }">
+          <ChevronForwardOutline />
         </NIcon>
       </button>
       <span v-else class="folder-tree-toggle-spacer" aria-hidden="true" />
@@ -135,23 +133,25 @@ function handleActionSelect(key: string) {
       </NDropdown>
     </div>
 
-    <ul
-      v-if="hasChildren && expanded"
-      class="folder-tree-children"
-      role="group"
-    >
-      <FolderTreeItem
-        v-for="child in node.children"
-        :key="child.id"
-        :node="child"
-        :depth="depth + 1"
-        :selected-folder-id="selectedFolderId"
-        :collapsed-ids="collapsedIds"
-        @select="emit('select', $event)"
-        @toggle="emit('toggle', $event)"
-        @action="(key, target) => emit('action', key, target)"
-      />
-    </ul>
+    <Transition name="gis-disclosure">
+      <ul
+        v-if="hasChildren && expanded"
+        class="folder-tree-children"
+        role="group"
+      >
+        <FolderTreeItem
+          v-for="child in node.children"
+          :key="child.id"
+          :node="child"
+          :depth="depth + 1"
+          :selected-folder-id="selectedFolderId"
+          :collapsed-ids="collapsedIds"
+          @select="emit('select', $event)"
+          @toggle="emit('toggle', $event)"
+          @action="(key, target) => emit('action', key, target)"
+        />
+      </ul>
+    </Transition>
   </li>
 </template>
 
@@ -281,9 +281,18 @@ function handleActionSelect(key: string) {
   opacity: 1;
 }
 
+.folder-tree-chevron {
+  transition: transform 180ms var(--gis-ease-out);
+}
+
+.folder-tree-chevron.is-expanded {
+  transform: rotate(90deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .folder-tree-row,
-  .folder-tree-actions {
+  .folder-tree-actions,
+  .folder-tree-chevron {
     transition: none;
   }
 }

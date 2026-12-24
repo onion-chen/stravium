@@ -266,12 +266,12 @@ defineExpose({ validateForm, handleSubmit })
     </div>
 
     <div v-if="detailLoading || fieldsLoading" class="flex items-center gap-2 text-xs text-slate-400">
-      <NSpin size="small" /> 正在读取数据集字段列表（metaJson）…
+      <NSpin size="small" /> 正在读取属性字段…
     </div>
 
     <NForm label-placement="top" size="small">
       <NFormItem
-        label="高度字段 heightField（必填，数值型属性；读取自数据集字段 / metaJson）"
+        label="高度字段（必填，数值型）"
         required
         :validation-status="errors.heightField ? 'error' : undefined"
         :feedback="errors.heightField"
@@ -288,7 +288,7 @@ defineExpose({ validateForm, handleSubmit })
         />
       </NFormItem>
       <div v-if="!fieldsLoading && fields.length === 0" class="-mt-2 mb-3 text-[11px] text-amber-300/90">
-        metaJson 中未解析到字段列表：可直接输入字段名（须为合法属性名，如 height）。
+        未读取到字段列表，可直接输入字段名（如 height）。
       </div>
 
       <NFormItem

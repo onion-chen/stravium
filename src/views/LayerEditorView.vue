@@ -1027,14 +1027,15 @@ onMounted(async () => {
           </div>
 
           <!-- ① 基础配置：默认首屏展示核心字段（关联数据集、图层名称、所属文件夹、服务类型与协议版本） -->
-          <div
-            v-show="activeSection === 'basic'"
-            id="layer-panel-basic"
-            role="tabpanel"
-            aria-labelledby="layer-tab-basic"
-            class="layer-panel"
-            data-section-panel="basic"
-          >
+          <Transition name="gis-tab-fade">
+            <div
+              v-show="activeSection === 'basic'"
+              id="layer-panel-basic"
+              role="tabpanel"
+              aria-labelledby="layer-tab-basic"
+              class="layer-panel"
+              data-section-panel="basic"
+            >
             <p class="layer-panel-intro">
               填写以下信息后即可发布为图层；其余设置可按需调整。
             </p>
@@ -1130,18 +1131,20 @@ onMounted(async () => {
             <div class="layer-hint">
               服务类型按数据集类别自动限定，协议版本按服务类型限定；未选择数据集时可选全部服务类型（默认 WMS/WMTS）。
             </div>
-          </div>
+            </div>
+          </Transition>
 
           <!-- ② 样式配置：WMS/WMTS 为 Mapnik 受控样式；geology_model 为地质样式 -->
-          <div
-            v-if="hasStyleTab && activeSection === 'style'"
-            id="layer-panel-style"
-            role="tabpanel"
-            aria-labelledby="layer-tab-style"
-            class="layer-panel"
-            data-section-panel="style"
-            :data-style-kind="isGeology ? 'geology' : 'wms'"
-          >
+          <Transition name="gis-tab-fade">
+            <div
+              v-if="hasStyleTab && activeSection === 'style'"
+              id="layer-panel-style"
+              role="tabpanel"
+              aria-labelledby="layer-tab-style"
+              class="layer-panel"
+              data-section-panel="style"
+              :data-style-kind="isGeology ? 'geology' : 'wms'"
+            >
             <template v-if="isWmsWmts">
             <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -1317,7 +1320,8 @@ onMounted(async () => {
                 保存后右侧预览会自动刷新，已单独调整过的地层样式会继续保留。
               </div>
             </template>
-          </div>
+            </div>
+          </Transition>
 
           <!-- 非 WMS/WMTS 且非地质模型：不渲染任何样式字段，仅给出简短说明 -->
           <div v-if="!hasStyleTab" class="layer-style-off" data-style-off-note>

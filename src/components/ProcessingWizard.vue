@@ -1071,8 +1071,9 @@ onMounted(async () => {
       </div>
 
       <template v-else>
-        <!-- 第 1 步：选择源数据 -->
-        <div v-if="step === 0" class="mt-5" data-wizard-step="1">
+        <Transition name="gis-panel" mode="out-in">
+          <!-- 第 1 步：选择源数据 -->
+          <div v-if="step === 0" key="wizard-step-1" class="mt-5" data-wizard-step="1">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 class="m-0 text-sm font-semibold text-slate-100">选择源数据</h3>
@@ -1189,7 +1190,7 @@ onMounted(async () => {
         </div>
 
         <!-- 第 2 步：配置参数 -->
-        <div v-else-if="step === 1" class="mt-5" data-wizard-step="2">
+        <div v-else-if="step === 1" key="wizard-step-2" class="mt-5" data-wizard-step="2">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 class="m-0 text-sm font-semibold text-slate-100">配置参数</h3>
@@ -1350,14 +1351,14 @@ onMounted(async () => {
                 />
               </NFormItem>
               <div class="studio-hint">
-                targetFormat 默认 glb；upAxis 默认 Y（可选 Z）。输出名称留空时由后端命名为「源名称（目标格式大写）」。源模型数据集缺少 rawKey 时后端会拒绝转换。
+                默认转为 GLB 格式、Y 轴朝上；输出名称留空时会自动按目标格式命名。
               </div>
             </template>
 
             <!-- 矢量生成白模：核心参数 -->
             <template v-else-if="tool.key === 'extrude'">
               <div v-if="extrudeFieldsLoading" class="mb-2 flex items-center gap-2 text-[11px] text-slate-400">
-                <NSpin size="small" /> 正在读取数据集字段列表（metaJson）…
+                <NSpin size="small" /> 正在读取属性字段…
               </div>
               <NFormItem
                 label="高度字段 heightField（必填，数值型属性）"
@@ -1376,7 +1377,7 @@ onMounted(async () => {
                 />
               </NFormItem>
               <div v-if="!extrudeFieldsLoading && extrudeFields.length === 0" class="-mt-2 mb-3 text-[11px] text-amber-300/90">
-                metaJson 中未解析到字段列表：可直接输入字段名（须为合法属性名，如 height）。
+                未读取到字段列表，可直接输入字段名（如 height）。
               </div>
               <div class="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
                 <NFormItem
@@ -1423,7 +1424,7 @@ onMounted(async () => {
                 />
               </NFormItem>
               <div class="studio-hint">
-                heightField 为必填的数值型属性；heightScale 默认 1.0、defaultHeight 默认 10.0（米）。字段列表读取自数据集详情的 metaJson，可按名称搜索或直接输入。
+                请选择表示建筑高度的数值字段；比例系数默认 1.0，缺少高度时默认 10 米，支持搜索或直接输入字段名。
               </div>
             </template>
 
@@ -1459,7 +1460,7 @@ onMounted(async () => {
                 </NFormItem>
               </div>
               <div class="studio-hint">
-                targetSrid 须为 2000–100000 的整数，默认 4490（EPSG:4490）；输出名称留空时由后端命名为「源名称（EPSG:{targetSrid}）」，当前默认「{{ reprojectDefaultOutputName }}」。派生数据集与源数据集同类别（矢量 → 矢量，影像 → 影像），提交后自动注入源/目标 ID 并进入 heavy 队列。
+                目标坐标系默认使用 CGCS2000（EPSG:4490）；输出名称留空时会自动命名为「{{ reprojectDefaultOutputName }}」。
               </div>
             </template>
 
@@ -1507,7 +1508,7 @@ onMounted(async () => {
                 />
               </NFormItem>
               <div class="studio-hint">
-                tolerance 须为大于 0 的有限数值，默认 0.0001（步进 0.0001，最多 6 位小数）；preserveTopology 默认开启，关闭后可能产生自相交。输出名称留空时由后端命名为「源名称（抽稀）」，派生 vector 数据集。
+                容差越大简化程度越高（默认 0.0001）；建议保持「保留拓扑」开启以防图形出错。输出名称留空时会自动命名为「源名称（抽稀）」。
               </div>
             </template>
 
@@ -1556,7 +1557,7 @@ onMounted(async () => {
                 />
               </NFormItem>
               <div class="studio-hint">
-                interval 须为大于 0 的数值（单位米，默认 50.0，步进 5，最多 2 位小数）；elevationField 默认 elevation，须以字母或下划线开头、仅含字母/数字/下划线且不超过 64 位，可选用地形数据集 metaJson 中的高程字段名（如 elevation）。输出名称留空时由后端命名为「源名称（等高线）」，后端将从地形 DEM 派生 vector 等高线数据集。
+                等高距需大于 0（单位：米，默认 50 米）；高程字段默认 elevation。输出名称留空时会自动命名为「源名称（等高线）」。
               </div>
             </template>
 
@@ -1578,7 +1579,8 @@ onMounted(async () => {
                 </NIcon>
               </button>
 
-              <div v-if="advancedOpen" id="studio-advanced-panel" class="studio-advanced-panel mt-2" data-advanced-panel>
+              <Transition name="gis-disclosure">
+                <div v-if="advancedOpen" id="studio-advanced-panel" class="studio-advanced-panel mt-2" data-advanced-panel>
                 <template v-if="tool.key === 'imagery'">
                   <div class="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
                     <NFormItem
@@ -1692,12 +1694,13 @@ onMounted(async () => {
                   </NAlert>
                 </template>
               </div>
+              </Transition>
             </div>
           </NForm>
         </div>
 
         <!-- 第 3 步：确认并提交 -->
-        <div v-else class="mt-5" data-wizard-step="3">
+        <div v-else key="wizard-step-3" class="mt-5" data-wizard-step="3">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 class="m-0 text-sm font-semibold text-slate-100">确认并提交</h3>
@@ -1777,6 +1780,7 @@ onMounted(async () => {
             提交后停留本页并展示「查看任务进度 / 返回工坊 / 再处理一个」引导；本次任务也会立即出现在「最近任务」列表中。
           </div>
         </div>
+        </Transition>
 
         <!-- 向导底部操作 -->
         <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-cyan-500/10 pt-4">

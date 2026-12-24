@@ -239,6 +239,10 @@ const lightThemeOverrides: GlobalThemeOverrides = {
     color: '#ffffff',
     textColor: '#1e293b',
   },
+  Tooltip: {
+    color: '#0f172a',
+    textColor: '#f8fafc',
+  },
 }
 </script>
 
@@ -253,7 +257,13 @@ const lightThemeOverrides: GlobalThemeOverrides = {
     <NMessageProvider>
       <NDialogProvider>
         <NNotificationProvider>
-          <RouterView />
+          <RouterView v-slot="{ Component, route }">
+            <Transition name="gis-root-fade" mode="out-in">
+              <div :key="route.matched[0]?.path || route.path" class="h-full">
+                <component :is="Component" />
+              </div>
+            </Transition>
+          </RouterView>
         </NNotificationProvider>
       </NDialogProvider>
     </NMessageProvider>

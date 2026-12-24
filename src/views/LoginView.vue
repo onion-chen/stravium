@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="relative z-10 w-full max-w-[420px]">
-      <div class="flex flex-col items-center mb-7 text-center">
+      <div class="flex flex-col items-center mb-7 text-center gis-stagger-item" style="--stagger-index: 0">
         <div
           class="flex items-center justify-center w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-400/50 text-cyan-300 shadow-[0_0_28px_rgba(34,211,238,0.28)] mb-4"
         >
@@ -280,15 +280,18 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <NCard class="hud-card !rounded-xl" content-style="padding: 28px 28px 24px;">
-        <NAlert
-          v-if="errorText"
-          :type="isCoolingDown ? 'warning' : 'error'"
-          class="mb-4"
-          :show-icon="true"
-        >
-          <span class="text-xs leading-relaxed">{{ errorText }}</span>
-        </NAlert>
+      <div class="gis-stagger-item" style="--stagger-index: 1">
+        <NCard class="hud-card !rounded-xl" content-style="padding: 28px 28px 24px;">
+          <Transition name="gis-disclosure">
+            <NAlert
+              v-if="errorText"
+              :type="isCoolingDown ? 'warning' : 'error'"
+              class="mb-4"
+              :show-icon="true"
+            >
+              <span class="text-xs leading-relaxed">{{ errorText }}</span>
+            </NAlert>
+          </Transition>
 
         <NForm
           ref="formRef"
@@ -401,15 +404,17 @@ onBeforeUnmount(() => {
                   </NButton>
                 </div>
               </div>
-              <div
-                v-if="captchaError"
-                id="captcha-error-tip"
-                class="mt-1.5 text-xs leading-relaxed text-amber-300"
-                role="alert"
-                data-testid="captcha-error"
-              >
-                {{ captchaError }}
-              </div>
+              <Transition name="gis-disclosure">
+                <div
+                  v-if="captchaError"
+                  id="captcha-error-tip"
+                  class="mt-1.5 text-xs leading-relaxed text-amber-300"
+                  role="alert"
+                  data-testid="captcha-error"
+                >
+                  {{ captchaError }}
+                </div>
+              </Transition>
             </div>
           </NFormItem>
 
@@ -438,7 +443,8 @@ onBeforeUnmount(() => {
             浏览公开图层 →
           </router-link>
         </div>
-      </NCard>
+        </NCard>
+      </div>
     </div>
   </div>
 </template>
@@ -449,12 +455,19 @@ onBeforeUnmount(() => {
   background-color: var(--gis-card-elevated);
   color: var(--gis-text-secondary);
   cursor: pointer;
-  transition: border-color 180ms ease, box-shadow 180ms ease;
+  transition:
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out),
+    transform 140ms var(--gis-ease-out);
 }
 
 .captcha-box:hover {
   border-color: var(--gis-border-strong);
   box-shadow: var(--gis-hud-glow);
+}
+
+.captcha-box:active {
+  transform: scale(0.98);
 }
 
 .captcha-box:focus-visible {
@@ -469,5 +482,15 @@ onBeforeUnmount(() => {
 .captcha-box--error {
   color: var(--gis-health-warn-text);
   border-color: var(--gis-health-warn-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .captcha-box {
+    transition: none;
+  }
+
+  .captcha-box:active {
+    transform: none;
+  }
 }
 </style>

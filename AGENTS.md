@@ -21,6 +21,7 @@ pnpm build   # 类型检查与构建（vue-tsc --noEmit && vite build）
 
 - 严禁在前端代码中硬编码口令、Token、API Key 或真实生产凭据，严禁提交 `.env` 文件。
 - `GET /internal/auth/check-layer` 仅供网关 `auth_request` 调用，前端禁止直接调用。
+- **用户文案大白话原则**：所有面向用户的界面提示、说明、空状态、校验与错误反馈必须使用简洁自然的大白话，严禁暴露内部实现逻辑与技术术语（如 `metaJson`、`style_json`、`styleVersion`、`rawKey`、`Mapnik XML`、`RustFS`、`heavy 队列`、`不搬运文件`、`路径分隔符`、`租户默认方案` 等）。
 - **任务完成即本地提交**：每完成一个独立任务（功能、修复或待办项）并通过 `pnpm build` 等验证后，必须及时执行本地 `git add` 与 `git commit`（提交信息清晰准确，严禁将 `.env`、密钥、日志或临时构建产物纳入提交；除非用户明确要求，仅本地提交不自动 `git push`）。
 
 ## 任务与契约文档

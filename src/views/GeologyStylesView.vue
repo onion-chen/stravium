@@ -699,14 +699,15 @@ onBeforeUnmount(() => {
     </NCard>
 
     <!-- ================= 配色方案面板 ================= -->
-    <section
-      v-show="activeTab === 'schemes'"
-      id="geology-panel-schemes"
-      role="tabpanel"
-      aria-labelledby="geology-tab-schemes"
-      class="geo-panel"
-      data-geology-panel="schemes"
-    >
+    <Transition name="gis-tab-fade">
+      <section
+        v-show="activeTab === 'schemes'"
+        id="geology-panel-schemes"
+        role="tabpanel"
+        aria-labelledby="geology-tab-schemes"
+        class="geo-panel"
+        data-geology-panel="schemes"
+      >
       <NCard size="small" class="hud-card geo-toolbar-card" content-style="padding: 12px 14px;">
         <div class="geo-toolbar">
           <div class="geo-toolbar__lead">
@@ -990,17 +991,19 @@ onBeforeUnmount(() => {
           </article>
         </div>
       </template>
-    </section>
+      </section>
+    </Transition>
 
     <!-- ================= 贴图库面板 ================= -->
-    <section
-      v-show="activeTab === 'textures'"
-      id="geology-panel-textures"
-      role="tabpanel"
-      aria-labelledby="geology-tab-textures"
-      class="geo-panel"
-      data-geology-panel="textures"
-    >
+    <Transition name="gis-tab-fade">
+      <section
+        v-show="activeTab === 'textures'"
+        id="geology-panel-textures"
+        role="tabpanel"
+        aria-labelledby="geology-tab-textures"
+        class="geo-panel"
+        data-geology-panel="textures"
+      >
       <NCard size="small" class="hud-card geo-toolbar-card" content-style="padding: 12px 14px;">
         <div class="geo-toolbar">
           <div class="geo-toolbar__lead">
@@ -1352,7 +1355,8 @@ onBeforeUnmount(() => {
           />
         </div>
       </template>
-    </section>
+      </section>
+    </Transition>
 
     <!-- ================= 弹层 ================= -->
     <GeologySchemeViewer

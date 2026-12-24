@@ -95,19 +95,19 @@ const metaState = computed(() => {
 const emptyNote = computed(() => {
   if (isModel3d.value) {
     if (metaInvalid.value) {
-      return 'metaJson 为空或不是合法 JSON，暂无法识别 3D Tiles 或单体模型元数据。'
+      return '暂无可展示的模型信息。'
     }
-    if (isSingleModel.value) return 'metaJson 中暂未提供以下扩展字段，显示为 —。'
-    return 'metaJson 中暂未识别到 3D Tiles 或单体模型扩展字段，待处理完成后可查看 3D Tiles / 单体模型元数据。'
+    if (isSingleModel.value) return '暂无更多扩展信息。'
+    return '数据处理完成后可在此查看模型详细信息。'
   }
   if (isGeology.value) {
     if (metaInvalid.value) {
-      return 'metaJson 为空或不是合法 JSON，暂无法识别地质模型元数据，以下扩展字段暂显示为 —。'
+      return '暂无地质模型信息。'
     }
-    return 'metaJson 中暂未识别到地质模型扩展字段；完成钻孔建模后可查看钻孔数、地层数、插值算法等元数据。'
+    return '完成钻孔建模后，可在此查看钻孔数、地层数等详细信息。'
   }
-  if (metaInvalid.value) return 'metaJson 为空或不是合法 JSON，以下扩展字段暂显示为 —。'
-  return 'metaJson 中暂未提供以下扩展字段，显示为 —。'
+  if (metaInvalid.value) return '暂无扩展信息。'
+  return '暂无更多扩展信息。'
 })
 
 const headingTitle = computed(() => {
@@ -236,7 +236,7 @@ function formatOptionalText(value: string | null): string {
         <span class="meta-extra__title">{{ headingTitle }}</span>
         <span class="meta-extra__tag">{{ headingTag }}</span>
       </div>
-      <span class="meta-extra__source">来自 metaJson 扩展字段</span>
+      <span class="meta-extra__source">扩展信息</span>
     </div>
 
     <p v-if="!hasAny" class="meta-extra__empty" data-meta-empty>

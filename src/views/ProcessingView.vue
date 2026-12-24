@@ -274,14 +274,25 @@ onMounted(() => {
 
 <template>
   <div class="space-y-4">
-    <!-- 工坊首页：紧凑 Hero -->
-    <NCard
-      v-if="!activeTool"
-      size="small"
-      class="hud-card overflow-hidden"
-      content-style="padding: 0;"
-      data-tour="processing-hero"
-    >
+    <Transition name="gis-panel" mode="out-in">
+      <!-- 聚焦向导视图 -->
+      <ProcessingWizard
+        v-if="activeTool"
+        :key="activeTool.key"
+        :tool-key="activeTool.key"
+        :initial-dataset-id="initialDatasetId"
+        @submitted="handleWizardSubmitted"
+        @back="exitWizard"
+      />
+
+      <!-- 工坊首页：紧凑 Hero + 工具列表 + 最近任务 -->
+      <div v-else key="studio-home" class="space-y-4">
+        <NCard
+          size="small"
+          class="hud-card overflow-hidden"
+          content-style="padding: 0;"
+          data-tour="processing-hero"
+        >
       <div class="relative overflow-hidden px-5 py-5 sm:px-6 sm:py-6">
         <div class="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-cyan-500/15 opacity-50 blur-3xl" />
         <div class="pointer-events-none absolute inset-y-0 right-0 hidden select-none items-center pr-8 lg:flex">
@@ -324,18 +335,7 @@ onMounted(() => {
       </div>
     </NCard>
 
-    <!-- 聚焦向导视图 -->
-    <ProcessingWizard
-      v-if="activeTool"
-      :key="activeTool.key"
-      :tool-key="activeTool.key"
-      :initial-dataset-id="initialDatasetId"
-      @submitted="handleWizardSubmitted"
-      @back="exitWizard"
-    />
-
     <!-- 工具列表首页 -->
-    <template v-else>
       <div class="flex flex-wrap items-end justify-between gap-2 px-0.5">
         <div>
           <h3 class="m-0 text-sm font-semibold text-slate-100">选择加工工具</h3>
@@ -377,9 +377,10 @@ onMounted(() => {
             :data-tool-grid-group="group.key"
           >
             <div
-              v-for="item in group.items"
+              v-for="(item, idx) in group.items"
               :key="item.key"
-              class="studio-tool-card"
+              class="studio-tool-card gis-stagger-item"
+              :style="{ '--stagger-index': idx }"
               :data-tool-card="item.key"
               @click="startTool(item.key)"
             >
@@ -463,10 +464,11 @@ onMounted(() => {
         </div>
         <div v-else class="divide-y divide-cyan-500/10">
           <div
-            v-for="job in recentTop5"
+            v-for="(job, idx) in recentTop5"
             :key="job.id"
-            class="studio-recent-row"
+            class="studio-recent-row gis-stagger-item"
             :class="{ 'is-last-submitted': job.id === lastSubmittedJobId }"
+            :style="{ '--stagger-index': idx }"
             :data-recent-row="job.id"
           >
             <div class="flex min-w-0 flex-1 items-start gap-2.5">
@@ -524,7 +526,8 @@ onMounted(() => {
           </button>
         </div>
       </NCard>
-    </template>
+      </div>
+    </Transition>
   </div>
 </template>
 

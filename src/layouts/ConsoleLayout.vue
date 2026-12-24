@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
         @click="router.push('/')"
       >
         <div
-          class="flex items-center justify-center w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-300 shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.2)] transition-shadow group-hover:shadow-[0_0_22px_rgba(34,211,238,0.4)]"
+          class="flex items-center justify-center w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-300 shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.2)] transition-[box-shadow,transform] duration-200 group-hover:scale-[1.03] group-hover:shadow-[0_0_22px_rgba(34,211,238,0.4)]"
         >
           <NIcon size="20"><GlobeOutline /></NIcon>
         </div>
@@ -599,7 +599,13 @@ onBeforeUnmount(() => {
         :content-style="contentStyle"
         data-tour="page-content"
       >
-        <RouterView />
+        <RouterView v-slot="{ Component, route: currentRoute }">
+          <Transition name="gis-page" mode="out-in">
+            <div :key="currentRoute.path" class="gis-route-stage">
+              <component :is="Component" />
+            </div>
+          </Transition>
+        </RouterView>
       </NLayoutContent>
     </NLayout>
   </NLayout>
@@ -672,12 +678,19 @@ onBeforeUnmount(() => {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    transform 140ms var(--gis-ease-out);
 }
 
 .guide-menu__item:hover {
   background: var(--gis-accent-soft);
   border-color: var(--gis-border-strong);
+}
+
+.guide-menu__item:active {
+  transform: scale(0.99);
 }
 
 .guide-menu__item:focus-visible {
@@ -731,6 +744,10 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .guide-menu__item {
     transition: none;
+  }
+
+  .guide-menu__item:active {
+    transform: none;
   }
 }
 </style>

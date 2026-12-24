@@ -667,8 +667,9 @@ defineExpose({
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="show && currentStep"
+    <Transition name="gis-overlay">
+      <div
+        v-if="show && currentStep"
       ref="rootRef"
       class="pg-root"
       :class="isLight ? 'pg-root--light' : 'pg-root--dark'"
@@ -820,6 +821,7 @@ defineExpose({
         </div>
       </div>
     </div>
+    </Transition>
   </Teleport>
 </template>
 
@@ -936,6 +938,11 @@ defineExpose({
   border: 1.5px solid var(--pg-accent);
   box-shadow: 0 0 0 4px var(--pg-accent-soft), 0 0 32px -2px var(--pg-accent-glow);
   pointer-events: none;
+  transition:
+    left 240ms var(--gis-ease-out),
+    top 240ms var(--gis-ease-out),
+    width 240ms var(--gis-ease-out),
+    height 240ms var(--gis-ease-out);
 }
 
 .pg-card {
@@ -956,8 +963,11 @@ defineExpose({
   pointer-events: auto;
   outline: none;
   opacity: 0;
+  transform: translateY(6px);
   transform-origin: center;
-  transition: opacity 0.16s ease;
+  transition:
+    opacity 200ms var(--gis-ease-out),
+    transform 220ms var(--gis-ease-out);
   overflow: hidden;
 }
 
@@ -975,6 +985,7 @@ defineExpose({
 
 .pg-card.is-ready {
   opacity: 1;
+  transform: none;
 }
 
 .pg-card.is-fallback {
@@ -982,6 +993,10 @@ defineExpose({
   top: 50%;
   transform: translate(-50%, -50%);
   width: min(400px, calc(100vw - 32px));
+}
+
+.pg-card.is-fallback.is-ready {
+  transform: translate(-50%, -50%);
 }
 
 .pg-card:focus-visible {
@@ -1219,11 +1234,16 @@ defineExpose({
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pg-spotlight,
   .pg-card,
   .pg-btn,
   .pg-icon-btn,
   .pg-dot {
     transition: none;
+  }
+
+  .pg-card:not(.is-fallback) {
+    transform: none;
   }
 }
 </style>

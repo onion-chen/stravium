@@ -381,7 +381,12 @@ onMounted(() => {
       </div>
 
       <ol class="dash-steps">
-        <li v-for="step in QUICK_STEPS" :key="step.key" class="dash-steps__item">
+        <li
+          v-for="(step, idx) in QUICK_STEPS"
+          :key="step.key"
+          class="dash-steps__item gis-stagger-item"
+          :style="{ '--stagger-index': idx }"
+        >
           <component
             :is="step.external ? 'a' : RouterLink"
             v-bind="stepLinkAttrs(step)"
@@ -452,7 +457,7 @@ onMounted(() => {
       </div>
 
       <div class="dash-metrics">
-        <article class="dash-metric" data-metric="datasets">
+        <article class="dash-metric gis-stagger-item" style="--stagger-index: 0" data-metric="datasets">
           <div class="dash-metric__head">
             <span class="dash-metric__label">
               数据集
@@ -523,7 +528,7 @@ onMounted(() => {
           </div>
         </article>
 
-        <article class="dash-metric" data-metric="jobs">
+        <article class="dash-metric gis-stagger-item" style="--stagger-index: 1" data-metric="jobs">
           <div class="dash-metric__head">
             <span class="dash-metric__label">
               异步任务
@@ -569,7 +574,7 @@ onMounted(() => {
           </div>
         </article>
 
-        <article class="dash-metric" data-metric="layers">
+        <article class="dash-metric gis-stagger-item" style="--stagger-index: 2" data-metric="layers">
           <div class="dash-metric__head">
             <span class="dash-metric__label">已发布图层</span>
             <span class="dash-metric__icon is-indigo" aria-hidden="true">
@@ -625,10 +630,11 @@ onMounted(() => {
 
         <div class="dash-services__grid">
           <button
-            v-for="item in serviceItems"
+            v-for="(item, idx) in serviceItems"
             :key="item.key"
             type="button"
-            class="dash-service"
+            class="dash-service gis-stagger-item"
+            :style="{ '--stagger-index': idx }"
             :aria-label="`${item.label}（${item.role}）${serviceStateLabel(item.state)}${item.state === 'offline' ? '' : `，延迟 ${item.latencyLabel}`}，点击重新探测`"
             :aria-busy="healthProbing"
             :title="
@@ -791,16 +797,20 @@ html.light .dash-section-bar {
   color: var(--gis-text);
   text-decoration: none;
   transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease,
-    transform 180ms ease,
-    background 180ms ease;
+    border-color var(--gis-dur-base) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out),
+    transform var(--gis-dur-base) var(--gis-ease-out),
+    background var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .dash-step:hover {
   border-color: var(--step-accent);
   box-shadow: var(--gis-hud-glow);
   transform: translateY(-2px);
+}
+
+.dash-step:active {
+  transform: translateY(0) scale(0.99);
 }
 
 .dash-step:focus-visible {
@@ -861,7 +871,7 @@ html.light .dash-section-bar {
   border: 1px solid var(--step-border);
   background: var(--step-soft);
   color: var(--step-accent);
-  transition: transform 180ms ease;
+  transition: transform var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .dash-step:hover .dash-step__icon {
@@ -906,8 +916,8 @@ html.light .dash-section-bar {
   justify-content: center;
   color: var(--gis-text-muted);
   transition:
-    transform 180ms ease,
-    color 180ms ease;
+    transform var(--gis-dur-base) var(--gis-ease-out),
+    color var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .dash-step:hover .dash-step__go {
@@ -1002,8 +1012,8 @@ html.light .dash-step--explore {
   border-radius: 10px;
   background: var(--gis-card-elevated);
   transition:
-    border-color 180ms ease,
-    box-shadow 180ms ease;
+    border-color var(--gis-dur-base) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out);
 }
 
 .dash-metric:hover {
@@ -1256,15 +1266,20 @@ html.light .dash-metric__link:hover {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 160ms ease,
-    background 160ms ease,
-    box-shadow 160ms ease;
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    background var(--gis-dur-fast) var(--gis-ease-out),
+    box-shadow var(--gis-dur-fast) var(--gis-ease-out),
+    transform 140ms var(--gis-ease-out);
 }
 
 .dash-service:hover {
   border-color: var(--gis-border-strong);
   background: var(--gis-card-elevated);
   box-shadow: var(--gis-hud-glow);
+}
+
+.dash-service:active {
+  transform: scale(0.99);
 }
 
 .dash-service:focus-visible {
@@ -1364,6 +1379,8 @@ html.light .dash-metric__link:hover {
   }
 
   .dash-step:hover,
+  .dash-step:active,
+  .dash-service:active,
   .dash-step:hover .dash-step__icon,
   .dash-step:hover .dash-step__go {
     transform: none;
