@@ -1,0 +1,505 @@
+package com.gis.console.service.gis.impl;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.gis.console.common.BizException;
+import com.gis.console.common.ErrorCode;
+import com.gis.console.entity.gis.GisDataset;
+import com.gis.console.entity.gis.GisGeologyScheme;
+import com.gis.console.entity.gis.GisLayer;
+import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
+import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
+import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerPublicView;
+import com.gis.console.mapper.gis.GisDatasetMapper;
+import com.gis.console.mapper.gis.GisGeologySchemeMapper;
+import com.gis.console.mapper.gis.GisLayerMapper;
+import com.gis.console.service.gis.GisApiKeyService;
+import com.gis.console.service.gis.GisApiKeyService.ResolvedApiKey;
+import com.gis.console.service.gis.GisFolderService;
+import com.gis.console.storage.ObjectStorageClient;
+import com.gis.console.storage.StorageProperties;
+import java.util.List;
+import java.util.Set;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+
+class GisLayerServiceImplTest {
+
+  @BeforeAll
+  static void initMybatisPlusCache() {
+    TableInfoHelper.initTableInfo(
+        new MapperBuilderAssistant(new MybatisConfiguration(), ""), GisLayer.class);
+  }
+
+  private GisLayerServiceImpl createService(
+      GisLayerMapper layerMapper, GisDatasetMapper datasetMapper) {
+    return new GisLayerServiceImpl(
+        layerMapper,
+        datasetMapper,
+        mock(GisGeologySchemeMapper.class),
+        mock(GisFolderService.class),
+        mock(GisApiKeyService.class),
+        mock(MapnikStyleBuilder.class),
+        mock(ObjectStorageClient.class),
+        new StorageProperties(),
+        new ObjectMapper(),
+        "");
+  }
+
+  private static GisDataset readyDataset(Long id, String category, String artifactKey) {
+    GisDataset dataset = new GisDataset();
+    dataset.setId(id);
+    dataset.setTenantId(0L);
+    dataset.setCategory(category);
+    dataset.setArtifactKey(artifactKey);
+    dataset.setStatus("ready");
+    return dataset;
+  }
+
+  @Test
+  void publishesThreeModelAndGravityFieldLayersAndBuildsServiceUrls() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+
+    GisDataset threeDataset = readyDataset(11L, "model_3d", "three/11/model.glb");
+    GisDataset model3dDataset = readyDataset(12L, "model_3d", "models/12/model.glb");
+    GisDataset gravityDataset = readyDataset(13L, "gravity_field", "gravity/13/manifest.json");
+
+    when(datasetMapper.selectById(11L)).thenReturn(threeDataset);
+    when(datasetMapper.selectById(12L)).thenReturn(model3dDataset);
+    when(datasetMapper.selectById(13L)).thenReturn(gravityDataset);
+    when(layerMapper.selectCount(any())).thenReturn(0L);
+
+    when(layerMapper.insert(any(GisLayer.class)))
+        .thenAnswer(inv -> {
+          GisLayer layer = inv.getArgument(0);
+          layer.setId(layer.getDatasetId() + 100L);
+          return 1;
+        });
+
+    GisLayer storedThree = new GisLayer();
+    storedThree.setId(111L);
+    storedThree.setDatasetId(11L);
+    storedThree.setSlug("drone-glb");
+    storedThree.setName("无人机模型");
+    storedThree.setServiceType("three_model");
+    storedThree.setServiceVersion("1.0");
+    storedThree.setStyleVersion(1);
+    storedThree.setVisibility("public");
+    storedThree.setEnabled(true);
+
+    GisLayer storedModelAsThree = new GisLayer();
+    storedModelAsThree.setId(112L);
+    storedModelAsThree.setDatasetId(12L);
+    storedModelAsThree.setSlug("building-glb");
+    storedModelAsThree.setName("建筑单体模型");
+    storedModelAsThree.setServiceType("three_model");
+    storedModelAsThree.setServiceVersion("1.0");
+    storedModelAsThree.setStyleVersion(2);
+    storedModelAsThree.setVisibility("public");
+    storedModelAsThree.setEnabled(true);
+
+    GisLayer storedGravity = new GisLayer();
+    storedGravity.setId(113L);
+    storedGravity.setDatasetId(13L);
+    storedGravity.setSlug("grace-gravity");
+    storedGravity.setName("GRACE 时变重力场");
+    storedGravity.setServiceType("gravity_field");
+    storedGravity.setServiceVersion("1.0");
+    storedGravity.setStyleVersion(1);
+    storedGravity.setVisibility("public");
+    storedGravity.setEnabled(true);
+
+    when(layerMapper.selectById(111L)).thenReturn(storedThree);
+    when(layerMapper.selectById(112L)).thenReturn(storedModelAsThree);
+    when(layerMapper.selectById(113L)).thenReturn(storedGravity);
+
+    GisLayerServiceImpl service = createService(layerMapper, datasetMapper);
+
+    GisLayerAdminView v1 =
+        service.create(
+            new GisLayerSaveRequest(
+                11L, "drone-glb", "无人机模型", "three_model", null, "public", 0, 18, true, null));
+    GisLayerAdminView v2 =
+        service.create(
+            new GisLayerSaveRequest(
+                12L, "building-glb", "建筑单体模型", "three_model", "1.0", "public", 0, 18, true, null));
+    GisLayerAdminView v3 =
+        service.create(
+            new GisLayerSaveRequest(
+                13L,
+                "grace-gravity",
+                "GRACE 时变重力场",
+                "gravity_field",
+                null,
+                "public",
+                0,
+                18,
+                true,
+                null));
+
+    assertThat(v1.serviceType()).isEqualTo("three_model");
+    assertThat(v1.serviceVersion()).isEqualTo("1.0");
+    assertThat(v2.serviceType()).isEqualTo("three_model");
+    assertThat(v2.serviceVersion()).isEqualTo("1.0");
+    assertThat(v3.serviceType()).isEqualTo("gravity_field");
+    assertThat(v3.serviceVersion()).isEqualTo("1.0");
+
+    when(layerMapper.selectList(any()))
+        .thenReturn(List.of(storedThree, storedModelAsThree, storedGravity));
+    when(datasetMapper.selectByIds(Set.of(11L, 12L, 13L)))
+        .thenReturn(List.of(threeDataset, model3dDataset, gravityDataset));
+
+    List<GisLayerPublicView> publicLayers = service.listPublicLayers();
+    assertThat(publicLayers)
+        .extracting(GisLayerPublicView::slug, GisLayerPublicView::serviceUrl)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple("drone-glb", "/models/three/11/model.glb?v=1"),
+            org.assertj.core.groups.Tuple.tuple("building-glb", "/models/models/12/model.glb?v=2"),
+            org.assertj.core.groups.Tuple.tuple(
+                "grace-gravity", "/gravity/grace-gravity/manifest.json?v=1"));
+  }
+
+  @Test
+  void rejectsMismatchedCategoryAndServiceType() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+
+    when(datasetMapper.selectById(21L)).thenReturn(readyDataset(21L, "gravity_field", null));
+    when(datasetMapper.selectById(22L)).thenReturn(readyDataset(22L, "model_3d", null));
+
+    GisLayerServiceImpl service = createService(layerMapper, datasetMapper);
+
+    assertThatThrownBy(() ->
+            service.create(
+                new GisLayerSaveRequest(
+                    21L, "bad-gravity", "错误组合", "wms_wmts", null, "public", 0, 18, true, null)))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+
+    assertThatThrownBy(() ->
+            service.create(
+                new GisLayerSaveRequest(
+                    22L, "bad-model", "错误组合", "terrain", null, "public", 0, 18, true, null)))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+  }
+
+  @Test
+  void populatesSupportedEnginesForAllServiceTypes() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+
+    List<Object[]> cases =
+        List.of(
+            new Object[] {101L, 1L, "vector", "wms_wmts", List.of("openlayers", "cesium")},
+            new Object[] {102L, 2L, "vector", "wfs", List.of("openlayers", "cesium")},
+            new Object[] {103L, 3L, "vector", "mvt", List.of("openlayers")},
+            new Object[] {104L, 4L, "terrain", "terrain", List.of("cesium")},
+            new Object[] {105L, 5L, "model_3d", "3dtiles", List.of("cesium")},
+            new Object[] {106L, 6L, "gravity_field", "gravity_field", List.of("cesium")},
+            new Object[] {107L, 7L, "model_3d", "three_model", List.of("three")},
+            new Object[] {108L, 8L, "geology", "geology_model", List.of("three", "cesium")});
+
+    List<GisLayer> layers = new java.util.ArrayList<>();
+    List<GisDataset> datasets = new java.util.ArrayList<>();
+    for (Object[] c : cases) {
+      Long layerId = (Long) c[0];
+      Long datasetId = (Long) c[1];
+      String category = (String) c[2];
+      String serviceType = (String) c[3];
+
+      GisLayer layer = new GisLayer();
+      layer.setId(layerId);
+      layer.setDatasetId(datasetId);
+      layer.setSlug("layer-" + layerId);
+      layer.setName("Layer " + serviceType);
+      layer.setServiceType(serviceType);
+      layer.setStyleVersion(1);
+      layer.setVisibility("public");
+      layer.setEnabled(true);
+      layers.add(layer);
+
+      datasets.add(readyDataset(datasetId, category, null));
+      when(layerMapper.selectById(layerId)).thenReturn(layer);
+    }
+
+    when(layerMapper.selectList(any())).thenReturn(layers);
+    when(datasetMapper.selectByIds(any())).thenReturn(datasets);
+
+    GisLayerServiceImpl service = createService(layerMapper, datasetMapper);
+
+    List<GisLayerPublicView> publicViews = service.listPublicLayers();
+    for (int i = 0; i < cases.size(); i++) {
+      Object[] c = cases.get(i);
+      Long layerId = (Long) c[0];
+      String serviceType = (String) c[3];
+      @SuppressWarnings("unchecked")
+      List<String> expected = (List<String>) c[4];
+
+      GisLayerAdminView adminView = service.get(layerId);
+      assertThat(adminView.supportedEngines()).as("admin %s", serviceType).isEqualTo(expected);
+
+      GisLayerPublicView publicView = publicViews.get(i);
+      assertThat(publicView.supportedEngines()).as("public %s", serviceType).isEqualTo(expected);
+    }
+  }
+
+  @Test
+  void skipsMapnikStyleGenerationForPreTiledImagery() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    MapnikStyleBuilder styleBuilder = mock(MapnikStyleBuilder.class);
+
+    GisDataset preTiled = readyDataset(201L, "imagery", "tiles/201");
+    when(datasetMapper.selectById(201L)).thenReturn(preTiled);
+    when(layerMapper.selectCount(any())).thenReturn(0L);
+    when(layerMapper.insert(any(GisLayer.class)))
+        .thenAnswer(inv -> {
+          GisLayer layer = inv.getArgument(0);
+          layer.setId(301L);
+          return 1;
+        });
+
+    GisLayer stored = new GisLayer();
+    stored.setId(301L);
+    stored.setDatasetId(201L);
+    stored.setSlug("pretiled-img");
+    stored.setName("预切片栅格");
+    stored.setServiceType("wms_wmts");
+    stored.setServiceVersion("1.3.0");
+    stored.setStyleVersion(1);
+    stored.setVisibility("public");
+    stored.setEnabled(true);
+    when(layerMapper.selectById(301L)).thenReturn(stored);
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            mock(GisFolderService.class),
+            mock(GisApiKeyService.class),
+            styleBuilder,
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    GisLayerAdminView created =
+        service.create(
+            new GisLayerSaveRequest(
+                201L,
+                "pretiled-img",
+                "预切片栅格",
+                "wms_wmts",
+                null,
+                "public",
+                0,
+                18,
+                true,
+                new com.gis.console.entity.gis.dto.GisStyleConfig(
+                    "#3B82F6", 1.0, "#1D4ED8", 1.0, null, null)));
+
+    assertThat(created.styleKey()).isNull();
+    org.mockito.Mockito.verifyNoInteractions(styleBuilder);
+  }
+
+  @Test
+  void publishesGeologyModelLayerSkipsMapnikAndIncrementsVersionOnStyleUpdate() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisGeologySchemeMapper schemeMapper = mock(GisGeologySchemeMapper.class);
+    MapnikStyleBuilder styleBuilder = mock(MapnikStyleBuilder.class);
+
+    GisDataset geoDataset = readyDataset(301L, "geology", "geology/301");
+    when(datasetMapper.selectById(301L)).thenReturn(geoDataset);
+    when(layerMapper.selectCount(any())).thenReturn(0L);
+
+    GisGeologyScheme defaultScheme = new GisGeologyScheme();
+    defaultScheme.setId(1L);
+    defaultScheme.setIsDefault(true);
+    when(schemeMapper.selectOne(any())).thenReturn(defaultScheme);
+    when(schemeMapper.selectById(1L)).thenReturn(defaultScheme);
+
+    final GisLayer[] savedHolder = new GisLayer[1];
+    when(layerMapper.insert(any(GisLayer.class)))
+        .thenAnswer(inv -> {
+          GisLayer layer = inv.getArgument(0);
+          layer.setId(401L);
+          savedHolder[0] = layer;
+          return 1;
+        });
+    when(layerMapper.selectById(401L)).thenAnswer(inv -> savedHolder[0]);
+    when(layerMapper.selectList(any())).thenAnswer(inv -> List.of(savedHolder[0]));
+    when(datasetMapper.selectByIds(any())).thenReturn(List.of(geoDataset));
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            schemeMapper,
+            mock(GisFolderService.class),
+            mock(GisApiKeyService.class),
+            styleBuilder,
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    GisLayerAdminView created =
+        service.create(
+            new GisLayerSaveRequest(
+                301L,
+                "site-geology",
+                "场地钻孔地质模型",
+                "geology_model",
+                null,
+                "public",
+                0,
+                18,
+                true,
+                null,
+                null));
+
+    assertThat(created.serviceType()).isEqualTo("geology_model");
+    assertThat(created.serviceVersion()).isEqualTo("1.0");
+    assertThat(created.styleKey()).isNull();
+    assertThat(created.supportedEngines()).containsExactly("three", "cesium");
+    assertThat(created.styleJson())
+        .contains("\"schemeId\":1")
+        .contains("\"displayMode\":\"scheme\"")
+        .contains("\"verticalExaggeration\":1.0");
+    org.mockito.Mockito.verifyNoInteractions(styleBuilder);
+
+    List<GisLayerPublicView> publicLayers = service.listPublicLayers();
+    assertThat(publicLayers.getFirst().serviceUrl()).isEqualTo("/geology/401/manifest.json?v=1");
+
+    GisGeologyStyleConfig updatedStyle =
+        new GisGeologyStyleConfig(
+            1L,
+            "solid",
+            2.5,
+            java.util.Map.of(
+                "Q4ml",
+                new GisGeologyStyleConfig.LayerOverride("solid", "#c8a97e", null, 1.0, 0.9, true)));
+    GisLayerAdminView updated =
+        service.update(
+            401L,
+            new GisLayerSaveRequest(
+                301L,
+                "site-geology",
+                "场地钻孔地质模型",
+                "geology_model",
+                "1.0",
+                "public",
+                0,
+                18,
+                true,
+                null,
+                updatedStyle));
+
+    assertThat(updated.styleVersion()).isEqualTo(2);
+    assertThat(updated.styleJson())
+        .contains("\"displayMode\":\"solid\"")
+        .contains("\"verticalExaggeration\":2.5")
+        .contains("#C8A97E");
+  }
+
+  @Test
+  void batchMoveValidatesLayerScopeAndUpdatesLayers() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisFolderService folderService = mock(GisFolderService.class);
+    when(folderService.validateFolderId(8L, "layer")).thenReturn(8L);
+    when(layerMapper.update(org.mockito.Mockito.isNull(), any())).thenReturn(3);
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            mock(GisDatasetMapper.class),
+            mock(GisGeologySchemeMapper.class),
+            folderService,
+            mock(GisApiKeyService.class),
+            mock(MapnikStyleBuilder.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    int moved =
+        service.batchMove(
+            new com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest(List.of(1L, 2L, 3L), 8L));
+    assertThat(moved).isEqualTo(3);
+    org.mockito.Mockito.verify(folderService).validateFolderId(8L, "layer");
+    org.mockito.Mockito.verify(layerMapper).update(org.mockito.Mockito.isNull(), any());
+  }
+
+  @Test
+  void filtersOpenLayersByApiKeyPermissionsAndPopulatesFolderName() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisFolderService folderService = mock(GisFolderService.class);
+    GisApiKeyService apiKeyService = mock(GisApiKeyService.class);
+
+    GisLayer authorized = new GisLayer();
+    authorized.setId(501L);
+    authorized.setTenantId(0L);
+    authorized.setFolderId(11L);
+    authorized.setDatasetId(51L);
+    authorized.setSlug("auth-private");
+    authorized.setName("授权私有图层");
+    authorized.setServiceType("wms_wmts");
+    authorized.setStyleVersion(1);
+    authorized.setVisibility("private");
+    authorized.setEnabled(true);
+
+    ResolvedApiKey scopedKey = new ResolvedApiKey(1L, 0L, false, Set.of(), Set.of(10L));
+    when(apiKeyService.verify("valid-key")).thenReturn(java.util.Optional.of(scopedKey));
+    when(apiKeyService.resolveAuthorizedFolderIds(scopedKey)).thenReturn(Set.of(10L, 11L));
+    when(apiKeyService.verify("invalid-key")).thenReturn(java.util.Optional.empty());
+    when(layerMapper.selectList(any())).thenReturn(List.of(authorized));
+    when(datasetMapper.selectByIds(Set.of(51L)))
+        .thenReturn(List.of(readyDataset(51L, "vector", null)));
+    when(folderService.resolveFolderNames(Set.of(11L))).thenReturn(java.util.Map.of(11L, "影像专题"));
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            folderService,
+            apiKeyService,
+            mock(MapnikStyleBuilder.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    List<GisLayerPublicView> views = service.listPublicLayers("valid-key", null, true);
+    assertThat(views).hasSize(1);
+    assertThat(views.getFirst().slug()).isEqualTo("auth-private");
+    assertThat(views.getFirst().folderId()).isEqualTo(11L);
+    assertThat(views.getFirst().folderName()).isEqualTo("影像专题");
+
+    ResolvedApiKey emptyKey = new ResolvedApiKey(2L, 0L, false, Set.of(), Set.of(99L));
+    when(apiKeyService.verify("empty-key")).thenReturn(java.util.Optional.of(emptyKey));
+    when(apiKeyService.resolveAuthorizedFolderIds(emptyKey)).thenReturn(Set.of());
+    assertThat(service.listPublicLayers("empty-key", null, true)).isEmpty();
+
+    assertThatThrownBy(() -> service.listPublicLayers("invalid-key", null, true))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.UNAUTHORIZED);
+  }
+}

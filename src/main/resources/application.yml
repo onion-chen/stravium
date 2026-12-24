@@ -1,20 +1,22 @@
+server:
+  port: ${SERVER_PORT:8081}
+
 spring:
   application:
-    name: onion-code-lab-server
+    name: gis-console-server
   datasource:
-    url: jdbc:postgresql://${DB_HOST:192.168.150.128}:${DB_PORT:5432}/${DB_NAME:onion_code_lab}
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:gis_console}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   flyway:
-    # 单机默认启动迁移；K8s 集群设为 false 并由 pre-upgrade Job 独立执行
+    # 单机默认启动自动迁移；K8s 集群置为 false 并由 pre-upgrade Job 独立执行
     enabled: ${FLYWAY_ENABLED:true}
     locations: classpath:db/migration
   servlet:
     multipart:
-      # 容器层放宽到 6MB，业务层再按 5MB 白名单校验并返回 41301
-      max-file-size: 6MB
-      max-request-size: 6MB
+      max-file-size: 100MB
+      max-request-size: 100MB
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
@@ -26,46 +28,48 @@ spring:
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
 
-# 业务配置：密钥/口令类参数一律经环境变量注入，仓库内不留真实值
 app:
   jwt:
-    # HS256 密钥，要求 ≥32 字节；缺失时应用启动失败
     secret: ${JWT_SECRET:}
-    # 令牌有效期 2 小时，无刷新令牌
     ttl: 2h
-  upload:
-    # 本地存储模式下的落盘目录，容器内建议挂载 /data/uploads
-    dir: ${UPLOAD_DIR:./uploads}
-    max-size: 5MB
   storage:
-    # local（单机开发/测试默认）| s3（RustFS / Ceph RGW / OSS）
+    # local（本地开发默认）| s3（RustFS / Ceph RGW / OSS）
     type: ${STORAGE_TYPE:local}
+    local-dir: ${STORAGE_LOCAL_DIR:./data/storage}
     s3:
-      endpoint: ${S3_ENDPOINT:}
+      endpoint: ${S3_ENDPOINT:http://127.0.0.1:9000}
       region: ${S3_REGION:us-east-1}
       access-key: ${S3_ACCESS_KEY:}
       secret-key: ${S3_SECRET_KEY:}
       path-style: ${S3_PATH_STYLE:true}
       raw-bucket: ${S3_RAW_BUCKET:gis-raw}
       cog-bucket: ${S3_COG_BUCKET:gis-cog}
+      terrain-bucket: ${S3_TERRAIN_BUCKET:gis-terrain}
+      models-bucket: ${S3_MODELS_BUCKET:gis-models}
+      gravity-bucket: ${S3_GRAVITY_BUCKET:gis-cog}
       styles-bucket: ${S3_STYLES_BUCKET:gis-styles}
-      uploads-bucket: ${S3_UPLOADS_BUCKET:gis-uploads}
-      public-base-url: ${S3_PUBLIC_BASE_URL:}
   rate-limit:
     # memory（单机默认）| redis（集群多副本共享计数）
     store: ${RATE_LIMIT_STORE:memory}
+  captcha:
+    # redis（默认，共享验证码）| memory（纯内存兜底）
+    store: ${CAPTCHA_STORE:redis}
+    ttl: ${CAPTCHA_TTL:5m}
   security:
-    # 可信反向代理 CIDR 列表（逗号分隔），命中后才采信 X-Real-IP
     trusted-proxies: ${TRUSTED_PROXIES:127.0.0.0/8,::1/128}
   queue:
-    # postgres（单机轮询 gis_jobs）| rabbitmq（企业集群 Quorum 队列 + Outbox）
+    # postgres（单机轮询 gis_jobs）| rabbitmq（集群 Quorum 队列 + Outbox）
     backend: ${QUEUE_BACKEND:postgres}
     outbox-poll-ms: ${OUTBOX_POLL_MS:2000}
   map:
-    # 出图服务对外基地址（用于拼接图层瓦片/WMS 模板 URL）
+    # 对外出图与 3D 资源访问基地址（留空使用相对路径）
     public-base-url: ${MAP_PUBLIC_BASE_URL:}
+  services:
+    # 下游 GDAL 计算面（gis-processor）与 Mapnik 出图面（gis-map-server）就绪探针地址
+    gdal-health-url: ${GDAL_HEALTH_URL:http://127.0.0.1:9090/readyz}
+    mapnik-health-url: ${MAPNIK_HEALTH_URL:http://127.0.0.1:8082/readyz}
+    probe-timeout-ms: ${SERVICE_PROBE_TIMEOUT_MS:1500}
   admin:
-    # 首次启动种子管理员，users 表非空时忽略
     init-username: ${ADMIN_INIT_USERNAME:}
     init-password: ${ADMIN_INIT_PASSWORD:}
 
@@ -75,14 +79,12 @@ management:
       exposure:
         include: health,info
   health:
-    # 单机未启用 Redis / RabbitMQ 时关闭对应健康探针，避免 /actuator/health DOWN
     redis:
       enabled: ${HEALTH_REDIS_ENABLED:false}
     rabbit:
       enabled: ${HEALTH_RABBIT_ENABLED:false}
 
 mybatis-plus:
-  # 复杂查询（join/空间/聚合/分页）统一放在 Mapper.xml 中
   mapper-locations: classpath*:/mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true

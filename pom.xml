@@ -11,21 +11,18 @@
     <relativePath/>
   </parent>
 
-  <groupId>com.onion</groupId>
-  <artifactId>onion-code-lab-server</artifactId>
-  <version>0.0.1-SNAPSHOT</version>
-  <name>onion-code-lab-server</name>
-  <description>GIS personal blog backend</description>
+  <groupId>com.gis</groupId>
+  <artifactId>gis-console-server</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <name>gis-console-server</name>
+  <description>GIS data management platform control plane (vector, imagery, terrain, 3D models)</description>
 
   <properties>
     <java.version>25</java.version>
     <mybatis-plus.version>3.5.18</mybatis-plus.version>
     <springdoc.version>3.2.1</springdoc.version>
-    <!-- JWT 签发/校验库：api 编译期可见，impl/jackson 运行期加载 -->
     <jjwt.version>0.13.0</jjwt.version>
-    <!-- 登录限流：Bucket4j 8.x（设计文档 §2 选型） -->
     <bucket4j.version>8.10.1</bucket4j.version>
-    <!-- 对象存储：AWS SDK v2 S3（标准 S3 协议，默认对接 RustFS） -->
     <aws-sdk.version>2.25.67</aws-sdk.version>
   </properties>
 
@@ -42,12 +39,10 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
-    <!-- 安全：Boot 4.2.0 仍提供 spring-boot-starter-security，传递 Spring Security 7.1.2 -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>
     </dependency>
-    <!-- JWT：HS256 签名与解析 -->
     <dependency>
       <groupId>io.jsonwebtoken</groupId>
       <artifactId>jjwt-api</artifactId>
@@ -65,24 +60,20 @@
       <version>${jjwt.version}</version>
       <scope>runtime</scope>
     </dependency>
-    <!-- 限流：内存令牌桶，单实例部署足够 -->
     <dependency>
       <groupId>com.bucket4j</groupId>
       <artifactId>bucket4j-core</artifactId>
       <version>${bucket4j.version}</version>
     </dependency>
-    <!-- 对象存储：标准 S3 协议，对接 RustFS / Ceph RGW / OSS -->
     <dependency>
       <groupId>software.amazon.awssdk</groupId>
       <artifactId>s3</artifactId>
       <version>${aws-sdk.version}</version>
     </dependency>
-    <!-- 分布式限流（app.rate-limit.store=redis 时启用） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-data-redis</artifactId>
     </dependency>
-    <!-- 异步任务队列投递（app.queue.backend=rabbitmq 时启用） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-amqp</artifactId>
@@ -92,7 +83,6 @@
       <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
       <version>${mybatis-plus.version}</version>
     </dependency>
-    <!-- MyBatis-Plus 3.5.9+ 将分页插件拆分为独立模块，需显式引入 jsqlparser 依赖 -->
     <dependency>
       <groupId>com.baomidou</groupId>
       <artifactId>mybatis-plus-jsqlparser</artifactId>
