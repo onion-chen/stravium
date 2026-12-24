@@ -848,3 +848,22 @@ def test_geology_model_conditional_requests_return_304_for_matching_etag(app_fac
         ("gis-models", "geology/10/manifest.json"),
         ("gis-models", "geology/10/manifest.json"),
     ]
+
+
+def test_map_server_leaves_api_key_validation_and_401_403_to_gateway(app_factory):
+    """v1.10：凭据校验与 401/403 由网关 auth_request 负责，出图面不解析也不改写。"""
+
+    ctx = _geology_ctx(app_factory)
+    ctx.put_object("geology/10/manifest.json", b'{"schemaVersion":1}')
+    with TestClient(ctx.app) as client:
+        anonymous = client.get("/geology/21/manifest.json")
+        assert anonymous.status_code == 200
+        for headers in (
+            {"X-API-Key": "not-a-real-key"},
+            {"X-API-Key": "expired-or-revoked-key"},
+            {"Authorization": "Bearer not-a-real-token"},
+        ):
+            response = client.get("/geology/21/manifest.json", headers=headers)
+            assert response.status_code == 200
+            assert response.content == b'{"schemaVersion":1}'
+    assert {bucket for bucket, _key in ctx.storage.open_calls} == {"gis-models"}
