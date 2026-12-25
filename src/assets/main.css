@@ -23,7 +23,8 @@
     inset 0 1px 0 rgba(125, 211, 252, 0.12),
     0 12px 32px -14px rgba(0, 0, 0, 0.78);
   --gis-hud-bracket: rgba(0, 229, 255, 0.62);
-  --gis-hud-bracket-hover: rgba(0, 229, 255, 1);
+  --gis-hud-bracket-hover: #00e5ff;
+  --gis-hud-bracket-glow: rgba(0, 229, 255, 0.72);
   --gis-hud-glow:
     inset 0 1px 0 rgba(103, 232, 249, 0.22),
     0 14px 40px -14px rgba(0, 229, 255, 0.28);
@@ -58,6 +59,10 @@
   --gis-dur-base: 240ms;
   --gis-dur-panel: 340ms;
   --gis-stagger-step: 55ms;
+  /* 全局数据表格不透明行色 Token（避免固定列透字且全列统一 background-color 过渡） */
+  --gis-table-td-bg: #0a1326;
+  --gis-table-td-hover-bg: #0d233a;
+  --gis-table-td-checked-bg: #0f2a47;
 }
 
 html.light {
@@ -82,7 +87,8 @@ html.light {
     0 8px 26px -14px rgba(15, 23, 42, 0.14),
     0 2px 6px -2px rgba(37, 99, 235, 0.06);
   --gis-hud-bracket: rgba(37, 99, 235, 0.34);
-  --gis-hud-bracket-hover: rgba(37, 99, 235, 0.88);
+  --gis-hud-bracket-hover: #1d4ed8;
+  --gis-hud-bracket-glow: rgba(37, 99, 235, 0.58);
   --gis-hud-glow:
     inset 0 1px 0 #ffffff,
     0 14px 34px -12px rgba(37, 99, 235, 0.2),
@@ -110,6 +116,9 @@ html.light {
   --gis-health-bad-bg: #fff1f2;
   --gis-health-bad-border: #fecdd3;
   --gis-health-bad-text: #be123c;
+  --gis-table-td-bg: #ffffff;
+  --gis-table-td-hover-bg: #eff6ff;
+  --gis-table-td-checked-bg: #e8f1ff;
 }
 
 *,
@@ -199,6 +208,16 @@ code {
     transform var(--gis-dur-base) var(--gis-ease-spring);
 }
 
+@keyframes gis-hud-bracket-pulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 4px var(--gis-hud-bracket-glow));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px var(--gis-hud-bracket-glow));
+  }
+}
+
 .hud-card::before,
 .hud-card::after {
   content: '';
@@ -211,22 +230,24 @@ code {
   z-index: 2;
   transition:
     border-color var(--gis-dur-base) var(--gis-ease-spring),
+    border-width var(--gis-dur-base) var(--gis-ease-spring),
     width var(--gis-dur-base) var(--gis-ease-spring),
-    height var(--gis-dur-base) var(--gis-ease-spring);
+    height var(--gis-dur-base) var(--gis-ease-spring),
+    filter var(--gis-dur-base) var(--gis-ease-spring);
 }
 
 .hud-card::before {
   top: -1px;
   left: -1px;
   border-width: 2px 0 0 2px;
-  border-top-left-radius: 10px;
+  border-top-left-radius: 12px;
 }
 
 .hud-card::after {
   bottom: -1px;
   right: -1px;
   border-width: 0 2px 2px 0;
-  border-bottom-right-radius: 10px;
+  border-bottom-right-radius: 12px;
 }
 
 .hud-card-hover:hover {
@@ -235,11 +256,25 @@ code {
   transform: translateY(-2px);
 }
 
+.hud-card:hover::before,
+.hud-card:hover::after,
 .hud-card-hover:hover::before,
 .hud-card-hover:hover::after {
   border-color: var(--gis-hud-bracket-hover);
-  width: 15px;
-  height: 15px;
+  width: 18px;
+  height: 18px;
+  filter: drop-shadow(0 0 6px var(--gis-hud-bracket-glow));
+  animation: gis-hud-bracket-pulse 1.8s ease-in-out infinite;
+}
+
+.hud-card:hover::before,
+.hud-card-hover:hover::before {
+  border-width: 2.5px 0 0 2.5px;
+}
+
+.hud-card:hover::after,
+.hud-card-hover:hover::after {
+  border-width: 0 2.5px 2.5px 0;
 }
 
 /* =====================================================================
@@ -369,34 +404,109 @@ html.light .kinetic-beam::after {
   animation: gis-sonar-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-@keyframes gis-orbit-spin {
-  from {
-    transform: rotate(0deg);
+@keyframes gis-halo-flow {
+  0% {
+    transform: rotate(0deg) scale(0.95);
+    opacity: 0.72;
   }
-  to {
-    transform: rotate(360deg);
+  50% {
+    transform: rotate(180deg) scale(1.16);
+    opacity: 0.96;
+  }
+  100% {
+    transform: rotate(360deg) scale(0.95);
+    opacity: 0.72;
+  }
+}
+
+@keyframes gis-halo-spread {
+  0% {
+    transform: scale(0.88) rotate(0deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.68) rotate(120deg);
+    opacity: 0;
   }
 }
 
 .gis-orbit-ring {
   position: relative;
+  isolation: isolate;
+}
+
+.gis-orbit-ring::before,
+.gis-orbit-ring::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: -1;
+  will-change: transform, opacity;
 }
 
 .gis-orbit-ring::before {
-  content: '';
-  position: absolute;
-  inset: -3px;
-  border-radius: inherit;
-  border: 1px solid transparent;
-  border-top-color: rgba(0, 229, 255, 0.75);
-  border-right-color: rgba(99, 102, 241, 0.45);
-  animation: gis-orbit-spin 8s linear infinite;
-  pointer-events: none;
+  inset: -8px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(0, 229, 255, 0.72) 0deg,
+    rgba(59, 130, 246, 0.62) 95deg,
+    rgba(139, 92, 246, 0.68) 190deg,
+    rgba(20, 184, 166, 0.62) 280deg,
+    rgba(0, 229, 255, 0.72) 360deg
+  );
+  filter: blur(11px);
+  animation: gis-halo-flow 4.2s ease-in-out infinite;
+  transition: filter var(--gis-dur-base) var(--gis-ease-out);
+}
+
+.gis-orbit-ring::after {
+  inset: -6px;
+  background: conic-gradient(
+    from 60deg at 46% 54%,
+    rgba(0, 229, 255, 0.62) 0deg,
+    rgba(20, 184, 166, 0.42) 110deg,
+    rgba(139, 92, 246, 0.56) 220deg,
+    rgba(59, 130, 246, 0.36) 300deg,
+    rgba(0, 229, 255, 0.62) 360deg
+  );
+  filter: blur(10px);
+  animation: gis-halo-spread 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.gis-orbit-ring:hover::before {
+  filter: blur(12px) brightness(1.18);
 }
 
 html.light .gis-orbit-ring::before {
-  border-top-color: rgba(37, 99, 235, 0.78);
-  border-right-color: rgba(6, 182, 212, 0.55);
+  background: conic-gradient(
+    from 0deg,
+    rgba(6, 182, 212, 0.62) 0deg,
+    rgba(37, 99, 235, 0.64) 95deg,
+    rgba(139, 92, 246, 0.58) 190deg,
+    rgba(20, 184, 166, 0.55) 280deg,
+    rgba(6, 182, 212, 0.62) 360deg
+  );
+  filter: blur(11px);
+}
+
+html.light .gis-orbit-ring::after {
+  background: conic-gradient(
+    from 60deg at 46% 54%,
+    rgba(6, 182, 212, 0.58) 0deg,
+    rgba(37, 99, 235, 0.5) 115deg,
+    rgba(139, 92, 246, 0.52) 230deg,
+    rgba(20, 184, 166, 0.46) 310deg,
+    rgba(6, 182, 212, 0.58) 360deg
+  );
+  filter: blur(10px);
+}
+
+html.light .gis-orbit-ring:hover::before {
+  filter: blur(12px) saturate(1.22);
 }
 
 @keyframes gis-float-y {
@@ -838,12 +948,31 @@ html.light .gis-gradient-title {
   transform: scale(0.98);
 }
 
+/* 全局 NDataTable 行背景与固定列统一过渡（禁用 background-image，避免左/中/右变色速度不一致） */
+.n-data-table .n-data-table-td {
+  background-color: var(--gis-table-td-bg) !important;
+  background-image: none !important;
+  transition:
+    background-color var(--gis-dur-fast) var(--gis-ease-out),
+    color var(--gis-dur-fast) var(--gis-ease-out),
+    border-color var(--gis-dur-fast) var(--gis-ease-out) !important;
+}
+
+.n-data-table .n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td {
+  background-color: var(--gis-table-td-hover-bg) !important;
+}
+
+.n-data-table .n-data-table-tr.n-data-table-tr--checked > .n-data-table-td {
+  background-color: var(--gis-table-td-checked-bg) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tech-canvas,
   .kinetic-beam::after,
   .kinetic-sheen::after,
   .sonar-dot::after,
   .gis-orbit-ring::before,
+  .gis-orbit-ring::after,
   .gis-float-slow,
   .gis-float-delayed,
   .gis-energy-line,
@@ -852,9 +981,17 @@ html.light .gis-gradient-title {
   .health-pill--degraded .health-pill__dot,
   .health-pill--probing .health-pill__dot,
   .health-detail-item__dot.is-checking,
+  .hud-card:hover::before,
+  .hud-card:hover::after,
+  .hud-card-hover:hover::before,
+  .hud-card-hover:hover::after,
   .gis-stagger-item,
   .gis-feature-popup {
     animation: none !important;
+  }
+
+  .gis-orbit-ring::after {
+    opacity: 0;
   }
 
   .hud-card,
@@ -871,6 +1008,10 @@ html.light .gis-gradient-title {
   .studio-recent-row,
   .n-button {
     transition: none;
+  }
+
+  .n-data-table .n-data-table-td {
+    transition: none !important;
   }
 
   .gis-root-fade-enter-active,
@@ -1467,6 +1608,8 @@ html.light .hud-card::after {
   border-color: var(--gis-hud-bracket);
 }
 
+html.light .hud-card:hover::before,
+html.light .hud-card:hover::after,
 html.light .hud-card-hover:hover::before,
 html.light .hud-card-hover:hover::after {
   border-color: var(--gis-hud-bracket-hover);
@@ -1936,12 +2079,10 @@ html.light .gis-scene-shell .gis-scene-loading {
 
 .studio-tool-card:hover {
   border-color: var(--gis-border-strong);
-  box-shadow: var(--gis-hud-glow);
-  transform: translateY(-1px);
 }
 
 .studio-tool-card:active {
-  transform: translateY(0) scale(0.995);
+  border-color: var(--gis-border-strong);
 }
 
 .studio-io-tag {

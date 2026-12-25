@@ -5,22 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="naive-ui-style" />
     <title>GIS 数据处理控制台</title>
+    <link rel="icon" type="image/svg+xml" href="/gis-console-favicon.svg" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <script>
-      // 首屏前恢复主题，默认深色精密科技风（v3），避免白屏闪烁
+      // 首屏前恢复主题，默认跟随系统（auto），避免白屏闪烁
       ;(function () {
         try {
           var root = document.documentElement
-          if (localStorage.getItem('gis_console_theme_v3') === 'light') {
-            root.classList.remove('dark')
-            root.classList.add('light')
-            root.dataset.theme = 'light'
-            root.style.colorScheme = 'light'
-          } else {
-            root.classList.remove('light')
-            root.classList.add('dark')
-            root.dataset.theme = 'dark'
-            root.style.colorScheme = 'dark'
-          }
+          var saved = localStorage.getItem('gis_console_theme_v3')
+          var mode = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : 'auto'
+          var resolved =
+            mode === 'auto'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : mode
+          root.classList.remove('light', 'dark')
+          root.classList.add(resolved)
+          root.dataset.theme = resolved
+          root.dataset.themeMode = mode
+          root.style.colorScheme = resolved
         } catch (e) {}
       })()
     </script>

@@ -74,9 +74,9 @@ const darkThemeOverrides: GlobalThemeOverrides = {
     titleTextColor: '#f8fafc',
   },
   DataTable: {
-    thColor: 'rgba(15, 28, 52, 0.9)',
-    tdColor: 'rgba(9, 17, 34, 0.72)',
-    tdColorHover: 'rgba(0, 229, 255, 0.08)',
+    thColor: '#0f1c34',
+    tdColor: '#0a1326',
+    tdColorHover: '#0d233a',
     borderColor: 'rgba(56, 189, 248, 0.1)',
     thTextColor: '#94a3b8',
     tdTextColor: '#e2e8f0',
@@ -190,8 +190,8 @@ const lightThemeOverrides: GlobalThemeOverrides = {
   },
   DataTable: {
     thColor: '#f1f5f9',
-    tdColor: 'rgba(255, 255, 255, 0.82)',
-    tdColorHover: 'rgba(37, 99, 235, 0.05)',
+    tdColor: '#ffffff',
+    tdColorHover: '#eff6ff',
     borderColor: 'rgba(148, 163, 184, 0.2)',
     thTextColor: '#475569',
     tdTextColor: '#0f172a',

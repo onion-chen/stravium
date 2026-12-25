@@ -17,21 +17,20 @@ import {
   CopyOutline,
   EyeOffOutline,
   EyeOutline,
-  GlobeOutline,
   HelpCircleOutline,
   InformationCircleOutline,
   LocateOutline,
-  MoonOutline,
   OptionsOutline,
   RefreshOutline,
   SearchOutline,
   SettingsOutline,
-  SunnyOutline,
 } from '@vicons/ionicons5'
 import { listOpenLayers } from '@/api/openGis'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import PageGuideTour from '@/components/PageGuideTour.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
+import TechAmbientCanvas from '@/components/kinetic/TechAmbientCanvas.vue'
 import { EXPLORE_GUIDE_STEPS } from '@/config/pageGuides'
 import { usePageGuide } from '@/composables/usePageGuide'
 import { useAuthStore } from '@/stores/auth'
@@ -59,7 +58,7 @@ const ThreeWorkbench = defineAsyncComponent(() => import('@/components/ThreeWork
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
-const { isLight, toggleTheme } = useTheme()
+const { isLight } = useTheme()
 
 // setup 同步判定登录态（未登录时首帧即不渲染指引按钮 / 挂载点）
 authStore.syncFromStorage()
@@ -637,7 +636,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="h-screen w-screen flex flex-col tech-canvas overflow-hidden">
+  <div class="h-screen w-screen flex flex-col tech-canvas overflow-hidden relative">
+    <TechAmbientCanvas mode="explore" />
     <!-- Top Bar -->
     <header
       class="min-h-16 px-3 sm:px-5 py-2 backdrop-blur-xl border-b flex items-center justify-between gap-2 sm:gap-4 shrink-0 relative z-20"
@@ -648,15 +648,13 @@ onMounted(() => {
       "
     >
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-        <div
-          class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center gis-orbit-ring"
-          :class="
-            isLight
-              ? 'bg-gradient-to-br from-[#2563EB] to-[#06B6D4] text-white shadow-[0_6px_18px_-4px_rgba(37,99,235,0.45)]'
-              : 'bg-cyan-500/12 border border-cyan-400/50 text-cyan-300 shadow-[0_0_20px_rgba(0,229,255,0.24)]'
-          "
-        >
-          <NIcon size="20"><GlobeOutline /></NIcon>
+        <div class="w-9 h-9 shrink-0 rounded-[10px] flex items-center justify-center gis-orbit-ring">
+          <img
+            src="/gis-console-icon.svg"
+            alt="GIS Console"
+            class="relative z-[1] block w-full h-full rounded-[inherit] select-none drop-shadow-[0_4px_12px_rgba(37,99,235,0.2)]"
+            draggable="false"
+          />
         </div>
         <div class="min-w-0 flex-1">
           <div
@@ -689,18 +687,7 @@ onMounted(() => {
           </template>
           <span class="hidden sm:inline">页面指引</span>
         </NButton>
-        <NButton
-          size="small"
-          secondary
-          :title="isLight ? '切换为深色主题' : '切换为白色主题'"
-          :aria-label="isLight ? '切换为深色主题' : '切换为白色主题'"
-          @click="toggleTheme"
-        >
-          <template #icon>
-            <NIcon><component :is="isLight ? MoonOutline : SunnyOutline" /></NIcon>
-          </template>
-          <span class="hidden sm:inline">{{ isLight ? '深色主题' : '白色主题' }}</span>
-        </NButton>
+        <ThemeSwitcher />
         <NButton
           size="small"
           secondary
@@ -728,11 +715,12 @@ onMounted(() => {
     </header>
 
     <!-- Main Split -->
-    <div class="flex-1 flex flex-col md:flex-row min-h-0">
+    <div class="flex-1 flex flex-col md:flex-row min-h-0 relative z-10">
       <!-- Left Layer Tree -->
       <aside
         data-tour="explore-layer-panel"
-        class="w-full md:w-[300px] lg:w-[320px] md:shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-72 md:max-h-none backdrop-blur-xl"
+        style="--stagger-index: 0"
+        class="gis-stagger-item w-full md:w-[300px] lg:w-[320px] md:shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-72 md:max-h-none backdrop-blur-xl"
         :class="
           isLight
             ? 'bg-white/86 border-slate-200/80'
@@ -957,32 +945,34 @@ onMounted(() => {
                     </span>
                   </div>
 
-                  <div
-                    v-if="expandedLayerIds[String(layer.id)]"
-                    class="mt-2 pt-2 pl-6 border-t space-y-1.5"
-                    :class="isLight ? 'border-slate-200/90' : 'border-slate-700/60'"
-                  >
+                  <Transition name="gis-disclosure">
                     <div
-                      v-if="supportsOpacityInEngine(layer)"
-                      class="flex items-center gap-2"
+                      v-if="expandedLayerIds[String(layer.id)]"
+                      class="mt-2 pt-2 pl-6 border-t space-y-1.5"
+                      :class="isLight ? 'border-slate-200/90' : 'border-slate-700/60'"
                     >
-                      <span class="text-[11px] text-slate-400 shrink-0">透明度</span>
-                      <NSlider
-                        :value="opacityById[String(layer.id)] ?? 0.9"
-                        :min="0"
-                        :max="1"
-                        :step="0.05"
-                        class="flex-1"
-                        @update:value="(val: number) => (opacityById[String(layer.id)] = val)"
-                      />
-                      <span class="w-8 text-right text-[11px] font-mono-code text-slate-400 shrink-0">
-                        {{ Math.round((opacityById[String(layer.id)] ?? 0.9) * 100) }}%
-                      </span>
+                      <div
+                        v-if="supportsOpacityInEngine(layer)"
+                        class="flex items-center gap-2"
+                      >
+                        <span class="text-[11px] text-slate-400 shrink-0">透明度</span>
+                        <NSlider
+                          :value="opacityById[String(layer.id)] ?? 0.9"
+                          :min="0"
+                          :max="1"
+                          :step="0.05"
+                          class="flex-1"
+                          @update:value="(val: number) => (opacityById[String(layer.id)] = val)"
+                        />
+                        <span class="w-8 text-right text-[11px] font-mono-code text-slate-400 shrink-0">
+                          {{ Math.round((opacityById[String(layer.id)] ?? 0.9) * 100) }}%
+                        </span>
+                      </div>
+                      <div class="text-[11px] font-mono-code text-slate-400">
+                        样式 v{{ layer.styleVersion }} · 缩放 z{{ layer.minZoom }}–{{ layer.maxZoom }}
+                      </div>
                     </div>
-                    <div class="text-[11px] font-mono-code text-slate-400">
-                      样式 v{{ layer.styleVersion }} · 缩放 z{{ layer.minZoom }}–{{ layer.maxZoom }}
-                    </div>
-                  </div>
+                  </Transition>
                 </div>
               </div>
             </NCollapseItem>
@@ -995,7 +985,8 @@ onMounted(() => {
         <div
           v-if="openLayers.length > 0"
           data-tour="explore-engine-bar"
-          class="mb-2 flex shrink-0 flex-wrap items-center gap-2 min-w-0 md:flex-nowrap"
+          style="--stagger-index: 1"
+          class="gis-stagger-item mb-2 flex shrink-0 flex-wrap items-center gap-2 min-w-0 md:flex-nowrap"
           data-explore-engine-bar
           :data-active-engine="activeEngine"
           :data-recommended-engine="recommendedEngine"
@@ -1036,26 +1027,28 @@ onMounted(() => {
           </div>
         </div>
         <!-- 空选提示：仅当前引擎可见数为 0 时出现；位于画布上方独立一行，不遮挡画布、不拦截三引擎切换 -->
-        <div
-          v-if="showEmptySelectionHint"
-          data-explore-empty-hint
-          role="status"
-          aria-live="polite"
-          class="pointer-events-none mb-2 flex shrink-0 items-center gap-2 self-start rounded-md border px-3 py-1.5 text-xs leading-relaxed"
-          :class="
-            isLight
-              ? 'border-cyan-600/30 bg-cyan-50/90 text-slate-700'
-              : 'border-cyan-400/30 bg-cyan-500/10 text-cyan-100/90'
-          "
-        >
-          <NIcon size="15" class="shrink-0" aria-hidden="true">
-            <InformationCircleOutline />
-          </NIcon>
-          <span class="min-w-0">
-            当前共 {{ openLayers.length }} 个公开图层，默认不自动叠加以免卡顿，请在左侧目录按需勾选。
-            <span v-if="engineSupportedLayers.length === 0">当前引擎暂无兼容图层，可切换其他引擎。</span>
-          </span>
-        </div>
+        <Transition name="gis-disclosure">
+          <div
+            v-if="showEmptySelectionHint"
+            data-explore-empty-hint
+            role="status"
+            aria-live="polite"
+            class="pointer-events-none mb-2 flex shrink-0 items-center gap-2 self-start rounded-md border px-3 py-1.5 text-xs leading-relaxed"
+            :class="
+              isLight
+                ? 'border-cyan-600/30 bg-cyan-50/90 text-slate-700'
+                : 'border-cyan-400/30 bg-cyan-500/10 text-cyan-100/90'
+            "
+          >
+            <NIcon size="15" class="shrink-0" aria-hidden="true">
+              <InformationCircleOutline />
+            </NIcon>
+            <span class="min-w-0">
+              当前共 {{ openLayers.length }} 个公开图层，默认不自动叠加以免卡顿，请在左侧目录按需勾选。
+              <span v-if="engineSupportedLayers.length === 0">当前引擎暂无兼容图层，可切换其他引擎。</span>
+            </span>
+          </div>
+        </Transition>
         <div
           class="relative min-h-[340px] flex-1"
           :data-active-engine="activeEngine"

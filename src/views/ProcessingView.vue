@@ -22,6 +22,7 @@ import { listJobs } from '@/api/jobs'
 import EmptyState from '@/components/EmptyState.vue'
 import ProcessingWizard from '@/components/ProcessingWizard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
 import type { AssetCategory, GisJob, JobType } from '@/types/domain'
 import { formatDateTime } from '@/utils/format'
 import {
@@ -289,10 +290,12 @@ onMounted(() => {
       <div v-else key="studio-home" class="space-y-4">
         <NCard
           size="small"
-          class="hud-card overflow-hidden"
+          class="hud-card gis-stagger-item overflow-hidden relative"
+          style="--stagger-index: 0"
           content-style="padding: 0;"
           data-tour="processing-hero"
         >
+          <div class="gis-energy-line absolute top-0 left-0 right-0 z-10 pointer-events-none" aria-hidden="true" />
       <div class="relative overflow-hidden px-5 py-5 sm:px-6 sm:py-6">
         <div class="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-cyan-500/15 opacity-50 blur-3xl" />
         <div class="pointer-events-none absolute inset-y-0 right-0 hidden select-none items-center pr-8 lg:flex">
@@ -376,46 +379,53 @@ onMounted(() => {
             :class="group.key === 'analysis' ? 'xl:grid-cols-3' : 'xl:grid-cols-4'"
             :data-tool-grid-group="group.key"
           >
-            <div
+            <SpotlightCard
               v-for="(item, idx) in group.items"
               :key="item.key"
-              class="studio-tool-card gis-stagger-item"
+              hover-lift
+              class="gis-stagger-item h-full"
               :style="{ '--stagger-index': idx }"
-              :data-tool-card="item.key"
-              @click="startTool(item.key)"
+              :accent="group.key === 'analysis' ? 'rgba(139, 92, 246, 0.16)' : 'rgba(0, 229, 255, 0.16)'"
             >
               <div
-                class="flex h-11 w-11 items-center justify-center rounded-xl border"
-                :class="[item.accentBg, item.accentBorder, item.accentText]"
+                class="studio-tool-card h-full"
+                :data-tool-card="item.key"
+                @click="startTool(item.key)"
               >
-                <NIcon size="24"><component :is="item.icon" /></NIcon>
-              </div>
-              <h4 class="m-0 mt-3 text-sm font-semibold text-slate-100">{{ item.title }}</h4>
-              <p class="m-0 mt-1.5 min-h-[36px] text-[11px] leading-relaxed text-slate-400">{{ item.description }}</p>
-
-              <div class="mt-3 flex min-h-[46px] flex-wrap content-start items-center gap-1.5">
-                <span class="studio-io-tag">
-                  <span class="studio-io-prefix">输入</span>{{ item.input }}
-                </span>
-                <NIcon size="12" class="text-slate-600"><ArrowForwardOutline /></NIcon>
-                <span class="studio-io-tag studio-io-tag--out">
-                  <span class="studio-io-prefix">输出</span>{{ item.output }}
-                </span>
-              </div>
-
-              <div class="mt-auto flex justify-end border-t border-cyan-500/10 pt-3">
-                <NButton
-                  size="small"
-                  type="primary"
-                  secondary
-                  :data-start-tool="item.key"
-                  @click.stop="startTool(item.key)"
+                <div
+                  class="flex h-11 w-11 items-center justify-center rounded-xl border"
+                  :class="[item.accentBg, item.accentBorder, item.accentText]"
                 >
-                  开始
-                  <template #icon><NIcon><ArrowForwardOutline /></NIcon></template>
-                </NButton>
+                  <NIcon size="24"><component :is="item.icon" /></NIcon>
+                </div>
+                <h4 class="m-0 mt-3 text-sm font-semibold text-slate-100">{{ item.title }}</h4>
+                <p class="m-0 mt-1.5 min-h-[36px] text-[11px] leading-relaxed text-slate-400">{{ item.description }}</p>
+
+                <div class="mt-3 flex min-h-[46px] flex-wrap content-start items-center gap-1.5">
+                  <span class="studio-io-tag">
+                    <span class="studio-io-prefix">输入</span>{{ item.input }}
+                  </span>
+                  <NIcon size="12" class="text-slate-600"><ArrowForwardOutline /></NIcon>
+                  <span class="studio-io-tag studio-io-tag--out">
+                    <span class="studio-io-prefix">输出</span>{{ item.output }}
+                  </span>
+                </div>
+
+                <div class="mt-auto flex justify-end border-t border-cyan-500/10 pt-3">
+                  <NButton
+                    size="small"
+                    type="primary"
+                    secondary
+                    class="kinetic-sheen"
+                    :data-start-tool="item.key"
+                    @click.stop="startTool(item.key)"
+                  >
+                    开始
+                    <template #icon><NIcon><ArrowForwardOutline /></NIcon></template>
+                  </NButton>
+                </div>
               </div>
-            </div>
+            </SpotlightCard>
           </div>
         </section>
       </div>
@@ -423,7 +433,8 @@ onMounted(() => {
       <!-- 最近任务：紧凑展示最近 5 条 -->
       <NCard
         size="small"
-        class="hud-card"
+        class="hud-card gis-stagger-item"
+        style="--stagger-index: 2"
         data-section="recent-processing"
         data-tour="processing-recent"
       >
@@ -433,7 +444,10 @@ onMounted(() => {
             <span class="text-sm font-semibold text-slate-100">最近任务</span>
             <span class="font-mono-code text-[10px] uppercase tracking-wider text-slate-500">RECENT TASKS</span>
             <NTag v-if="hasActiveRecentJobs" size="tiny" type="info" round :bordered="false">
-              活动任务每 3s 自动轮询中
+              <span class="inline-flex items-center">
+                <span class="sonar-dot mr-1.5 text-sky-400" style="width: 6px; height: 6px" aria-hidden="true" />
+                活动任务每 3s 自动轮询中
+              </span>
             </NTag>
           </div>
         </template>

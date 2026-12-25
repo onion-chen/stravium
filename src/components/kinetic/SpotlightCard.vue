@@ -9,11 +9,14 @@ const props = withDefaults(
     accent?: string
     /** 渲染容器标签 */
     as?: string
+    /** 是否由外层整体上浮与投影（避免内部卡片 hover 上浮被 overflow: hidden 裁切顶边） */
+    hoverLift?: boolean
   }>(),
   {
     beam: false,
     accent: 'rgba(0, 229, 255, 0.16)',
     as: 'div',
+    hoverLift: false,
   },
 )
 
@@ -47,7 +50,7 @@ const cssVars = computed(() => ({
     :is="as"
     ref="rootRef"
     class="spotlight-card"
-    :class="{ 'is-active': active, 'kinetic-beam': beam }"
+    :class="{ 'is-active': active, 'kinetic-beam': beam, 'spotlight-card--lift': hoverLift }"
     :style="cssVars"
     @pointermove="handlePointerMove"
     @pointerleave="handlePointerLeave"
@@ -64,6 +67,21 @@ const cssVars = computed(() => ({
   position: relative;
   overflow: hidden;
   border-radius: 12px;
+}
+
+.spotlight-card--lift {
+  transition:
+    transform var(--gis-dur-base) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out);
+}
+
+.spotlight-card--lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--gis-hud-glow);
+}
+
+.spotlight-card--lift:active {
+  transform: translateY(0) scale(0.992);
 }
 
 .spotlight-card.kinetic-beam::after {
@@ -111,6 +129,15 @@ html.light .spotlight-card__glow {
 @media (prefers-reduced-motion: reduce) {
   .spotlight-card__glow {
     display: none;
+  }
+
+  .spotlight-card--lift {
+    transition: none;
+  }
+
+  .spotlight-card--lift:hover,
+  .spotlight-card--lift:active {
+    transform: none;
   }
 }
 </style>

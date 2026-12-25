@@ -1175,10 +1175,12 @@ onBeforeUnmount(() => {
   >
     <!-- 页面 Hero -->
     <section
-      class="hud-card geo-card geo-hero"
+      class="hud-card geo-card geo-hero gis-stagger-item overflow-hidden"
+      style="--stagger-index: 0"
       aria-labelledby="geo-wizard-heading"
       data-tour="geo-hero"
     >
+      <div class="gis-energy-line absolute top-0 left-0 right-0 z-10 pointer-events-none" aria-hidden="true" />
       <div class="relative flex flex-wrap items-start justify-between gap-3">
         <div class="flex min-w-0 items-start gap-3">
           <div class="geo-hero__icon" aria-hidden="true">
@@ -1231,16 +1233,19 @@ onBeforeUnmount(() => {
 
     <!-- 向导主体 -->
     <section
-      class="hud-card geo-card geo-main"
+      class="hud-card geo-card geo-main gis-stagger-item"
+      style="--stagger-index: 1"
       :aria-busy="validating || submitting ? 'true' : 'false'"
       data-tour="geo-main"
     >
       <GeologyWizardStepBar :current="step" :all-done="submittedInfo !== null" />
       <div class="geo-divider" role="presentation" />
 
+      <Transition name="gis-panel" mode="out-in">
       <!-- 提交成功 -->
       <GeologyWizardSuccess
         v-if="submittedInfo"
+        key="wizard-success"
         :job-id="submittedInfo.jobId"
         :dataset-id="submittedInfo.datasetId"
         :dataset-name="submittedInfo.datasetName"
@@ -1256,7 +1261,7 @@ onBeforeUnmount(() => {
       />
 
       <!-- ================= 第 1 步：数据源与坐标系 ================= -->
-      <div v-else-if="step === 1" class="geo-step-panel" data-wizard-step="1">
+      <div v-else-if="step === 1" key="wizard-step-1" class="geo-step-panel" data-wizard-step="1">
         <div class="geo-step-head">
           <div class="min-w-0">
             <div class="geo-kicker">Step 01 / 04 · 数据源</div>
@@ -1300,8 +1305,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <Transition name="gis-tab-fade" mode="out-in">
         <!-- 1A：上传钻孔文件 -->
-        <div v-if="mode === 'upload'" class="mt-4 space-y-4" data-mode-panel="upload" data-upload-panel>
+        <div v-if="mode === 'upload'" key="mode-upload" class="mt-4 space-y-4" data-mode-panel="upload" data-upload-panel>
           <!-- 模板下载 -->
           <section
             id="geology-template-panel"
@@ -1338,12 +1344,14 @@ onBeforeUnmount(() => {
                 </NButton>
               </div>
             </div>
-            <p v-if="templateError" class="geo-inline-error mt-2" role="alert" data-template-error>
-              <NIcon size="13"><WarningOutline /></NIcon><span>{{ templateError }}</span>
-            </p>
-            <p v-else-if="templateSuccess" class="geo-inline-ok mt-2" role="status" data-template-success>
-              <NIcon size="13"><CheckmarkCircleOutline /></NIcon><span>{{ templateSuccess }}</span>
-            </p>
+            <Transition name="gis-disclosure" mode="out-in">
+              <p v-if="templateError" key="tpl-err" class="geo-inline-error mt-2" role="alert" data-template-error>
+                <NIcon size="13"><WarningOutline /></NIcon><span>{{ templateError }}</span>
+              </p>
+              <p v-else-if="templateSuccess" key="tpl-ok" class="geo-inline-ok mt-2" role="status" data-template-success>
+                <NIcon size="13"><CheckmarkCircleOutline /></NIcon><span>{{ templateSuccess }}</span>
+              </p>
+            </Transition>
             <div class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] text-slate-500">
               <span>ZIP 双表：collar + strata</span>
               <span class="text-slate-600">·</span>
@@ -1476,7 +1484,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 1B：选择已有地质数据集 -->
-        <div v-else class="mt-4 space-y-4" data-mode-panel="existing" data-existing-panel>
+        <div v-else key="mode-existing" class="mt-4 space-y-4" data-mode-panel="existing" data-existing-panel>
           <section class="geo-subcard" aria-labelledby="geo-existing-dataset-label">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div class="min-w-0 flex-1 basis-[260px]">
@@ -1639,22 +1647,26 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 第 1 步底部：质检错误 / 失效提示 / 操作 -->
-        <div v-if="validationError || (validationResult && validationStale)" class="mt-4 space-y-3">
-          <NAlert v-if="validationError" type="error" :show-icon="true" data-wizard-error data-validate-error>
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="min-w-0 break-words">{{ validationError }}</span>
-              <NButton size="tiny" secondary :loading="validating" @click="runValidation">重试质检</NButton>
-            </div>
-          </NAlert>
-          <NAlert v-if="validationResult && validationStale" type="warning" :show-icon="true" data-validation-notice>
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="min-w-0 break-words">
-                数据源或坐标系已变更，上次质检结果已失效；请重新点击「{{ mode === 'upload' ? '解析并质检' : '质检已有数据集' }}」。
-              </span>
-              <NButton size="tiny" secondary :loading="validating" @click="runValidation">重新质检</NButton>
-            </div>
-          </NAlert>
-        </div>
+        </Transition>
+
+        <Transition name="gis-disclosure">
+          <div v-if="validationError || (validationResult && validationStale)" class="mt-4 space-y-3">
+            <NAlert v-if="validationError" type="error" :show-icon="true" data-wizard-error data-validate-error>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="min-w-0 break-words">{{ validationError }}</span>
+                <NButton size="tiny" secondary :loading="validating" @click="runValidation">重试质检</NButton>
+              </div>
+            </NAlert>
+            <NAlert v-if="validationResult && validationStale" type="warning" :show-icon="true" data-validation-notice>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span class="min-w-0 break-words">
+                  数据源或坐标系已变更，上次质检结果已失效；请重新点击「{{ mode === 'upload' ? '解析并质检' : '质检已有数据集' }}」。
+                </span>
+                <NButton size="tiny" secondary :loading="validating" @click="runValidation">重新质检</NButton>
+              </div>
+            </NAlert>
+          </div>
+        </Transition>
 
         <div class="geo-actions">
           <div class="geo-actions__hint">
@@ -1668,6 +1680,7 @@ onBeforeUnmount(() => {
           <NSpace class="geo-actions__btns" :size="8" align="center" wrap>
             <NButton
               type="primary"
+              class="kinetic-sheen"
               :loading="validating"
               :disabled="validating"
               data-validate-btn
@@ -1684,6 +1697,7 @@ onBeforeUnmount(() => {
       <!-- ================= 第 2 步：质检结果 ================= -->
       <div
         v-else-if="step === 2 && validationResult"
+        key="wizard-step-2"
         class="geo-step-panel"
         data-wizard-step="2"
         :data-validation-status="validationPassed ? 'valid' : 'invalid'"
@@ -1881,6 +1895,7 @@ onBeforeUnmount(() => {
       <!-- ================= 第 3 步：建模参数 ================= -->
       <div
         v-else-if="step === 3"
+        key="wizard-step-3"
         class="geo-step-panel"
         data-wizard-step="3"
         :data-scheme-id="params.schemeId ?? ''"
@@ -2137,7 +2152,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- ================= 第 4 步：确认并提交 ================= -->
-      <div v-else-if="step === 4" class="geo-step-panel" data-wizard-step="4">
+      <div v-else-if="step === 4" key="wizard-step-4" class="geo-step-panel" data-wizard-step="4">
         <div class="geo-step-head">
           <div class="min-w-0">
             <div class="geo-kicker">Step 04 / 04 · 确认</div>
@@ -2348,17 +2363,19 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 提交错误 -->
-          <NAlert v-if="submitError" type="error" :show-icon="true" data-wizard-error data-submit-error>
-            <div class="space-y-1 text-xs leading-relaxed">
-              <div class="break-words">{{ submitError }}</div>
-              <div v-if="canReuseUploaded && uploadedDatasetId !== null" class="text-[11px] text-slate-400">
-                数据集 <code class="font-mono-code">#{{ uploadedDatasetId }}</code> 已创建成功，点击「重试提交任务（不重复上传）」将复用该数据集直接提交建模任务。
+          <Transition name="gis-disclosure">
+            <NAlert v-if="submitError" type="error" :show-icon="true" data-wizard-error data-submit-error>
+              <div class="space-y-1 text-xs leading-relaxed">
+                <div class="break-words">{{ submitError }}</div>
+                <div v-if="canReuseUploaded && uploadedDatasetId !== null" class="text-[11px] text-slate-400">
+                  数据集 <code class="font-mono-code">#{{ uploadedDatasetId }}</code> 已创建成功，点击「重试提交任务（不重复上传）」将复用该数据集直接提交建模任务。
+                </div>
+                <div v-else class="text-[11px] text-slate-400">
+                  已保留当前步骤与已填写内容；请检查网络或参数后重试，页面会停留在此步骤，不会丢失已选数据源与参数。
+                </div>
               </div>
-              <div v-else class="text-[11px] text-slate-400">
-                已保留当前步骤与已填写内容；请检查网络或参数后重试，页面会停留在此步骤，不会丢失已选数据源与参数。
-              </div>
-            </div>
-          </NAlert>
+            </NAlert>
+          </Transition>
         </div>
 
         <div class="geo-actions">
@@ -2377,6 +2394,7 @@ onBeforeUnmount(() => {
             </NButton>
             <NButton
               type="primary"
+              class="kinetic-sheen"
               :loading="submitting"
               :disabled="submitting"
               data-wizard-submit
@@ -2388,6 +2406,7 @@ onBeforeUnmount(() => {
           </NSpace>
         </div>
       </div>
+      </Transition>
     </section>
 
     <p class="m-0 px-1 text-center text-[10.5px] leading-relaxed text-slate-500">

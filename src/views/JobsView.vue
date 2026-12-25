@@ -525,13 +525,17 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-4">
-    <NCard size="small" class="hud-card" data-tour="jobs-hero">
+    <NCard size="small" class="hud-card gis-stagger-item relative overflow-hidden" style="--stagger-index: 0" data-tour="jobs-hero">
+      <div class="gis-energy-line absolute top-0 left-0 right-0 z-10 pointer-events-none" aria-hidden="true" />
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="m-0 text-base font-semibold text-slate-100">异步任务中心</h2>
             <NTag v-if="isPolling" type="info" size="tiny" round :bordered="false">
-              存在活动任务，每 3s 自动轮询中
+              <span class="inline-flex items-center">
+                <span class="sonar-dot mr-1.5 text-sky-400" style="width: 6px; height: 6px" aria-hidden="true" />
+                存在活动任务，每 3s 自动轮询中
+              </span>
             </NTag>
           </div>
           <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
@@ -542,7 +546,7 @@ onMounted(async () => {
 
         <div class="flex flex-col items-start gap-1.5 sm:items-end">
           <NSpace align="center" :wrap="true">
-            <NButton type="primary" data-create-job data-tour="jobs-create" @click="goProcessing">
+            <NButton type="primary" class="kinetic-sheen" data-create-job data-tour="jobs-create" @click="goProcessing">
               <template #icon><NIcon><AddOutline /></NIcon></template>
               新建任务
             </NButton>
@@ -595,7 +599,7 @@ onMounted(async () => {
       </div>
     </NCard>
 
-    <NCard size="small" class="hud-card" data-tour="jobs-list">
+    <NCard size="small" class="hud-card gis-stagger-item" style="--stagger-index: 1" data-tour="jobs-list">
       <NDataTable
         :columns="columns"
         :data="items"
@@ -842,24 +846,32 @@ onMounted(async () => {
             </NIcon>
           </button>
 
-          <div v-if="advancedOpen" id="jobs-advanced-panel" class="studio-advanced-panel mt-2" data-advanced-panel>
-            <NFormItem label="任务参数 params（JSON 对象）">
-              <NInput
-                v-model:value="createForm.paramsText"
-                type="textarea"
-                :rows="6"
-                class="font-mono-code"
-                placeholder="{}"
-              />
-            </NFormItem>
-            <div class="studio-hint pb-1">
-              已按「数据集 + 任务类型」填入默认模板，无需修改可直接提交；如需自定义请保持合法 JSON
-              对象格式，留空等同于 <code class="font-mono-code">{}</code>。
+          <Transition name="gis-disclosure" mode="out-in">
+            <div
+              v-if="advancedOpen"
+              id="jobs-advanced-panel"
+              key="jobs-adv-open"
+              class="studio-advanced-panel mt-2"
+              data-advanced-panel
+            >
+              <NFormItem label="任务参数 params（JSON 对象）">
+                <NInput
+                  v-model:value="createForm.paramsText"
+                  type="textarea"
+                  :rows="6"
+                  class="font-mono-code"
+                  placeholder="{}"
+                />
+              </NFormItem>
+              <div class="studio-hint pb-1">
+                已按「数据集 + 任务类型」填入默认模板，无需修改可直接提交；如需自定义请保持合法 JSON
+                对象格式，留空等同于 <code class="font-mono-code">{}</code>。
+              </div>
             </div>
-          </div>
-          <div v-else class="studio-hint mt-1">
-            已按当前任务类型填入默认参数模板，可直接提交；展开「高级选项」可查看或编辑 JSON。
-          </div>
+            <div v-else key="jobs-adv-closed" class="studio-hint mt-1">
+              已按当前任务类型填入默认参数模板，可直接提交；展开「高级选项」可查看或编辑 JSON。
+            </div>
+          </Transition>
         </div>
       </NForm>
 

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-labelledby="title desc">
+  <title id="title">GIS Console Favicon</title>
+  <desc id="desc">Compact favicon version of the GIS Console Spatial Prism icon optimized for 16px and 32px display.</desc>
+  <defs>
+    <linearGradient id="fav-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D1424" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+    <linearGradient id="fav-hex" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00E5FF" />
+      <stop offset="55%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+  </defs>
+
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="url(#fav-bg)" stroke="#00E5FF" stroke-opacity="0.32" stroke-width="1" />
+
+  <!-- Outer Bold Hexagon -->
+  <polygon points="16,4.2 26.2,10.1 26.2,21.9 16,27.8 5.8,21.9 5.8,10.1"
+           fill="none" stroke="url(#fav-hex)" stroke-width="1.8" stroke-linejoin="round" />
+
+  <!-- Bottom Slice: 3D Models -->
+  <polygon points="16,17.2 22.8,20.6 16,24 9.2,20.6"
+           fill="#8B5CF6" fill-opacity="0.72" stroke="#A78BFA" stroke-width="0.9" stroke-linejoin="round" />
+
+  <!-- Middle Slice: Terrain DEM -->
+  <polygon points="16,13.2 22.8,16.6 16,20 9.2,16.6"
+           fill="#14B8A6" fill-opacity="0.8" stroke="#5EEAD4" stroke-width="0.9" stroke-linejoin="round" />
+
+  <!-- Top Slice: Vector & Tiles -->
+  <polygon points="16,9.2 22.8,12.6 16,16 9.2,12.6"
+           fill="#00E5FF" fill-opacity="0.52" stroke="#67F0FF" stroke-width="1.1" stroke-linejoin="round" />
+
+  <!-- Beacon Highlight Dot -->
+  <circle cx="16" cy="12.6" r="1.9" fill="#FFFFFF" />
+</svg>

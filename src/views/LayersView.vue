@@ -481,7 +481,7 @@ onMounted(async () => {
 
 <template>
   <div class="space-y-4">
-    <NCard size="small" class="hud-card" data-tour="layers-toolbar">
+    <NCard size="small" class="hud-card gis-stagger-item" style="--stagger-index: 0" data-tour="layers-toolbar">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <NSpace wrap>
           <NSelect
@@ -514,7 +514,7 @@ onMounted(async () => {
           </NButton>
         </NSpace>
 
-        <NButton type="primary" data-tour="layers-create" @click="handleCreateLayer">
+        <NButton type="primary" class="kinetic-sheen" data-tour="layers-create" @click="handleCreateLayer">
           <template #icon><NIcon><AddOutline /></NIcon></template>
           新建图层
         </NButton>
@@ -522,7 +522,7 @@ onMounted(async () => {
     </NCard>
 
     <div class="layers-layout">
-      <div class="layers-layout__tree">
+      <div class="layers-layout__tree gis-stagger-item" style="--stagger-index: 1">
         <FolderTreePanel
           scope="layer"
           :selected-folder-id="selectedFolderId"
@@ -535,7 +535,7 @@ onMounted(async () => {
         />
       </div>
 
-      <NCard size="small" class="hud-card layers-layout__list" data-tour="layers-list">
+      <NCard size="small" class="hud-card layers-layout__list gis-stagger-item" style="--stagger-index: 2" data-tour="layers-list">
         <div class="layers-list-head">
           <nav class="layers-breadcrumb" aria-label="图层目录路径" data-folder-breadcrumb>
             <template v-for="(crumb, index) in breadcrumbs" :key="crumb.key">
@@ -580,13 +580,15 @@ onMounted(async () => {
               </span>
             </div>
 
-            <span
-              v-if="selectedCount > 0"
-              class="layers-selection-count font-mono-code"
-              data-selection-count
-            >
-              已选 <span class="tabular-nums">{{ selectedCount }}</span> 项
-            </span>
+            <Transition name="gis-disclosure">
+              <span
+                v-if="selectedCount > 0"
+                class="layers-selection-count font-mono-code"
+                data-selection-count
+              >
+                已选 <span class="tabular-nums">{{ selectedCount }}</span> 项
+              </span>
+            </Transition>
 
             <NButton
               size="small"
@@ -665,22 +667,6 @@ onMounted(async () => {
 .layers-layout__tree,
 .layers-layout__list {
   min-width: 0;
-}
-
-/*
- * 两栏布局下表格需要横向滚动；给固定操作列铺不透明卡片底色，避免 Naive UI
- * 半透明 hover/selected 行背景让下方列文字透出，并用主题强调色叠层保留行高亮。
- */
-.layers-layout :deep(.n-data-table-td--fixed-left),
-.layers-layout :deep(.n-data-table-td--fixed-right) {
-  background-color: var(--gis-card) !important;
-}
-
-.layers-layout :deep(.n-data-table-tr:hover .n-data-table-td--fixed-left),
-.layers-layout :deep(.n-data-table-tr:hover .n-data-table-td--fixed-right),
-.layers-layout :deep(.n-data-table-tr--checked .n-data-table-td--fixed-left),
-.layers-layout :deep(.n-data-table-tr--checked .n-data-table-td--fixed-right) {
-  background-image: linear-gradient(var(--gis-accent-soft), var(--gis-accent-soft));
 }
 
 .layers-list-head {

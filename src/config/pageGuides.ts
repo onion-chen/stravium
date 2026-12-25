@@ -189,7 +189,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'dashboard-account',
         title: '账户、主题与退出',
         description:
-          '顶栏右侧展示当前登录账号与角色，可切换深/浅主题或退出登录；指引完成态按登录账号分别保存，退出后需重新登录。',
+          '顶栏右侧展示当前登录账号与角色，可切换跟随系统、浅色或深色主题，或退出登录；指引完成态按登录账号分别保存，退出后需重新登录。',
         target: '[data-tour="topbar-user"]',
         fallbackTargets: ['[data-tour="topbar-actions"]'],
         padding: 6,

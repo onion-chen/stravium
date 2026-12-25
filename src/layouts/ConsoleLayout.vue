@@ -21,22 +21,20 @@ import {
   ConstructOutline,
   CubeOutline,
   EarthOutline,
-  GlobeOutline,
   ImageOutline,
   KeyOutline,
   LayersOutline,
   LogOutOutline,
   MapOutline,
-  MoonOutline,
   PersonCircleOutline,
   PlanetOutline,
   PrismOutline,
   PulseOutline,
   RefreshOutline,
   SpeedometerOutline,
-  SunnyOutline,
 } from '@vicons/ionicons5'
 import PageGuideTour from '@/components/PageGuideTour.vue'
+import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import TechAmbientCanvas from '@/components/kinetic/TechAmbientCanvas.vue'
 import { serviceStateLabel, useServiceHealth } from '@/composables/useServiceHealth'
 import { useTheme } from '@/composables/useTheme'
@@ -52,7 +50,7 @@ import { DATASET_CATEGORY_PAGES, DATASET_CATEGORY_PAGE_LIST } from '@/utils/gisM
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const { isLight, toggleTheme } = useTheme()
+const { isLight } = useTheme()
 const {
   services: serviceItems,
   aggregateHealth,
@@ -349,20 +347,14 @@ onBeforeUnmount(() => {
         @click="router.push('/')"
       >
         <div
-          v-if="isLight"
-          class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-lg bg-gradient-to-br from-[#2563EB] to-[#06B6D4] text-white shrink-0 shadow-[0_6px_18px_-4px_rgba(37,99,235,0.45)] transition-[box-shadow,transform] duration-200 group-hover:scale-[1.05] group-hover:shadow-[0_8px_22px_-4px_rgba(37,99,235,0.58)]"
+          class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-[10px] shrink-0 transition-transform duration-200 group-hover:scale-[1.05]"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M12 2L3 7L12 12L21 7L12 2Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" />
-            <path d="M3 12L12 17L21 12" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M3 17L12 22L21 17" stroke="#CFFAFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </div>
-        <div
-          v-else
-          class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-lg bg-cyan-500/12 border border-cyan-400/50 text-cyan-300 shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.22)] transition-[box-shadow,transform] duration-200 group-hover:scale-[1.05] group-hover:shadow-[0_0_28px_rgba(0,229,255,0.45)]"
-        >
-          <NIcon size="20"><GlobeOutline /></NIcon>
+          <img
+            src="/gis-console-icon.svg"
+            alt="GIS Console"
+            class="relative z-[1] block w-full h-full rounded-[inherit] select-none drop-shadow-[0_4px_12px_rgba(37,99,235,0.2)]"
+            draggable="false"
+          />
         </div>
         <div v-if="!collapsed" class="overflow-hidden">
           <div
@@ -493,19 +485,7 @@ onBeforeUnmount(() => {
             </div>
           </NPopover>
 
-          <NButton
-            size="small"
-            secondary
-            data-tour="topbar-theme"
-            :title="isLight ? '切换为深色主题' : '切换为白色主题'"
-            :aria-label="isLight ? '切换为深色主题' : '切换为白色主题'"
-            @click="toggleTheme"
-          >
-            <template #icon>
-              <NIcon><component :is="isLight ? MoonOutline : SunnyOutline" /></NIcon>
-            </template>
-            <span class="hidden sm:inline">{{ isLight ? '深色主题' : '白色主题' }}</span>
-          </NButton>
+          <ThemeSwitcher data-tour="topbar-theme" />
 
           <div class="hidden sm:block">
             <NPopover trigger="click" placement="bottom-end" :width="346" :show-arrow="false">
@@ -628,7 +608,7 @@ onBeforeUnmount(() => {
             <span class="hidden sm:inline">退出</span>
           </NButton>
         </div>
-        <div class="gis-energy-line shrink-0 relative z-20" aria-hidden="true" />
+        <div class="gis-energy-line absolute bottom-0 left-0 right-0 z-20 pointer-events-none" aria-hidden="true" />
       </NLayoutHeader>
 
       <NLayoutContent

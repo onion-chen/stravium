@@ -12,16 +12,13 @@ import {
   type FormRules,
 } from 'naive-ui'
 import {
-  ArrowForwardOutline,
   LockClosedOutline,
-  MapOutline,
-  MoonOutline,
   PersonOutline,
   RefreshOutline,
   ShieldCheckmarkOutline,
-  SunnyOutline,
 } from '@vicons/ionicons5'
 import { fetchCaptcha } from '@/api/auth'
+import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
 import GeoBackdropCanvas, {
   type GeoAssetLayer,
@@ -34,7 +31,7 @@ import type { CaptchaResponse } from '@/types/domain'
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
-const { isLight, toggleTheme } = useTheme()
+const { isLight } = useTheme()
 
 const formRef = ref<FormInst | null>(null)
 const submitting = ref(false)
@@ -457,30 +454,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
-        <router-link
-          to="/explore"
-          class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium no-underline transition-colors border"
-          :class="
-            isLight
-              ? 'border-slate-300/80 bg-white/75 text-slate-700 hover:text-blue-700 hover:border-blue-300'
-              : 'border-slate-700/70 bg-slate-900/55 text-slate-200 hover:text-cyan-300 hover:border-cyan-400/45'
-          "
-        >
-          <NIcon size="14"><MapOutline /></NIcon>
-          <span>公开地图</span>
-        </router-link>
-        <NButton
-          size="small"
-          secondary
-          :title="isLight ? '切换为深色主题' : '切换为浅色工作台'"
-          :aria-label="isLight ? '切换为深色主题' : '切换为浅色工作台'"
-          @click="toggleTheme"
-        >
-          <template #icon>
-            <NIcon><component :is="isLight ? MoonOutline : SunnyOutline" /></NIcon>
-          </template>
-          <span class="hidden sm:inline">{{ isLight ? '深色主题' : '浅色工作台' }}</span>
-        </NButton>
+        <ThemeSwitcher />
       </div>
     </header>
 
@@ -927,24 +901,6 @@ onBeforeUnmount(() => {
                 {{ submitLabel }}
               </NButton>
             </NForm>
-
-            <div
-              class="mt-6 pt-4 border-t flex items-center justify-end"
-              :class="isLight ? 'border-slate-200/90' : 'border-slate-700/60'"
-            >
-              <router-link
-                to="/explore"
-                class="inline-flex items-center gap-1 text-xs font-medium no-underline transition-colors"
-                :class="
-                  isLight
-                    ? 'text-blue-700 hover:text-blue-800'
-                    : 'text-cyan-300 hover:text-cyan-200'
-                "
-              >
-                <span>以访客身份浏览公开地图</span>
-                <NIcon size="13"><ArrowForwardOutline /></NIcon>
-              </router-link>
-            </div>
             </div>
           </SpotlightCard>
         </section>

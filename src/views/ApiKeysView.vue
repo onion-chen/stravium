@@ -578,7 +578,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-4">
-    <NCard size="small" class="hud-card" data-tour="apikeys-toolbar">
+    <NCard size="small" class="hud-card gis-stagger-item" style="--stagger-index: 0" data-tour="apikeys-toolbar">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div class="text-sm font-semibold text-slate-100">访问密钥列表</div>
@@ -600,7 +600,7 @@ onMounted(() => {
             <template #icon><NIcon><RefreshOutline /></NIcon></template>
             刷新
           </NButton>
-          <NButton type="primary" data-tour="apikeys-create" @click="openCreateModal">
+          <NButton type="primary" class="kinetic-sheen" data-tour="apikeys-create" @click="openCreateModal">
             <template #icon><NIcon><AddOutline /></NIcon></template>
             签发密钥
           </NButton>
@@ -608,7 +608,7 @@ onMounted(() => {
       </div>
     </NCard>
 
-    <NCard size="small" class="hud-card" data-tour="apikeys-list">
+    <NCard size="small" class="hud-card gis-stagger-item" style="--stagger-index: 1" data-tour="apikeys-list">
       <NDataTable
         :columns="columns"
         :data="items"
@@ -776,42 +776,47 @@ onMounted(() => {
         :data-apikey-modal-mode="modalMode"
       >
         <div v-if="!formReady" class="apikey-detail-state" data-apikey-detail-state>
-          <template v-if="detailLoading">
-            <NSpin size="small" />
-            <span>正在读取密钥信息…</span>
-          </template>
-          <NAlert
-            v-else-if="detailError"
-            type="error"
-            :bordered="false"
-            title="读取密钥信息失败"
-          >
-            <div class="apikey-detail-error">
-              <span>{{ detailError }}</span>
-              <NButton
-                size="tiny"
-                secondary
-                type="primary"
-                data-apikey-detail-retry
-                @click="retryKeyDetail"
-              >
-                重试
-              </NButton>
+          <Transition name="gis-disclosure" mode="out-in">
+            <div v-if="detailLoading" key="detail-loading" class="flex items-center gap-2">
+              <NSpin size="small" />
+              <span>正在读取密钥信息…</span>
             </div>
-          </NAlert>
+            <NAlert
+              v-else-if="detailError"
+              key="detail-error"
+              type="error"
+              :bordered="false"
+              title="读取密钥信息失败"
+            >
+              <div class="apikey-detail-error">
+                <span>{{ detailError }}</span>
+                <NButton
+                  size="tiny"
+                  secondary
+                  type="primary"
+                  data-apikey-detail-retry
+                  @click="retryKeyDetail"
+                >
+                  重试
+                </NButton>
+              </div>
+            </NAlert>
+          </Transition>
         </div>
 
         <NForm v-else label-placement="top" data-apikey-form>
-          <NAlert
-            v-if="formError"
-            type="error"
-            :bordered="false"
-            class="mb-3"
-            data-apikey-form-error
-            role="alert"
-          >
-            {{ formError }}
-          </NAlert>
+          <Transition name="gis-disclosure">
+            <NAlert
+              v-if="formError"
+              type="error"
+              :bordered="false"
+              class="mb-3"
+              data-apikey-form-error
+              role="alert"
+            >
+              {{ formError }}
+            </NAlert>
+          </Transition>
 
           <NFormItem label="密钥名称" required>
             <NInput

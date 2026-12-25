@@ -39,6 +39,8 @@ import {
   setDefaultGeologyScheme,
 } from '@/api/geology'
 import EmptyState from '@/components/EmptyState.vue'
+import KineticNumber from '@/components/kinetic/KineticNumber.vue'
+import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
 import GeologySchemeEditor from '@/components/geology/GeologySchemeEditor.vue'
 import GeologySchemePreview from '@/components/geology/GeologySchemePreview.vue'
 import GeologySchemeViewer from '@/components/geology/GeologySchemeViewer.vue'
@@ -548,10 +550,12 @@ onBeforeUnmount(() => {
     <!-- Hero -->
     <NCard
       size="small"
-      class="hud-card geo-hero"
+      class="hud-card geo-hero gis-stagger-item overflow-hidden"
+      style="--stagger-index: 0"
       content-style="padding: 0;"
       data-geology-hero
     >
+      <div class="gis-energy-line absolute top-0 left-0 right-0 z-10 pointer-events-none" aria-hidden="true" />
       <div class="geo-hero__bg" aria-hidden="true" />
       <div class="geo-hero__inner">
         <div class="geo-hero__top">
@@ -583,65 +587,79 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="geo-stats" data-geology-stats>
-          <div class="geo-stat">
-            <div class="geo-stat__icon" aria-hidden="true">
-              <NIcon size="17"><LayersOutline /></NIcon>
-            </div>
-            <div class="geo-stat__body">
-              <div class="geo-stat__k">配色方案</div>
-              <div class="geo-stat__v">
-                {{ schemeCountText }}<span class="geo-stat__unit">套</span>
+          <SpotlightCard class="geo-stat gis-stagger-item" style="--stagger-index: 0">
+            <div class="geo-stat__inner">
+              <div class="geo-stat__icon" aria-hidden="true">
+                <NIcon size="17"><LayersOutline /></NIcon>
               </div>
-              <div class="geo-stat__sub">
-                内置 {{ schemesLoaded ? builtinSchemeCount : '—' }} · 自定义
-                {{ schemesLoaded ? customSchemeCount : '—' }}
+              <div class="geo-stat__body">
+                <div class="geo-stat__k">配色方案</div>
+                <div class="geo-stat__v">
+                  <KineticNumber v-if="schemesLoaded" :value="schemes.length" />
+                  <template v-else>{{ schemeCountText }}</template>
+                  <span class="geo-stat__unit">套</span>
+                </div>
+                <div class="geo-stat__sub">
+                  内置 {{ schemesLoaded ? builtinSchemeCount : '—' }} · 自定义
+                  {{ schemesLoaded ? customSchemeCount : '—' }}
+                </div>
               </div>
             </div>
-          </div>
+          </SpotlightCard>
 
-          <div class="geo-stat">
-            <div class="geo-stat__icon" aria-hidden="true">
-              <NIcon size="17"><StarOutline /></NIcon>
-            </div>
-            <div class="geo-stat__body">
-              <div class="geo-stat__k">
-                <span class="geo-stat__dot" aria-hidden="true" />
-                当前默认方案
+          <SpotlightCard class="geo-stat gis-stagger-item" style="--stagger-index: 1" accent="rgba(16, 185, 129, 0.16)">
+            <div class="geo-stat__inner">
+              <div class="geo-stat__icon" aria-hidden="true">
+                <NIcon size="17"><StarOutline /></NIcon>
               </div>
-              <div class="geo-stat__v geo-stat__v--name" :title="defaultSchemeName">
-                {{ defaultSchemeName }}
+              <div class="geo-stat__body">
+                <div class="geo-stat__k">
+                  <span class="geo-stat__dot" aria-hidden="true" />
+                  当前默认方案
+                </div>
+                <div class="geo-stat__v geo-stat__v--name" :title="defaultSchemeName">
+                  {{ defaultSchemeName }}
+                </div>
+                <div class="geo-stat__sub">{{ defaultSchemeSub }}</div>
               </div>
-              <div class="geo-stat__sub">{{ defaultSchemeSub }}</div>
             </div>
-          </div>
+          </SpotlightCard>
 
-          <div class="geo-stat">
-            <div class="geo-stat__icon" aria-hidden="true">
-              <NIcon size="17"><ImagesOutline /></NIcon>
-            </div>
-            <div class="geo-stat__body">
-              <div class="geo-stat__k">贴图素材</div>
-              <div class="geo-stat__v">
-                {{ textureCountText }}<span class="geo-stat__unit">张</span>
+          <SpotlightCard class="geo-stat gis-stagger-item" style="--stagger-index: 2" accent="rgba(56, 189, 248, 0.16)">
+            <div class="geo-stat__inner">
+              <div class="geo-stat__icon" aria-hidden="true">
+                <NIcon size="17"><ImagesOutline /></NIcon>
               </div>
-              <div class="geo-stat__sub">
-                {{ hasActiveFilters ? '当前为筛选结果' : '内置花纹 + 自定义素材' }}
+              <div class="geo-stat__body">
+                <div class="geo-stat__k">贴图素材</div>
+                <div class="geo-stat__v">
+                  <KineticNumber v-if="texturesLoaded" :value="textureTotal" />
+                  <template v-else>{{ textureCountText }}</template>
+                  <span class="geo-stat__unit">张</span>
+                </div>
+                <div class="geo-stat__sub">
+                  {{ hasActiveFilters ? '当前为筛选结果' : '内置花纹 + 自定义素材' }}
+                </div>
               </div>
             </div>
-          </div>
+          </SpotlightCard>
 
-          <div class="geo-stat">
-            <div class="geo-stat__icon" aria-hidden="true">
-              <NIcon size="17"><ColorPaletteOutline /></NIcon>
-            </div>
-            <div class="geo-stat__body">
-              <div class="geo-stat__k">规则条目</div>
-              <div class="geo-stat__v">
-                {{ rulesCountText }}<span class="geo-stat__unit">条</span>
+          <SpotlightCard class="geo-stat gis-stagger-item" style="--stagger-index: 3" accent="rgba(129, 140, 248, 0.16)">
+            <div class="geo-stat__inner">
+              <div class="geo-stat__icon" aria-hidden="true">
+                <NIcon size="17"><ColorPaletteOutline /></NIcon>
               </div>
-              <div class="geo-stat__sub">跨全部方案的匹配规则总数</div>
+              <div class="geo-stat__body">
+                <div class="geo-stat__k">规则条目</div>
+                <div class="geo-stat__v">
+                  <KineticNumber v-if="schemesLoaded" :value="totalRuleCount" />
+                  <template v-else>{{ rulesCountText }}</template>
+                  <span class="geo-stat__unit">条</span>
+                </div>
+                <div class="geo-stat__sub">跨全部方案的匹配规则总数</div>
+              </div>
             </div>
-          </div>
+          </SpotlightCard>
         </div>
 
         <div class="geo-tabs" role="tablist" aria-label="地质样式管理">
@@ -731,7 +749,7 @@ onBeforeUnmount(() => {
               <template #icon><NIcon><RefreshOutline /></NIcon></template>
               刷新
             </NButton>
-            <NButton type="primary" data-open-scheme-editor @click="openCreateScheme">
+            <NButton type="primary" class="kinetic-sheen" data-open-scheme-editor @click="openCreateScheme">
               <template #icon><NIcon><AddOutline /></NIcon></template>
               新建方案
             </NButton>
@@ -835,7 +853,8 @@ onBeforeUnmount(() => {
           <article
             v-for="(scheme, index) in schemes"
             :key="scheme.id"
-            class="hud-card hud-card-hover geo-scheme-card"
+            class="hud-card hud-card-hover geo-scheme-card gis-stagger-item"
+            :style="{ '--stagger-index': Math.min(index, 6) }"
             data-scheme-row
             data-scheme-card
             :data-scheme-id="scheme.id"
@@ -1031,7 +1050,7 @@ onBeforeUnmount(() => {
               <template #icon><NIcon><RefreshOutline /></NIcon></template>
               刷新
             </NButton>
-            <NButton type="primary" data-open-texture-modal data-texture-upload @click="openCreateTexture">
+            <NButton type="primary" class="kinetic-sheen" data-open-texture-modal data-texture-upload @click="openCreateTexture">
               <template #icon><NIcon><CloudUploadOutline /></NIcon></template>
               上传贴图
             </NButton>
@@ -1203,9 +1222,10 @@ onBeforeUnmount(() => {
           :aria-busy="texturesLoading ? 'true' : 'false'"
         >
           <article
-            v-for="texture in displayTextures"
+            v-for="(texture, index) in displayTextures"
             :key="texture.id"
-            class="hud-card hud-card-hover geo-texture-card"
+            class="hud-card hud-card-hover geo-texture-card gis-stagger-item"
+            :style="{ '--stagger-index': Math.min(index, 6) }"
             data-texture-row
             data-texture-card
             :data-texture-id="texture.id"
@@ -1528,14 +1548,25 @@ onBeforeUnmount(() => {
 }
 
 .geo-stat {
+  min-width: 0;
+  border: 1px solid var(--gis-border);
+  border-radius: 9px;
+  background: var(--gis-card-elevated);
+  transition:
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    box-shadow var(--gis-dur-base) var(--gis-ease-out);
+}
+
+.geo-stat:hover {
+  border-color: var(--gis-border-strong);
+}
+
+.geo-stat__inner {
   display: flex;
   align-items: flex-start;
   gap: 9px;
   min-width: 0;
   padding: 9px 10px;
-  border: 1px solid var(--gis-border);
-  border-radius: 9px;
-  background: var(--gis-card-elevated);
 }
 
 .geo-stat__icon {
@@ -1909,6 +1940,11 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .geo-scheme-card,
   .geo-texture-card,
+  .geo-stat,
+  .geo-tab,
+  .geo-tab__icon,
+  .geo-scheme-grid,
+  .geo-texture-grid,
   .geo-hero__pulse {
     transition: none;
     animation: none;

@@ -400,7 +400,8 @@ onMounted(() => {
 
     <!-- 4 步快速引导 -->
     <section
-      class="hud-card dash-panel"
+      class="hud-card dash-panel gis-stagger-item"
+      style="--stagger-index: 1"
       aria-labelledby="dash-quick-title"
       data-section="quick-start"
       data-tour="dashboard-quick"
@@ -427,6 +428,7 @@ onMounted(() => {
         >
           <SpotlightCard
             :beam="nextStepKey === step.key"
+            hover-lift
             class="w-full"
             :accent="
               step.key === 'processing'
@@ -471,7 +473,8 @@ onMounted(() => {
 
     <!-- 核心指标 + 服务连通性（合并为单卡） -->
     <section
-      class="hud-card dash-panel"
+      class="hud-card dash-panel gis-stagger-item"
+      style="--stagger-index: 2"
       aria-labelledby="dash-overview-title"
       :aria-busy="showInitialSkeleton"
       data-section="core-metrics"
@@ -495,18 +498,20 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="hasFailures" class="dash-alert" role="alert" data-state="degraded">
-        <NIcon size="16" class="shrink-0"><AlertCircleOutline /></NIcon>
-        <span class="min-w-0 flex-1">
-          <template v-if="requestError">
-            概览数据加载失败（{{ requestError }}），相关指标暂以 “—” 显示。
-          </template>
-          <template v-else>
-            部分数据暂不可用（{{ failedParts.join('、') }}），相关指标暂以 “—” 显示。
-          </template>
-        </span>
-        <NButton size="tiny" secondary :loading="loading" @click="loadOverview()">重试</NButton>
-      </div>
+      <Transition name="gis-disclosure">
+        <div v-if="hasFailures" class="dash-alert" role="alert" data-state="degraded">
+          <NIcon size="16" class="shrink-0"><AlertCircleOutline /></NIcon>
+          <span class="min-w-0 flex-1">
+            <template v-if="requestError">
+              概览数据加载失败（{{ requestError }}），相关指标暂以 “—” 显示。
+            </template>
+            <template v-else>
+              部分数据暂不可用（{{ failedParts.join('、') }}），相关指标暂以 “—” 显示。
+            </template>
+          </span>
+          <NButton size="tiny" secondary :loading="loading" @click="loadOverview()">重试</NButton>
+        </div>
+      </Transition>
 
       <div class="dash-metrics">
         <SpotlightCard
@@ -746,17 +751,19 @@ onMounted(() => {
           </button>
         </div>
 
-        <div v-if="serviceErrors.length" class="dash-service-errors" role="status">
-          <NIcon size="14" class="shrink-0"><AlertCircleOutline /></NIcon>
-          <span v-for="item in serviceErrors" :key="item.key" class="dash-service-errors__item">
-            <strong>{{ item.label }}</strong>：{{ item.error }}
-          </span>
-        </div>
+        <Transition name="gis-disclosure">
+          <div v-if="serviceErrors.length" class="dash-service-errors" role="status">
+            <NIcon size="14" class="shrink-0"><AlertCircleOutline /></NIcon>
+            <span v-for="item in serviceErrors" :key="item.key" class="dash-service-errors__item">
+              <strong>{{ item.label }}</strong>：{{ item.error }}
+            </span>
+          </div>
+        </Transition>
       </div>
     </section>
 
     <!-- 最近异步处理任务 -->
-    <NCard size="small" class="hud-card" data-section="recent-jobs">
+    <NCard size="small" class="hud-card gis-stagger-item" style="--stagger-index: 3" data-section="recent-jobs">
       <template #header>
         <div class="flex items-center gap-2.5">
           <span class="dash-section-bar" aria-hidden="true" />
@@ -772,30 +779,33 @@ onMounted(() => {
         </NButton>
       </template>
 
-      <div v-if="recentJobsFailed" class="dash-alert" role="alert">
-        <NIcon size="16" class="shrink-0"><AlertCircleOutline /></NIcon>
-        <span class="min-w-0 flex-1">最近任务加载失败，请重试或稍后刷新。</span>
-        <NButton size="tiny" secondary :loading="loading" @click="loadOverview()">重试</NButton>
-      </div>
+      <Transition name="gis-disclosure" mode="out-in">
+        <div v-if="recentJobsFailed" key="recent-jobs-error" class="dash-alert" role="alert">
+          <NIcon size="16" class="shrink-0"><AlertCircleOutline /></NIcon>
+          <span class="min-w-0 flex-1">最近任务加载失败，请重试或稍后刷新。</span>
+          <NButton size="tiny" secondary :loading="loading" @click="loadOverview()">重试</NButton>
+        </div>
 
-      <NDataTable
-        v-else
-        :columns="jobColumns"
-        :data="recentJobs"
-        :loading="loading"
-        :bordered="false"
-        size="small"
-        :scroll-x="820"
-      >
-        <template #empty>
-          <div class="dash-table-empty">
-            <EmptyState text="暂无任务记录" hint="在数据工坊提交处理任务后，这里会展示最近进度" />
-            <NButton size="small" secondary type="primary" @click="router.push('/processing')">
-              去数据工坊 →
-            </NButton>
-          </div>
-        </template>
-      </NDataTable>
+        <NDataTable
+          v-else
+          key="recent-jobs-table"
+          :columns="jobColumns"
+          :data="recentJobs"
+          :loading="loading"
+          :bordered="false"
+          size="small"
+          :scroll-x="820"
+        >
+          <template #empty>
+            <div class="dash-table-empty">
+              <EmptyState text="暂无任务记录" hint="在数据工坊提交处理任务后，这里会展示最近进度" />
+              <NButton size="small" secondary type="primary" @click="router.push('/processing')">
+                去数据工坊 →
+              </NButton>
+            </div>
+          </template>
+        </NDataTable>
+      </Transition>
     </NCard>
   </div>
 </template>
@@ -927,12 +937,10 @@ html.light .dash-section-bar {
 
 .dash-step:hover {
   border-color: var(--step-accent);
-  box-shadow: var(--gis-hud-glow);
-  transform: translateY(-2px);
 }
 
 .dash-step:active {
-  transform: translateY(0) scale(0.99);
+  border-color: var(--step-accent);
 }
 
 .dash-step:focus-visible {

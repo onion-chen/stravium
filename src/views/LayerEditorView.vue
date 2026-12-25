@@ -947,7 +947,7 @@ onMounted(async () => {
 <template>
   <div class="space-y-4">
     <!-- Header bar -->
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 gis-stagger-item" style="--stagger-index: 0">
       <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1">
         <NButton quaternary @click="router.push('/layers')">
           <template #icon><NIcon><ArrowBackOutline /></NIcon></template>
@@ -971,7 +971,7 @@ onMounted(async () => {
           <template #icon><NIcon><CopyOutline /></NIcon></template>
           复制服务地址
         </NButton>
-        <NButton type="primary" :loading="saving" @click="handleSave">
+        <NButton type="primary" class="kinetic-sheen" :loading="saving" @click="handleSave">
           <template #icon><NIcon><SaveOutline /></NIcon></template>
           {{ isEdit ? '保存修改' : '创建图层' }}
         </NButton>
@@ -981,10 +981,12 @@ onMounted(async () => {
     <!-- Split Workbench -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
       <!-- Left: Form & Style Config -->
-      <NCard class="lg:col-span-5 hud-card" size="small" :loading="loading">
-        <NAlert v-if="slugConflictMsg" type="error" class="mb-4" closable @close="slugConflictMsg = ''">
-          {{ slugConflictMsg }}
-        </NAlert>
+      <NCard class="lg:col-span-5 hud-card gis-stagger-item" style="--stagger-index: 1" size="small" :loading="loading">
+        <Transition name="gis-disclosure">
+          <NAlert v-if="slugConflictMsg" type="error" class="mb-4" closable @close="slugConflictMsg = ''">
+            {{ slugConflictMsg }}
+          </NAlert>
+        </Transition>
 
         <NForm ref="formRef" :model="form" :rules="rules" label-placement="top" size="small">
           <!-- 分段导航：① 基础配置 / ② 样式配置（仅 WMS/WMTS 可见） -->
@@ -1324,12 +1326,14 @@ onMounted(async () => {
           </Transition>
 
           <!-- 非 WMS/WMTS 且非地质模型：不渲染任何样式字段，仅给出简短说明 -->
-          <div v-if="!hasStyleTab" class="layer-style-off" data-style-off-note>
-            <NIcon size="14" class="mt-0.5 shrink-0 text-cyan-400/90"><InformationCircleOutline /></NIcon>
-            <span>
-              当前服务类型为「{{ SERVICE_TYPE_LABELS[form.serviceType] }}」，无需设置 Mapnik 样式；保存后将直接按所选协议版本发布。
-            </span>
-          </div>
+          <Transition name="gis-disclosure">
+            <div v-if="!hasStyleTab" class="layer-style-off" data-style-off-note>
+              <NIcon size="14" class="mt-0.5 shrink-0 text-cyan-400/90"><InformationCircleOutline /></NIcon>
+              <span>
+                当前服务类型为「{{ SERVICE_TYPE_LABELS[form.serviceType] }}」，无需设置 Mapnik 样式；保存后将直接按所选协议版本发布。
+              </span>
+            </div>
+          </Transition>
 
           <!-- ③ 高级选项：默认折叠，低频设置统一收口 -->
           <div class="studio-advanced layer-advanced">
@@ -1352,12 +1356,13 @@ onMounted(async () => {
               </span>
             </button>
 
-            <div
-              v-if="advancedOpen"
-              id="layer-advanced-panel"
-              class="studio-advanced-panel layer-advanced-panel mt-2"
-              data-advanced-panel
-            >
+            <Transition name="gis-disclosure">
+              <div
+                v-if="advancedOpen"
+                id="layer-advanced-panel"
+                class="studio-advanced-panel layer-advanced-panel mt-2"
+                data-advanced-panel
+              >
               <NFormItem label="唯一标识 slug" path="slug" :label-props="{ for: 'layer-slug-input' }">
                 <div class="w-full">
                   <div class="flex items-center gap-2">
@@ -1435,12 +1440,13 @@ onMounted(async () => {
                 </NGridItem>
               </NGrid>
             </div>
+            </Transition>
           </div>
         </NForm>
       </NCard>
 
       <!-- Right: Live Map Preview -->
-      <div class="lg:col-span-7 space-y-3">
+      <div class="lg:col-span-7 space-y-3 gis-stagger-item" style="--stagger-index: 2">
         <div
           v-if="savedLayer"
           class="flex flex-wrap items-center justify-between gap-2"
@@ -1471,12 +1477,6 @@ onMounted(async () => {
               </NButton>
             </div>
             <span class="text-[11px] text-slate-400">{{ activeEngineHint }}</span>
-            <span
-              class="layer-engine-badge rounded px-1.5 py-0.5 text-[10px] font-mono-code"
-              data-engine-recommendation
-            >
-              智能推荐：{{ previewEngineLabel(recommendedEngine) }}
-            </span>
           </div>
           <span class="font-mono-code text-[10px] text-slate-500">
             {{ activeEngineStatus }}
@@ -1743,20 +1743,6 @@ onMounted(async () => {
 
 .layer-advanced-panel :deep(.n-form-item:last-child) {
   margin-bottom: 0;
-}
-
-/* 三引擎预览「智能推荐」徽标：深色主题保持青色高亮，白色主题使用深青高对比文本 / 边框 */
-.layer-engine-badge {
-  border: 1px solid rgba(34, 211, 238, 0.4);
-  color: #a5f3fc;
-  background: rgba(34, 211, 238, 0.1);
-  font-weight: 600;
-}
-
-:global(html.light) .layer-engine-badge {
-  color: #155e75;
-  border: 1px solid #0e7490;
-  background: #ecfeff;
 }
 
 @media (max-width: 420px) {

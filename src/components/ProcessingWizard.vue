@@ -1800,7 +1800,14 @@ onMounted(async () => {
               下一步：确认信息
               <template #icon><NIcon><ArrowForwardOutline /></NIcon></template>
             </NButton>
-            <NButton v-else type="primary" :loading="submitting" :disabled="submitting" @click="submit">
+            <NButton
+              v-else
+              type="primary"
+              class="kinetic-sheen"
+              :loading="submitting"
+              :disabled="submitting"
+              @click="submit"
+            >
               <template #icon><NIcon><PlayOutline /></NIcon></template>
               确认并提交
             </NButton>

@@ -53,6 +53,7 @@ import FolderMoveModal from '@/components/FolderMoveModal.vue'
 import FolderTreePanel from '@/components/FolderTreePanel.vue'
 import JsonViewer from '@/components/JsonViewer.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import KineticNumber from '@/components/kinetic/KineticNumber.vue'
 import type {
   AssetCategory,
   DatasetStatus,
@@ -886,10 +887,12 @@ const emptyStateHint = computed(() => {
     <!-- 数据类型页头：每个数据类型拥有独立路由与专属说明 -->
     <NCard
       size="small"
-      class="hud-card overflow-hidden"
+      class="hud-card gis-stagger-item overflow-hidden relative"
+      style="--stagger-index: 0"
       content-style="padding: 0;"
       data-tour="datasets-hero"
     >
+      <div class="gis-energy-line absolute top-0 left-0 right-0 z-10 pointer-events-none" aria-hidden="true" />
       <div class="relative overflow-hidden px-5 py-5 sm:px-6 sm:py-6">
         <div
           class="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full opacity-40 blur-3xl"
@@ -943,6 +946,7 @@ const emptyStateHint = computed(() => {
             <NButton
               v-if="category === 'geology'"
               type="primary"
+              class="kinetic-sheen"
               data-toolbar-upload
               data-toolbar-modeling
               data-tour="datasets-upload"
@@ -955,6 +959,7 @@ const emptyStateHint = computed(() => {
             <NButton
               v-else
               type="primary"
+              class="kinetic-sheen"
               data-toolbar-upload
               data-tour="datasets-upload"
               @click="uploadModalShow = true"
@@ -981,7 +986,7 @@ const emptyStateHint = computed(() => {
               :key="chip.value"
               type="button"
               :data-status-chip="chip.value"
-              class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-colors"
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-all duration-150 active:scale-[0.98]"
               :class="
                 isChipActive(chip.value)
                   ? chip.activeClass
@@ -990,9 +995,18 @@ const emptyStateHint = computed(() => {
               :aria-pressed="isChipActive(chip.value)"
               @click="applyStatusChip(chip.value)"
             >
-              <span class="h-1.5 w-1.5 rounded-full" :class="chip.dotClass" />
+              <span
+                class="h-1.5 w-1.5 rounded-full"
+                :class="[
+                  chip.dotClass,
+                  chip.value === 'processing' && summary.processing > 0 ? 'sonar-dot text-sky-400' : '',
+                ]"
+                :style="chip.value === 'processing' && summary.processing > 0 ? 'width: 6px; height: 6px' : undefined"
+              />
               {{ chip.label }}
-              <span class="font-mono-code tabular-nums opacity-80">{{ chipCount(chip.value) }}</span>
+              <span class="font-mono-code tabular-nums opacity-80">
+                <KineticNumber :value="chipCount(chip.value)" />
+              </span>
             </button>
           </div>
           <div class="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
@@ -1026,30 +1040,39 @@ const emptyStateHint = computed(() => {
 
     <!-- 逻辑文件夹目录（左）+ 数据集列表（右） -->
     <div class="datasets-layout">
-      <FolderTreePanel
-        scope="dataset"
-        :selected-folder-id="selectedFolderId"
-        :tree="folderTree"
-        :loading="folderLoading"
-        :error="folderError"
-        @update:selected-folder-id="handleFolderSelect"
-        @changed="handleFoldersChanged"
-        @retry="loadFolders"
-      />
+      <div class="gis-stagger-item min-w-0" style="--stagger-index: 1">
+        <FolderTreePanel
+          scope="dataset"
+          :selected-folder-id="selectedFolderId"
+          :tree="folderTree"
+          :loading="folderLoading"
+          :error="folderError"
+          @update:selected-folder-id="handleFolderSelect"
+          @changed="handleFoldersChanged"
+          @retry="loadFolders"
+        />
+      </div>
 
       <!-- 数据集列表（筛选统一收敛在页头筛选栏，此处不再重复状态筛选器） -->
-      <NCard size="small" class="hud-card min-w-0" data-tour="datasets-list">
+      <NCard
+        size="small"
+        class="hud-card gis-stagger-item min-w-0"
+        style="--stagger-index: 2"
+        data-tour="datasets-list"
+      >
         <div class="mb-3 space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-sm font-medium text-slate-200">数据集列表</span>
-              <span
-                v-if="checkedRowKeys.length > 0"
-                class="font-mono-code text-[11px] text-cyan-300"
-                data-selection-count
-              >
-                已选 <span class="tabular-nums">{{ checkedRowKeys.length }}</span> 项
-              </span>
+              <Transition name="gis-disclosure">
+                <span
+                  v-if="checkedRowKeys.length > 0"
+                  class="font-mono-code text-[11px] text-cyan-300"
+                  data-selection-count
+                >
+                  已选 <span class="tabular-nums">{{ checkedRowKeys.length }}</span> 项
+                </span>
+              </Transition>
               <NButton
                 size="tiny"
                 secondary
@@ -1223,10 +1246,12 @@ const emptyStateHint = computed(() => {
               </div>
             </div>
 
-            <div v-if="activeActionHint" class="dataset-ready-hint" role="status" data-ready-hint>
-              <NIcon size="14"><InformationCircleOutline /></NIcon>
-              <span>{{ activeActionHint }}</span>
-            </div>
+            <Transition name="gis-disclosure">
+              <div v-if="activeActionHint" class="dataset-ready-hint" role="status" data-ready-hint>
+                <NIcon size="14"><InformationCircleOutline /></NIcon>
+                <span>{{ activeActionHint }}</span>
+              </div>
+            </Transition>
 
             <div class="dataset-quick-actions">
               <NButton
@@ -1519,23 +1544,6 @@ const emptyStateHint = computed(() => {
   padding-bottom: 2px;
 }
 
-/*
- * 两栏布局下表格需要横向滚动；固定列在 Naive UI 默认会继承半透明的
- * hover/selected 行背景，滚动时下方列文字会透出。这里给固定列铺不透明卡片底色，
- * 再用主题强调色叠层模拟行高亮，保证固定操作列始终清晰遮挡底层内容。
- */
-.datasets-view :deep(.n-data-table-td--fixed-left),
-.datasets-view :deep(.n-data-table-td--fixed-right) {
-  background-color: var(--gis-card) !important;
-}
-
-.datasets-view :deep(.n-data-table-tr:hover .n-data-table-td--fixed-left),
-.datasets-view :deep(.n-data-table-tr:hover .n-data-table-td--fixed-right),
-.datasets-view :deep(.n-data-table-tr--checked .n-data-table-td--fixed-left),
-.datasets-view :deep(.n-data-table-tr--checked .n-data-table-td--fixed-right) {
-  background-image: linear-gradient(var(--gis-accent-soft), var(--gis-accent-soft));
-}
-
 /* 新类别强调色：浅色主题下使用更深的文字色，保证白底对比度 */
 .dataset-accent--gravity {
   color: #fb7185;
@@ -1591,6 +1599,14 @@ const emptyStateHint = computed(() => {
   border: 1px solid var(--gis-border);
   border-radius: 8px;
   background: var(--gis-card);
+  transition:
+    border-color var(--gis-dur-fast) var(--gis-ease-out),
+    background-color var(--gis-dur-fast) var(--gis-ease-out);
+}
+
+.dataset-fact:hover {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-card-elevated);
 }
 
 .dataset-fact__label {
@@ -1684,6 +1700,13 @@ const emptyStateHint = computed(() => {
 @media (max-width: 520px) {
   .dataset-facts {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dataset-fact,
+  .datasets-crumb {
+    transition: none;
   }
 }
 </style>
