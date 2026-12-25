@@ -362,9 +362,9 @@ function drawFrame() {
         grad.addColorStop(0.65, `rgba(14, 116, 144, ${(0.08 * p.h).toFixed(4)})`)
         grad.addColorStop(1, 'rgba(238, 243, 249, 0)')
       } else {
-        grad.addColorStop(0, `rgba(251, 191, 36, ${(0.22 * p.h).toFixed(4)})`)
-        grad.addColorStop(0.26, `rgba(45, 212, 191, ${(0.24 * p.h).toFixed(4)})`)
-        grad.addColorStop(0.62, `rgba(14, 116, 144, ${(0.12 * p.h).toFixed(4)})`)
+        grad.addColorStop(0, `rgba(45, 212, 191, ${(0.14 * p.h).toFixed(4)})`)
+        grad.addColorStop(0.32, `rgba(20, 184, 166, ${(0.09 * p.h).toFixed(4)})`)
+        grad.addColorStop(0.68, `rgba(14, 116, 144, ${(0.05 * p.h).toFixed(4)})`)
         grad.addColorStop(1, 'rgba(6, 12, 24, 0)')
       }
       ctx.fillStyle = grad
@@ -427,14 +427,14 @@ function drawFrame() {
           'rgba(5, 150, 105, 0.085)',
         ]
       : [
-          'rgba(14, 116, 144, 0.18)',
-          'rgba(37, 99, 235, 0.15)',
-          'rgba(16, 185, 129, 0.14)',
-          'rgba(6, 182, 212, 0.14)',
-          'rgba(30, 64, 175, 0.18)',
+          'rgba(14, 116, 144, 0.09)',
+          'rgba(37, 99, 235, 0.08)',
+          'rgba(15, 118, 110, 0.07)',
+          'rgba(2, 132, 199, 0.06)',
+          'rgba(30, 58, 138, 0.1)',
         ]
-    const tileBorder = light ? 'rgba(2, 132, 199, 0.24)' : 'rgba(34, 211, 238, 0.24)'
-    const tileLabelColor = light ? 'rgba(3, 105, 161, 0.56)' : 'rgba(103, 232, 249, 0.58)'
+    const tileBorder = light ? 'rgba(2, 132, 199, 0.24)' : 'rgba(56, 189, 248, 0.18)'
+    const tileLabelColor = light ? 'rgba(3, 105, 161, 0.56)' : 'rgba(125, 211, 252, 0.45)'
 
     ctx.font = '500 8.5px "JetBrains Mono", "Fira Code", monospace'
     for (let r = 0; r < rows; r++) {
@@ -495,9 +495,9 @@ function drawFrame() {
     ctx.stroke()
 
     // 安全空旷区徽标
-    const imgFg = light ? 'rgba(7, 89, 133, 0.96)' : 'rgba(186, 230, 253, 0.96)'
-    const imgBg = light ? 'rgba(240, 249, 255, 0.92)' : 'rgba(6, 24, 38, 0.88)'
-    const imgBd = light ? 'rgba(2, 132, 199, 0.52)' : 'rgba(34, 211, 238, 0.6)'
+    const imgFg = light ? 'rgba(7, 89, 133, 0.96)' : 'rgba(226, 232, 240, 0.92)'
+    const imgBg = light ? 'rgba(240, 249, 255, 0.92)' : 'rgba(9, 17, 34, 0.84)'
+    const imgBd = light ? 'rgba(2, 132, 199, 0.52)' : 'rgba(56, 189, 248, 0.46)'
     if (hasWings) {
       drawLayerBadge(stageRight + wingW * 0.5, height * 0.34, 'COG · Z12', imgFg, imgBg, imgBd)
       drawLayerBadge(stageLeft * 0.52, height * 0.72, 'RGB + NIR', imgFg, imgBg, imgBd)
@@ -528,12 +528,12 @@ function drawFrame() {
           ? `rgba(15, 118, 110, ${Math.min(0.88, baseAlpha).toFixed(3)})`
           : `rgba(52, 115, 138, ${Math.min(0.65, baseAlpha).toFixed(3)})`
       } else {
-        const baseAlpha = cl.isIndex ? 0.58 + cl.ratio * 0.26 : 0.24 + cl.ratio * 0.18
+        const baseAlpha = cl.isIndex ? 0.36 + cl.ratio * 0.22 : 0.13 + cl.ratio * 0.1
         ctx.strokeStyle = cl.isIndex
-          ? `rgba(45, 212, 191, ${Math.min(0.9, baseAlpha).toFixed(3)})`
-          : `rgba(56, 189, 248, ${Math.min(0.68, baseAlpha).toFixed(3)})`
+          ? `rgba(45, 212, 191, ${Math.min(0.66, baseAlpha).toFixed(3)})`
+          : `rgba(56, 189, 248, ${Math.min(0.36, baseAlpha).toFixed(3)})`
       }
-      ctx.lineWidth = cl.isIndex ? 1.85 : 0.92
+      ctx.lineWidth = cl.isIndex ? 1.55 : 0.82
       ctx.stroke()
 
       // 计曲线上的斜向雷达高光扫掠带
@@ -626,14 +626,14 @@ function drawFrame() {
       const padX = 6
       const w = ctx.measureText(text).width + padX * 2
       const h = 18
-      ctx.fillStyle = light ? 'rgba(240, 253, 250, 0.92)' : 'rgba(6, 28, 34, 0.88)'
-      ctx.strokeStyle = light ? 'rgba(13, 148, 136, 0.62)' : 'rgba(45, 212, 191, 0.72)'
+      ctx.fillStyle = light ? 'rgba(240, 253, 250, 0.92)' : 'rgba(9, 17, 34, 0.84)'
+      ctx.strokeStyle = light ? 'rgba(13, 148, 136, 0.62)' : 'rgba(45, 212, 191, 0.5)'
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.roundRect(x - w / 2, y - h / 2, w, h, 4)
       ctx.fill()
       ctx.stroke()
-      ctx.fillStyle = light ? 'rgba(17, 94, 89, 0.96)' : 'rgba(153, 246, 228, 0.96)'
+      ctx.fillStyle = light ? 'rgba(17, 94, 89, 0.96)' : 'rgba(226, 232, 240, 0.92)'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText(text, x, y + 0.5)
@@ -696,8 +696,8 @@ function drawFrame() {
     const py0 = cy0 + padT
 
     // 面板背景与细框
-    ctx.fillStyle = light ? 'rgba(255, 255, 255, 0.84)' : 'rgba(7, 19, 30, 0.84)'
-    ctx.strokeStyle = light ? 'rgba(13, 148, 136, 0.45)' : 'rgba(45, 212, 191, 0.48)'
+    ctx.fillStyle = light ? 'rgba(255, 255, 255, 0.84)' : 'rgba(9, 17, 34, 0.84)'
+    ctx.strokeStyle = light ? 'rgba(13, 148, 136, 0.45)' : 'rgba(45, 212, 191, 0.38)'
     ctx.lineWidth = 1.15
     ctx.beginPath()
     ctx.roundRect(cx0, cy0, chartW, chartH, 10)
@@ -876,7 +876,7 @@ function drawFrame() {
         r: Math.max(width, height) * 0.24 * breath,
         stops: light
           ? ['rgba(234, 88, 12, 0.24)', 'rgba(245, 158, 11, 0.14)', 'rgba(245, 158, 11, 0)']
-          : ['rgba(251, 146, 60, 0.30)', 'rgba(245, 158, 11, 0.14)', 'rgba(245, 158, 11, 0)'],
+          : ['rgba(245, 158, 11, 0.18)', 'rgba(217, 119, 6, 0.08)', 'rgba(217, 119, 6, 0)'],
       },
       {
         x: posSub.x,
@@ -884,7 +884,7 @@ function drawFrame() {
         r: Math.max(width, height) * 0.15 * breath,
         stops: light
           ? ['rgba(217, 119, 6, 0.18)', 'rgba(245, 158, 11, 0.08)', 'rgba(245, 158, 11, 0)']
-          : ['rgba(251, 191, 36, 0.22)', 'rgba(245, 158, 11, 0.09)', 'rgba(245, 158, 11, 0)'],
+          : ['rgba(245, 158, 11, 0.13)', 'rgba(217, 119, 6, 0.05)', 'rgba(217, 119, 6, 0)'],
       },
       {
         x: negMain.x,
@@ -892,7 +892,7 @@ function drawFrame() {
         r: Math.max(width, height) * 0.21 * breath,
         stops: light
           ? ['rgba(37, 99, 235, 0.20)', 'rgba(79, 70, 229, 0.10)', 'rgba(79, 70, 229, 0)']
-          : ['rgba(99, 102, 241, 0.28)', 'rgba(59, 130, 246, 0.13)', 'rgba(59, 130, 246, 0)'],
+          : ['rgba(56, 189, 248, 0.17)', 'rgba(37, 99, 235, 0.08)', 'rgba(37, 99, 235, 0)'],
       },
     ]
 
@@ -1040,13 +1040,13 @@ function drawFrame() {
       ctx.fillText(text, x, y + 0.5)
     }
 
-    const posFg = light ? `rgba(154, 52, 18, ${(0.95 * emph).toFixed(3)})` : `rgba(254, 240, 138, ${(0.96 * emph).toFixed(3)})`
-    const posBg = light ? `rgba(255, 247, 237, ${(0.88 * emph).toFixed(3)})` : `rgba(30, 18, 6, ${(0.82 * emph).toFixed(3)})`
-    const posBd = light ? `rgba(234, 88, 12, ${(0.55 * emph).toFixed(3)})` : `rgba(251, 191, 36, ${(0.62 * emph).toFixed(3)})`
+    const posFg = light ? `rgba(154, 52, 18, ${(0.95 * emph).toFixed(3)})` : `rgba(226, 232, 240, ${(0.92 * emph).toFixed(3)})`
+    const posBg = light ? `rgba(255, 247, 237, ${(0.88 * emph).toFixed(3)})` : `rgba(9, 17, 34, ${(0.84 * emph).toFixed(3)})`
+    const posBd = light ? `rgba(234, 88, 12, ${(0.55 * emph).toFixed(3)})` : `rgba(245, 158, 11, ${(0.48 * emph).toFixed(3)})`
 
-    const negFg = light ? `rgba(30, 64, 175, ${(0.95 * emph).toFixed(3)})` : `rgba(199, 210, 254, ${(0.96 * emph).toFixed(3)})`
-    const negBg = light ? `rgba(239, 246, 255, ${(0.88 * emph).toFixed(3)})` : `rgba(15, 23, 42, ${(0.84 * emph).toFixed(3)})`
-    const negBd = light ? `rgba(37, 99, 235, ${(0.52 * emph).toFixed(3)})` : `rgba(129, 140, 248, ${(0.62 * emph).toFixed(3)})`
+    const negFg = light ? `rgba(30, 64, 175, ${(0.95 * emph).toFixed(3)})` : `rgba(226, 232, 240, ${(0.92 * emph).toFixed(3)})`
+    const negBg = light ? `rgba(239, 246, 255, ${(0.88 * emph).toFixed(3)})` : `rgba(9, 17, 34, ${(0.84 * emph).toFixed(3)})`
+    const negBd = light ? `rgba(37, 99, 235, ${(0.52 * emph).toFixed(3)})` : `rgba(56, 189, 248, ${(0.46 * emph).toFixed(3)})`
 
     // 主正异常中心与外环注记
     drawGravityBadge(posMain.x, posMain.y - 2, '+42 mGal', posFg, posBg, posBd)
@@ -1126,10 +1126,10 @@ function drawFrame() {
           { fill: 'rgba(136, 56, 68, 0.18)', stroke: 'rgba(136, 19, 55, 0.44)', hatch: 'rgba(136, 19, 55, 0.14)' },
         ]
       : [
-          { fill: 'rgba(217, 155, 92, 0.22)', stroke: 'rgba(251, 191, 36, 0.46)', hatch: 'rgba(251, 191, 36, 0.14)' },
-          { fill: 'rgba(244, 114, 132, 0.20)', stroke: 'rgba(251, 113, 133, 0.50)', hatch: 'rgba(251, 113, 133, 0.14)' },
-          { fill: 'rgba(78, 178, 186, 0.20)', stroke: 'rgba(45, 212, 191, 0.48)', hatch: 'rgba(45, 212, 191, 0.14)' },
-          { fill: 'rgba(190, 74, 96, 0.18)', stroke: 'rgba(244, 63, 94, 0.44)', hatch: 'rgba(244, 63, 94, 0.14)' },
+          { fill: 'rgba(180, 126, 76, 0.13)', stroke: 'rgba(217, 166, 108, 0.40)', hatch: 'rgba(217, 166, 108, 0.09)' },
+          { fill: 'rgba(174, 88, 102, 0.12)', stroke: 'rgba(220, 122, 138, 0.40)', hatch: 'rgba(220, 122, 138, 0.09)' },
+          { fill: 'rgba(54, 136, 146, 0.12)', stroke: 'rgba(94, 188, 198, 0.42)', hatch: 'rgba(94, 188, 198, 0.09)' },
+          { fill: 'rgba(130, 74, 84, 0.11)', stroke: 'rgba(184, 108, 122, 0.38)', hatch: 'rgba(184, 108, 122, 0.08)' },
         ]
 
     const bandStart = 0
@@ -1197,7 +1197,7 @@ function drawFrame() {
     const fy1 = hasWings ? height * 0.78 : height * 0.86
     const fx2 = hasWings ? stageRight + wingW * 0.78 : width * 0.53
     const fy2 = hasWings ? height * 0.2 : height * 0.18
-    const faultColor = light ? 'rgba(190, 18, 60, 0.86)' : 'rgba(251, 113, 133, 0.9)'
+    const faultColor = light ? 'rgba(190, 18, 60, 0.86)' : 'rgba(244, 114, 132, 0.70)'
     const fdx = fx2 - fx1
     const fdy = fy2 - fy1
     const fLen = Math.hypot(fdx, fdy)
@@ -1250,9 +1250,9 @@ function drawFrame() {
     drawFaultArrow(1, 1)
     drawFaultArrow(-1, -1)
 
-    const geoFg = light ? 'rgba(136, 19, 55, 0.96)' : 'rgba(255, 228, 230, 0.96)'
-    const geoBg = light ? 'rgba(255, 241, 242, 0.92)' : 'rgba(46, 12, 22, 0.88)'
-    const geoBd = light ? 'rgba(190, 18, 60, 0.55)' : 'rgba(251, 113, 133, 0.65)'
+    const geoFg = light ? 'rgba(136, 19, 55, 0.96)' : 'rgba(226, 232, 240, 0.92)'
+    const geoBg = light ? 'rgba(255, 241, 242, 0.92)' : 'rgba(9, 17, 34, 0.84)'
+    const geoBd = light ? 'rgba(190, 18, 60, 0.55)' : 'rgba(244, 114, 132, 0.48)'
     drawGeoBadge(
       hasWings ? fx1 + fdx * 0.68 - 42 : fx1 + fdx * 0.72 + 40,
       hasWings ? fy1 + fdy * 0.68 : fy1 + fdy * 0.72,
@@ -1397,7 +1397,7 @@ function drawFrame() {
       ctx.closePath()
       ctx.fill()
 
-      // 左侧面
+      // 左侧面（蓝图玻璃冷青蓝）
       ctx.beginPath()
       ctx.moveTo(cx - hw, cy - h)
       ctx.lineTo(cx, cy + hh - h)
@@ -1409,11 +1409,11 @@ function drawFrame() {
           ? `rgba(79, 70, 229, ${(0.28 * emph).toFixed(3)})`
           : `rgba(99, 102, 241, ${(0.20 * emph).toFixed(3)})`
         : isHero
-          ? `rgba(99, 102, 241, ${(0.42 * emph).toFixed(3)})`
-          : `rgba(79, 70, 229, ${(0.28 * emph).toFixed(3)})`
+          ? `rgba(56, 189, 248, ${(0.18 * emph).toFixed(3)})`
+          : `rgba(56, 189, 248, ${(0.13 * emph).toFixed(3)})`
       ctx.fill()
 
-      // 右侧面（略深形成立体明暗）
+      // 右侧面（深蓝玻璃阴影面）
       ctx.beginPath()
       ctx.moveTo(cx, cy + hh - h)
       ctx.lineTo(cx + hw, cy - h)
@@ -1425,11 +1425,11 @@ function drawFrame() {
           ? `rgba(55, 48, 163, ${(0.34 * emph).toFixed(3)})`
           : `rgba(67, 56, 202, ${(0.26 * emph).toFixed(3)})`
         : isHero
-          ? `rgba(49, 46, 129, ${(0.56 * emph).toFixed(3)})`
-          : `rgba(55, 48, 163, ${(0.40 * emph).toFixed(3)})`
+          ? `rgba(15, 35, 68, ${(0.48 * emph).toFixed(3)})`
+          : `rgba(15, 35, 68, ${(0.38 * emph).toFixed(3)})`
       ctx.fill()
 
-      // 顶面（最亮）
+      // 顶面（冰青微亮玻璃面）
       ctx.beginPath()
       ctx.moveTo(cx, cy - hh - h)
       ctx.lineTo(cx + hw, cy - h)
@@ -1441,14 +1441,14 @@ function drawFrame() {
           ? `rgba(199, 210, 254, ${(0.82 * emph).toFixed(3)})`
           : `rgba(224, 231, 255, ${(0.76 * emph).toFixed(3)})`
         : isHero
-          ? `rgba(165, 180, 252, ${(0.52 * emph).toFixed(3)})`
-          : `rgba(129, 140, 248, ${(0.38 * emph).toFixed(3)})`
+          ? `rgba(148, 197, 255, ${(0.26 * emph).toFixed(3)})`
+          : `rgba(148, 197, 255, ${(0.19 * emph).toFixed(3)})`
       ctx.fill()
 
       // 建筑硬朗棱线
       ctx.strokeStyle = light
         ? `rgba(55, 48, 163, ${(isHero ? 0.85 : 0.62) * emph})`
-        : `rgba(165, 180, 252, ${(isHero ? 0.92 : 0.68) * emph})`
+        : `rgba(125, 211, 252, ${(isHero ? 0.72 : 0.52) * emph})`
       ctx.lineWidth = isHero ? 1.4 : 1.05
       ctx.beginPath()
       ctx.moveTo(cx, cy - hh - h)
@@ -1559,17 +1559,17 @@ function drawFrame() {
       ctx.stroke()
       ctx.restore()
 
-      const fg = light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(224, 231, 255, 0.96)'
-      const bg = light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(15, 20, 48, 0.88)'
-      const bd = light ? 'rgba(79, 70, 229, 0.52)' : 'rgba(129, 140, 248, 0.65)'
+      const fg = light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(226, 232, 240, 0.92)'
+      const bg = light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(9, 17, 34, 0.84)'
+      const bd = light ? 'rgba(79, 70, 229, 0.52)' : 'rgba(125, 211, 252, 0.46)'
       for (const b of badges) {
         draw3dBadge(ox + b.dx * scale, oy + b.dy * scale, b.text, fg, bg, bd)
       }
     }
 
-    const badgeFg = light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(224, 231, 255, 0.96)'
-    const badgeBg = light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(15, 20, 48, 0.88)'
-    const badgeBd = light ? 'rgba(79, 70, 229, 0.52)' : 'rgba(129, 140, 248, 0.65)'
+    const badgeFg = light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(226, 232, 240, 0.92)'
+    const badgeBg = light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(9, 17, 34, 0.84)'
+    const badgeBd = light ? 'rgba(79, 70, 229, 0.52)' : 'rgba(125, 211, 252, 0.46)'
 
     // 7.1 几何原语 A：圆柱体 + 测地线穹顶（BIM 设施）
     const drawDomeFacility = (ox: number, oy: number, r: number, cylH: number) => {
@@ -1588,9 +1588,9 @@ function drawFrame() {
         cylGrad.addColorStop(0.45, `rgba(199, 210, 254, ${(0.58 * emph).toFixed(3)})`)
         cylGrad.addColorStop(1, `rgba(55, 48, 163, ${(0.36 * emph).toFixed(3)})`)
       } else {
-        cylGrad.addColorStop(0, `rgba(99, 102, 241, ${(0.36 * emph).toFixed(3)})`)
-        cylGrad.addColorStop(0.4, `rgba(129, 140, 248, ${(0.5 * emph).toFixed(3)})`)
-        cylGrad.addColorStop(1, `rgba(49, 46, 129, ${(0.54 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(0, `rgba(56, 189, 248, ${(0.12 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(0.42, `rgba(148, 197, 255, ${(0.22 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(1, `rgba(15, 35, 68, ${(0.42 * emph).toFixed(3)})`)
       }
       ctx.beginPath()
       ctx.ellipse(ox, oy, r, ry, 0, 0, Math.PI)
@@ -1599,7 +1599,7 @@ function drawFrame() {
       ctx.closePath()
       ctx.fillStyle = cylGrad
       ctx.fill()
-      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.72 * emph})` : `rgba(165, 180, 252, ${0.8 * emph})`
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.72 * emph})` : `rgba(125, 211, 252, ${0.58 * emph})`
       ctx.lineWidth = 1.2
       ctx.stroke()
 
@@ -1611,14 +1611,14 @@ function drawFrame() {
       ctx.closePath()
       ctx.fillStyle = light
         ? `rgba(165, 180, 252, ${(0.52 * emph).toFixed(3)})`
-        : `rgba(129, 140, 248, ${(0.34 * emph).toFixed(3)})`
+        : `rgba(148, 197, 255, ${(0.14 * emph).toFixed(3)})`
       ctx.fill()
-      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.78 * emph})` : `rgba(199, 210, 254, ${0.84 * emph})`
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.78 * emph})` : `rgba(125, 211, 252, ${0.64 * emph})`
       ctx.lineWidth = 1.25
       ctx.stroke()
 
       // 经线与纬线肋骨
-      ctx.strokeStyle = light ? `rgba(79, 70, 229, ${0.38 * emph})` : `rgba(165, 180, 252, ${0.42 * emph})`
+      ctx.strokeStyle = light ? `rgba(79, 70, 229, ${0.38 * emph})` : `rgba(125, 211, 252, ${0.3 * emph})`
       ctx.lineWidth = 0.85
       for (const frac of [0.38, 0.72]) {
         ctx.beginPath()
@@ -1650,7 +1650,7 @@ function drawFrame() {
 
       // 桥墩
       const piers = [0.22, 0.5, 0.78]
-      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.62 * emph})` : `rgba(129, 140, 248, ${0.72 * emph})`
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.62 * emph})` : `rgba(125, 211, 252, ${0.48 * emph})`
       ctx.lineWidth = 3 * s
       for (const f of piers) {
         const px = p1x + dx * f
@@ -1670,9 +1670,9 @@ function drawFrame() {
       ctx.closePath()
       ctx.fillStyle = light
         ? `rgba(199, 210, 254, ${(0.82 * emph).toFixed(3)})`
-        : `rgba(129, 140, 248, ${(0.44 * emph).toFixed(3)})`
+        : `rgba(148, 197, 255, ${(0.22 * emph).toFixed(3)})`
       ctx.fill()
-      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.84 * emph})` : `rgba(199, 210, 254, ${0.88 * emph})`
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.84 * emph})` : `rgba(125, 211, 252, ${0.68 * emph})`
       ctx.lineWidth = 1.25
       ctx.stroke()
 
@@ -1684,7 +1684,7 @@ function drawFrame() {
         const topY = ty - towerH
 
         // H 型桥塔双柱
-        ctx.strokeStyle = light ? `rgba(49, 46, 129, ${0.88 * emph})` : `rgba(199, 210, 254, ${0.92 * emph})`
+        ctx.strokeStyle = light ? `rgba(49, 46, 129, ${0.88 * emph})` : `rgba(186, 230, 253, ${0.78 * emph})`
         ctx.lineWidth = 2.2 * s
         ctx.beginPath()
         ctx.moveTo(tx - 6 * s, ty - 2 * s)
@@ -1781,9 +1781,9 @@ function drawFrame() {
       ctx.lineTo(ox, oy + hh)
       ctx.lineTo(ox - hw, oy)
       ctx.closePath()
-      ctx.fillStyle = light ? `rgba(79, 70, 229, ${(0.22 * emph).toFixed(3)})` : `rgba(99, 102, 241, ${(0.34 * emph).toFixed(3)})`
+      ctx.fillStyle = light ? `rgba(79, 70, 229, ${(0.22 * emph).toFixed(3)})` : `rgba(56, 189, 248, ${(0.13 * emph).toFixed(3)})`
       ctx.fill()
-      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.7 * emph})` : `rgba(165, 180, 252, ${0.78 * emph})`
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.7 * emph})` : `rgba(125, 211, 252, ${0.56 * emph})`
       ctx.lineWidth = 1.1
       ctx.stroke()
 
@@ -1794,7 +1794,7 @@ function drawFrame() {
       ctx.lineTo(ox + hw, oy)
       ctx.lineTo(ox, oy + hh)
       ctx.closePath()
-      ctx.fillStyle = light ? `rgba(55, 48, 163, ${(0.3 * emph).toFixed(3)})` : `rgba(49, 46, 129, ${(0.5 * emph).toFixed(3)})`
+      ctx.fillStyle = light ? `rgba(55, 48, 163, ${(0.3 * emph).toFixed(3)})` : `rgba(15, 35, 68, ${(0.4 * emph).toFixed(3)})`
       ctx.fill()
       ctx.stroke()
 
@@ -1811,7 +1811,7 @@ function drawFrame() {
       ctx.lineTo(ridgeRightX, ridgeRightY)
       ctx.lineTo(ridgeLeftX, ridgeLeftY)
       ctx.closePath()
-      ctx.fillStyle = light ? `rgba(199, 210, 254, ${(0.84 * emph).toFixed(3)})` : `rgba(165, 180, 252, ${(0.5 * emph).toFixed(3)})`
+      ctx.fillStyle = light ? `rgba(199, 210, 254, ${(0.84 * emph).toFixed(3)})` : `rgba(148, 197, 255, ${(0.2 * emph).toFixed(3)})`
       ctx.fill()
       ctx.stroke()
 
@@ -1821,7 +1821,7 @@ function drawFrame() {
       ctx.lineTo(ox + hw, oy - h)
       ctx.lineTo(ridgeRightX, ridgeRightY)
       ctx.closePath()
-      ctx.fillStyle = light ? `rgba(129, 140, 248, ${(0.4 * emph).toFixed(3)})` : `rgba(79, 70, 229, ${(0.48 * emph).toFixed(3)})`
+      ctx.fillStyle = light ? `rgba(129, 140, 248, ${(0.4 * emph).toFixed(3)})` : `rgba(56, 189, 248, ${(0.16 * emph).toFixed(3)})`
       ctx.fill()
       ctx.stroke()
     }
@@ -1935,8 +1935,8 @@ function drawFrame() {
           ? 'rgba(37, 99, 235, 0.085)'
           : 'rgba(14, 165, 233, 0.075)'
         : pIdx % 2 === 0
-          ? 'rgba(56, 189, 248, 0.11)'
-          : 'rgba(37, 99, 235, 0.1)'
+          ? 'rgba(56, 189, 248, 0.07)'
+          : 'rgba(37, 99, 235, 0.06)'
       ctx.fill()
       ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.5)' : 'rgba(56, 189, 248, 0.58)'
       ctx.lineWidth = 1.4
@@ -2109,9 +2109,9 @@ function drawFrame() {
         bx,
         by + br + 13,
         'Buffer · 500m',
-        light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(224, 231, 255, 0.96)',
-        light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(15, 20, 48, 0.88)',
-        light ? 'rgba(79, 70, 229, 0.48)' : 'rgba(129, 140, 248, 0.6)',
+        light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(226, 232, 240, 0.92)',
+        light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(9, 17, 34, 0.84)',
+        light ? 'rgba(79, 70, 229, 0.48)' : 'rgba(129, 140, 248, 0.46)',
       )
     }
 
@@ -2320,9 +2320,9 @@ function drawFrame() {
     }
 
     // 8.4 安全空旷区徽标
-    const vecFg = light ? 'rgba(30, 64, 175, 0.96)' : 'rgba(186, 230, 253, 0.96)'
-    const vecBg = light ? 'rgba(239, 246, 255, 0.92)' : 'rgba(10, 24, 48, 0.88)'
-    const vecBd = light ? 'rgba(37, 99, 235, 0.5)' : 'rgba(56, 189, 248, 0.62)'
+    const vecFg = light ? 'rgba(30, 64, 175, 0.96)' : 'rgba(226, 232, 240, 0.92)'
+    const vecBg = light ? 'rgba(239, 246, 255, 0.92)' : 'rgba(9, 17, 34, 0.84)'
+    const vecBd = light ? 'rgba(37, 99, 235, 0.5)' : 'rgba(56, 189, 248, 0.46)'
     if (hasWings) {
       drawLayerBadge(stageRight + wingW * 0.5, height * 0.34, 'MVT · GeoJSON', vecFg, vecBg, vecBd)
       drawLayerBadge(stageLeft * 0.48, height * 0.47, 'Polygon (Hole)', vecFg, vecBg, vecBd)
