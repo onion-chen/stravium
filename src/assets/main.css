@@ -62,28 +62,36 @@
 
 html.light {
   color-scheme: light;
-  --gis-bg: #f8fafc;
+  --gis-bg: #f4f7fb;
   --gis-surface: #ffffff;
-  --gis-card: #ffffff;
-  --gis-card-elevated: #f8fafc;
-  --gis-border: #e2e8f0;
-  --gis-border-strong: #cbd5e1;
+  --gis-card: rgba(255, 255, 255, 0.88);
+  --gis-card-solid: #ffffff;
+  --gis-card-elevated: rgba(248, 250, 254, 0.88);
+  --gis-border: rgba(148, 163, 184, 0.28);
+  --gis-border-strong: rgba(37, 99, 235, 0.45);
   --gis-accent: #2563eb;
-  --gis-accent-soft: #eff6ff;
+  --gis-accent-2: #06b6d4;
+  --gis-accent-soft: rgba(37, 99, 235, 0.09);
   --gis-text: #0f172a;
   --gis-text-secondary: #475569;
-  --gis-text-muted: #94a3b8;
-  --gis-grid-line: rgba(148, 163, 184, 0.12);
-  --gis-hud-bg: #ffffff;
-  --gis-hud-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
-  --gis-hud-bracket: transparent;
-  --gis-hud-bracket-hover: transparent;
-  --gis-hud-glow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
-  --gis-scroll-track: #f8fafc;
+  --gis-text-muted: #64748b;
+  --gis-grid-line: rgba(37, 99, 235, 0.055);
+  --gis-hud-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.94) 0%, rgba(244, 248, 255, 0.9) 100%);
+  --gis-hud-shadow:
+    inset 0 1px 0 #ffffff,
+    0 8px 26px -14px rgba(15, 23, 42, 0.14),
+    0 2px 6px -2px rgba(37, 99, 235, 0.06);
+  --gis-hud-bracket: rgba(37, 99, 235, 0.34);
+  --gis-hud-bracket-hover: rgba(37, 99, 235, 0.88);
+  --gis-hud-glow:
+    inset 0 1px 0 #ffffff,
+    0 14px 34px -12px rgba(37, 99, 235, 0.2),
+    0 4px 12px -4px rgba(6, 182, 212, 0.12);
+  --gis-scroll-track: #f4f7fb;
   --gis-scroll-thumb: #cbd5e1;
-  --gis-scroll-thumb-hover: #94a3b8;
+  --gis-scroll-thumb-hover: #2563eb;
   --gis-map-control-bg: rgba(255, 255, 255, 0.96);
-  --gis-map-control-border: #e2e8f0;
+  --gis-map-control-border: rgba(148, 163, 184, 0.35);
   --gis-map-control-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
   --gis-map-icon-filter: none;
   --gis-map-control-hover: #eff6ff;
@@ -286,10 +294,10 @@ html.light .kinetic-beam::after {
   background: conic-gradient(
     from var(--gis-beam-angle),
     transparent 0deg,
-    transparent 245deg,
-    rgba(37, 99, 235, 0.2) 285deg,
-    #2563eb 325deg,
-    #7c3aed 345deg,
+    transparent 235deg,
+    rgba(6, 182, 212, 0.28) 280deg,
+    #2563eb 322deg,
+    #06b6d4 344deg,
     transparent 360deg
   );
 }
@@ -387,7 +395,8 @@ html.light .kinetic-beam::after {
 }
 
 html.light .gis-orbit-ring::before {
-  display: none;
+  border-top-color: rgba(37, 99, 235, 0.78);
+  border-right-color: rgba(6, 182, 212, 0.55);
 }
 
 @keyframes gis-float-y {
@@ -435,10 +444,13 @@ html.light .gis-energy-line {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(37, 99, 235, 0.35) 50%,
+    rgba(37, 99, 235, 0.58) 26%,
+    rgba(6, 182, 212, 0.65) 54%,
+    rgba(99, 102, 241, 0.48) 80%,
     transparent 100%
   );
-  animation: none;
+  background-size: 200% 100%;
+  animation: gis-top-energy 5.4s linear infinite;
 }
 
 .gis-gradient-title {
@@ -449,8 +461,10 @@ html.light .gis-energy-line {
 }
 
 html.light .gis-gradient-title {
-  background: none;
-  color: #0f172a;
+  background: linear-gradient(120deg, #0f172a 0%, #1e3a8a 52%, #0284c7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* ===== 三服务连通性（顶栏徽章 / 明细浮层 / 工作台状态卡片） ===== */
@@ -1437,26 +1451,39 @@ html.light .gis-scene-empty {
   box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
 }
 
-/* 浅色工作台：移除 HUD 角落括号，保留 12px 圆角与柔和阴影 */
+/* 浅色精密科技风：瓷白磨砂玻璃 + 精致钴蓝 HUD 四角准星 */
 html.light .hud-card {
   border-radius: 12px !important;
-  border: 1px solid #e2e8f0 !important;
-  background: #ffffff !important;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
+  border: 1px solid var(--gis-border) !important;
+  background: var(--gis-hud-bg) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--gis-hud-shadow);
 }
 
 html.light .hud-card::before,
 html.light .hud-card::after {
-  display: none;
+  display: block;
+  border-color: var(--gis-hud-bracket);
+}
+
+html.light .hud-card-hover:hover::before,
+html.light .hud-card-hover:hover::after {
+  border-color: var(--gis-hud-bracket-hover);
 }
 
 /* =====================================================================
  * White theme: adapt component-level dark utility palette to light UI
  * ===================================================================== */
 html.light .tech-canvas {
-  background-color: #f8fafc;
-  background-image: none;
-  animation: none;
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(ellipse 68% 48% at 16% -8%, rgba(37, 99, 235, 0.1), transparent 68%),
+    radial-gradient(ellipse 62% 48% at 88% 8%, rgba(6, 182, 212, 0.09), transparent 70%),
+    linear-gradient(var(--gis-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--gis-grid-line) 1px, transparent 1px);
+  background-size: 160% 160%, 150% 150%, 44px 44px, 44px 44px;
+  animation: gis-aurora-drift 24s ease-in-out infinite;
 }
 
 /* --- Text scale: light foregrounds become ink tones --- */

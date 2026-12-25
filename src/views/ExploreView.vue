@@ -643,17 +643,17 @@ onMounted(() => {
       class="min-h-16 px-3 sm:px-5 py-2 backdrop-blur-xl border-b flex items-center justify-between gap-2 sm:gap-4 shrink-0 relative z-20"
       :class="
         isLight
-          ? 'bg-white/95 border-slate-200'
+          ? 'bg-white/82 border-slate-200/80'
           : 'bg-[#070d1c]/82 border-cyan-500/18'
       "
     >
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
         <div
-          class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center"
+          class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center gis-orbit-ring"
           :class="
             isLight
-              ? 'bg-[#2563EB] text-white shadow-[0_2px_8px_-2px_rgba(37,99,235,0.4)]'
-              : 'gis-orbit-ring bg-cyan-500/12 border border-cyan-400/50 text-cyan-300 shadow-[0_0_20px_rgba(0,229,255,0.24)]'
+              ? 'bg-gradient-to-br from-[#2563EB] to-[#06B6D4] text-white shadow-[0_6px_18px_-4px_rgba(37,99,235,0.45)]'
+              : 'bg-cyan-500/12 border border-cyan-400/50 text-cyan-300 shadow-[0_0_20px_rgba(0,229,255,0.24)]'
           "
         >
           <NIcon size="20"><GlobeOutline /></NIcon>
@@ -735,7 +735,7 @@ onMounted(() => {
         class="w-full md:w-[300px] lg:w-[320px] md:shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-72 md:max-h-none backdrop-blur-xl"
         :class="
           isLight
-            ? 'bg-slate-50/95 border-slate-200'
+            ? 'bg-white/86 border-slate-200/80'
             : 'bg-[#070d1c]/88 border-cyan-500/18'
         "
       >
@@ -1017,8 +1017,10 @@ onMounted(() => {
               round
               class="whitespace-nowrap transition-all duration-200"
               :class="
-                activeEngine === option.value && !isLight
-                  ? 'shadow-[0_0_16px_-2px_rgba(0,229,255,0.55)]'
+                activeEngine === option.value
+                  ? isLight
+                    ? 'shadow-[0_4px_14px_-2px_rgba(37,99,235,0.42)]'
+                    : 'shadow-[0_0_16px_-2px_rgba(0,229,255,0.55)]'
                   : ''
               "
               :type="activeEngine === option.value ? 'primary' : 'default'"

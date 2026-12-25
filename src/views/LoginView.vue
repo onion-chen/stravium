@@ -239,11 +239,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="min-h-screen w-full flex relative overflow-hidden"
-    :class="isLight ? 'bg-[#F8FAFC]' : 'tech-canvas bg-[#040711]'"
+    class="min-h-screen w-full flex relative overflow-hidden tech-canvas"
+    :class="isLight ? 'bg-[#f4f7fb]' : 'bg-[#040711]'"
   >
-    <!-- 移动端深色背景粒子层 -->
-    <div v-if="!isLight" class="lg:hidden pointer-events-none absolute inset-0 z-0 opacity-50">
+    <!-- 移动端动态背景粒子层（浅色/深色自适应） -->
+    <div class="lg:hidden pointer-events-none absolute inset-0 z-0 opacity-55">
       <TechAmbientCanvas mode="console" />
     </div>
 
@@ -263,12 +263,12 @@ onBeforeUnmount(() => {
       </NButton>
     </div>
 
-    <!-- 左侧登录表单栏（深色毛玻璃指挥台 / 浅色洁净面板） -->
+    <!-- 左侧登录表单栏（磨砂玻璃指挥台） -->
     <div
       class="w-full lg:w-[540px] shrink-0 flex flex-col justify-center px-6 sm:px-14 py-12 relative z-10 border-r"
       :class="
         isLight
-          ? 'bg-white border-slate-200'
+          ? 'bg-white/84 backdrop-blur-2xl border-slate-200/80 shadow-[20px_0_60px_-28px_rgba(15,23,42,0.12)]'
           : 'bg-[#070d1c]/82 backdrop-blur-2xl border-cyan-500/18 shadow-[20px_0_60px_-24px_rgba(0,0,0,0.85)]'
       "
     >
@@ -277,12 +277,12 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-3 mb-7 gis-stagger-item" style="--stagger-index: 0">
           <div
             v-if="isLight"
-            class="flex items-center justify-center w-9 h-9 rounded-lg bg-[#2563EB] text-white shrink-0 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.45)]"
+            class="gis-orbit-ring flex items-center justify-center w-10 h-10 rounded-xl bg-gradient-to-br from-[#2563EB] to-[#06B6D4] text-white shrink-0 shadow-[0_8px_22px_-6px_rgba(37,99,235,0.48)]"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M12 2L3 7L12 12L21 7L12 2Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" />
               <path d="M3 12L12 17L21 12" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-              <path d="M3 17L12 22L21 17" stroke="#BFDBFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M3 17L12 22L21 17" stroke="#CFFAFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
           </div>
           <div
@@ -299,20 +299,17 @@ onBeforeUnmount(() => {
               GIS Console
             </span>
             <span
-              v-if="!isLight"
-              class="mt-1 inline-flex items-center gap-1.5 font-mono-code text-[10px] tracking-[0.16em] uppercase text-cyan-400/85"
+              class="mt-1 inline-flex items-center gap-1.5 font-mono-code text-[10px] tracking-[0.16em] uppercase"
+              :class="isLight ? 'text-[#2563EB]/85' : 'text-cyan-400/85'"
             >
-              <span class="sonar-dot text-emerald-400" style="width: 5px; height: 5px" />
+              <span class="sonar-dot text-emerald-500" style="width: 5px; height: 5px" />
               Spatial Command
             </span>
           </div>
         </div>
 
         <div class="mb-7 gis-stagger-item" style="--stagger-index: 1">
-          <h1
-            class="m-0 text-[28px] font-bold font-display tracking-tight leading-snug"
-            :class="isLight ? 'text-slate-900' : 'gis-gradient-title'"
-          >
+          <h1 class="m-0 text-[28px] font-bold font-display tracking-tight leading-snug gis-gradient-title">
             登录控制台
           </h1>
           <p
@@ -498,7 +495,7 @@ onBeforeUnmount(() => {
     <!-- 右侧动态地理空间雷达与能力展示区（桌面端） -->
     <div
       class="hidden lg:flex flex-1 relative overflow-hidden flex-col justify-center px-16 xl:px-20"
-      :class="isLight ? 'bg-[#F8FAFC]' : 'bg-[#040711]'"
+      :class="isLight ? 'bg-[#f4f7fb]' : 'bg-[#040711]'"
     >
       <!-- 交互式地理空间粒子星网与轨道雷达画布 -->
       <TechAmbientCanvas mode="login" />
@@ -516,29 +513,29 @@ onBeforeUnmount(() => {
             <path
               d="M 36 0 L 0 0 0 36"
               fill="none"
-              :stroke="isLight ? '#E2E8F0' : 'rgba(56,189,248,0.06)'"
+              :stroke="isLight ? 'rgba(37,99,235,0.065)' : 'rgba(56,189,248,0.06)'"
               stroke-width="0.7"
             />
           </pattern>
         </defs>
-        <rect width="880" height="900" fill="url(#login-topo-grid)" opacity="0.65" />
+        <rect width="880" height="900" fill="url(#login-topo-grid)" opacity="0.75" />
         <path
           d="M-40 620 C140 500, 320 680, 520 560 C700 450, 780 510, 920 390"
-          :stroke="isLight ? '#93C5FD' : 'rgba(0,229,255,0.28)'"
+          :stroke="isLight ? 'rgba(37,99,235,0.34)' : 'rgba(0,229,255,0.28)'"
           stroke-width="1.6"
-          opacity="0.7"
-        />
-        <path
-          d="M-40 680 C150 560, 340 730, 540 610 C710 505, 800 560, 920 460"
-          :stroke="isLight ? '#CBD5E1' : 'rgba(99,102,241,0.2)'"
-          stroke-width="1.3"
           opacity="0.75"
         />
         <path
+          d="M-40 680 C150 560, 340 730, 540 610 C710 505, 800 560, 920 460"
+          :stroke="isLight ? 'rgba(6,182,212,0.26)' : 'rgba(99,102,241,0.2)'"
+          stroke-width="1.3"
+          opacity="0.78"
+        />
+        <path
           d="M-40 560 C160 440, 330 620, 510 500 C690 380, 790 440, 920 320"
-          :stroke="isLight ? '#CBD5E1' : 'rgba(56,189,248,0.16)'"
+          :stroke="isLight ? 'rgba(99,102,241,0.2)' : 'rgba(56,189,248,0.16)'"
           stroke-width="1.2"
-          opacity="0.65"
+          opacity="0.7"
         />
         <circle cx="520" cy="560" r="6" :fill="isLight ? '#2563EB' : '#00E5FF'" />
         <circle
@@ -550,7 +547,7 @@ onBeforeUnmount(() => {
           opacity="0.35"
         />
         <circle cx="290" cy="595" r="5" fill="#10B981" />
-        <circle cx="690" cy="480" r="5" fill="#818CF8" />
+        <circle cx="690" cy="480" r="5" fill="#6366F1" />
       </svg>
 
       <div class="relative z-10 max-w-[600px]">
@@ -559,7 +556,7 @@ onBeforeUnmount(() => {
           style="--stagger-index: 0"
           :class="
             isLight
-              ? 'bg-[#EFF6FF] text-[#2563EB]'
+              ? 'bg-blue-50/90 text-blue-600 border border-blue-200/80 shadow-[0_6px_18px_-8px_rgba(37,99,235,0.28)]'
               : 'bg-cyan-500/10 text-cyan-300 border border-cyan-400/35 shadow-[0_0_20px_rgba(0,229,255,0.12)]'
           "
         >
@@ -567,9 +564,8 @@ onBeforeUnmount(() => {
           ENTERPRISE GIS PLATFORM
         </span>
         <h2
-          class="m-0 text-[38px] font-bold font-display leading-[1.28] tracking-tight gis-stagger-item"
+          class="m-0 text-[38px] font-bold font-display leading-[1.28] tracking-tight gis-stagger-item gis-gradient-title"
           style="--stagger-index: 1"
-          :class="isLight ? 'text-slate-900' : 'gis-gradient-title'"
         >
           统一管理六类空间资产<br />一键发布标准地图与三维服务
         </h2>

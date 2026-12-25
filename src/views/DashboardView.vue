@@ -875,8 +875,8 @@ html.light .dash-kicker {
 }
 
 html.light .dash-section-bar {
-  background: #2563eb;
-  box-shadow: none;
+  background: linear-gradient(180deg, #2563eb 0%, #06b6d4 100%);
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.35);
 }
 
 /* ---------- 4 步快速引导 ---------- */
@@ -946,6 +946,14 @@ html.light .dash-section-bar {
   box-shadow:
     0 0 0 1px var(--step-accent),
     var(--gis-hud-glow);
+}
+
+html.light .dash-step.is-next {
+  border-color: var(--step-accent);
+  background: linear-gradient(155deg, rgba(239, 246, 255, 0.96) 0%, rgba(255, 255, 255, 0.95) 68%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 12px 28px -12px rgba(37, 99, 235, 0.25);
 }
 
 .dash-step__top {

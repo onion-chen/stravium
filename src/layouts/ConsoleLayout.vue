@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <NLayout has-sider class="h-full" :class="isLight ? 'bg-[#f8fafc]' : 'bg-[#040711]'">
+  <NLayout has-sider class="h-full" :class="isLight ? 'bg-[#f4f7fb]' : 'bg-[#040711]'">
     <NLayoutSider
       bordered
       collapse-mode="width"
@@ -339,23 +339,23 @@ onBeforeUnmount(() => {
       :collapsed="collapsed"
       show-trigger="bar"
       class="select-none relative"
-      :class="isLight ? '!bg-white' : '!bg-[#070d1c]/95 backdrop-blur-xl'"
+      :class="isLight ? '!bg-white/85 backdrop-blur-xl' : '!bg-[#070d1c]/95 backdrop-blur-xl'"
       @collapse="collapsed = true"
       @expand="collapsed = false"
     >
       <div
         class="flex items-center gap-3 px-4 h-[62px] border-b cursor-pointer group relative"
-        :class="isLight ? 'border-slate-200' : 'border-cyan-500/15'"
+        :class="isLight ? 'border-slate-200/80' : 'border-cyan-500/15'"
         @click="router.push('/')"
       >
         <div
           v-if="isLight"
-          class="flex items-center justify-center w-8 h-8 rounded-lg bg-[#2563EB] text-white shrink-0 shadow-[0_2px_8px_-2px_rgba(37,99,235,0.45)] transition-transform duration-200 group-hover:scale-[1.04]"
+          class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-lg bg-gradient-to-br from-[#2563EB] to-[#06B6D4] text-white shrink-0 shadow-[0_6px_18px_-4px_rgba(37,99,235,0.45)] transition-[box-shadow,transform] duration-200 group-hover:scale-[1.05] group-hover:shadow-[0_8px_22px_-4px_rgba(37,99,235,0.58)]"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 2L3 7L12 12L21 7L12 2Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" />
             <path d="M3 12L12 17L21 12" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M3 17L12 22L21 17" stroke="#BFDBFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M3 17L12 22L21 17" stroke="#CFFAFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </div>
         <div
@@ -372,10 +372,10 @@ onBeforeUnmount(() => {
             <span>GIS Console</span>
           </div>
           <div
-            class="truncate"
-            :class="isLight ? 'text-[11px] text-slate-500' : 'font-mono-code text-cyan-400/85 tracking-[0.16em] uppercase text-[9.5px]'"
+            class="truncate font-mono-code tracking-[0.16em] uppercase text-[9.5px]"
+            :class="isLight ? 'text-[#2563EB]/85' : 'text-cyan-400/85'"
           >
-            {{ isLight ? 'Spatial Data Platform' : 'Spatial Ops · Live' }}
+            Spatial Ops · Live
           </div>
         </div>
       </div>
@@ -396,12 +396,16 @@ onBeforeUnmount(() => {
       <NLayoutHeader
         bordered
         class="h-[62px] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 backdrop-blur-xl shrink-0 relative z-20"
-        :class="isLight ? '!bg-white/95' : '!bg-[#070d1c]/80'"
+        :class="isLight ? '!bg-white/80' : '!bg-[#070d1c]/80'"
       >
         <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <span
-            v-if="!isLight"
-            class="w-1 h-5 rounded-full bg-gradient-to-b from-cyan-300 via-cyan-400 to-indigo-400 shadow-[0_0_12px_rgba(0,229,255,0.75)] shrink-0"
+            class="w-1 h-5 rounded-full shrink-0"
+            :class="
+              isLight
+                ? 'bg-gradient-to-b from-[#2563EB] via-[#0284C7] to-[#06B6D4] shadow-[0_0_10px_rgba(37,99,235,0.35)]'
+                : 'bg-gradient-to-b from-cyan-300 via-cyan-400 to-indigo-400 shadow-[0_0_12px_rgba(0,229,255,0.75)]'
+            "
           />
           <h1
             class="m-0 min-w-0 text-base font-semibold font-display tracking-tight truncate"

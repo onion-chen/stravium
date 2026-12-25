@@ -87,13 +87,18 @@ function resize() {
   seedParticles()
 }
 
-function colorFor(hue: Particle['hue'], alpha: number): string {
+function colorFor(hue: Particle['hue'], alpha: number, light: boolean): string {
+  if (light) {
+    if (hue === 'indigo') return `rgba(99, 102, 241, ${alpha})`
+    if (hue === 'sky') return `rgba(6, 182, 212, ${alpha})`
+    return `rgba(37, 99, 235, ${alpha})`
+  }
   if (hue === 'indigo') return `rgba(129, 140, 248, ${alpha})`
   if (hue === 'sky') return `rgba(56, 189, 248, ${alpha})`
   return `rgba(0, 229, 255, ${alpha})`
 }
 
-function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
+function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number, light: boolean) {
   const cx = width * 0.56
   const cy = height * 0.5
   const baseRadius = Math.min(width, height) * 0.44
@@ -106,7 +111,13 @@ function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
     const rad = baseRadius * rings[i]
     ctx.beginPath()
     ctx.arc(0, 0, rad, 0, Math.PI * 2)
-    ctx.strokeStyle = i === 1 ? 'rgba(0, 229, 255, 0.14)' : 'rgba(56, 189, 248, 0.08)'
+    ctx.strokeStyle = light
+      ? i === 1
+        ? 'rgba(37, 99, 235, 0.14)'
+        : 'rgba(6, 182, 212, 0.12)'
+      : i === 1
+        ? 'rgba(0, 229, 255, 0.14)'
+        : 'rgba(56, 189, 248, 0.08)'
     ctx.lineWidth = 1
     ctx.setLineDash(i === 2 ? [4, 10] : [])
     ctx.stroke()
@@ -117,8 +128,13 @@ function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
   radarAngle += 0.0045
   ctx.rotate(radarAngle)
   const sweep = ctx.createRadialGradient(0, 0, 0, 0, 0, baseRadius)
-  sweep.addColorStop(0, 'rgba(0, 229, 255, 0.02)')
-  sweep.addColorStop(1, 'rgba(0, 229, 255, 0.12)')
+  if (light) {
+    sweep.addColorStop(0, 'rgba(37, 99, 235, 0.015)')
+    sweep.addColorStop(1, 'rgba(37, 99, 235, 0.095)')
+  } else {
+    sweep.addColorStop(0, 'rgba(0, 229, 255, 0.02)')
+    sweep.addColorStop(1, 'rgba(0, 229, 255, 0.12)')
+  }
   ctx.beginPath()
   ctx.moveTo(0, 0)
   ctx.arc(0, 0, baseRadius, -0.32, 0)
@@ -129,14 +145,14 @@ function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
   ctx.beginPath()
   ctx.moveTo(0, 0)
   ctx.lineTo(baseRadius, 0)
-  ctx.strokeStyle = 'rgba(0, 229, 255, 0.42)'
+  ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.34)' : 'rgba(0, 229, 255, 0.42)'
   ctx.lineWidth = 1.2
   ctx.stroke()
 
   // Rotating arc ticks on outer ring
   ctx.beginPath()
   ctx.arc(0, 0, baseRadius * 0.72, 0.5, 1.35)
-  ctx.strokeStyle = 'rgba(129, 140, 248, 0.35)'
+  ctx.strokeStyle = light ? 'rgba(6, 182, 212, 0.36)' : 'rgba(129, 140, 248, 0.35)'
   ctx.lineWidth = 1.8
   ctx.stroke()
   ctx.restore()
@@ -167,11 +183,13 @@ function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
       const q = particles[j]
       const dist = Math.hypot(p.x - q.x, p.y - q.y)
       if (dist < maxDist) {
-        const alpha = (1 - dist / maxDist) * 0.22
+        const alpha = (1 - dist / maxDist) * (light ? 0.18 : 0.22)
         ctx.beginPath()
         ctx.moveTo(p.x, p.y)
         ctx.lineTo(q.x, q.y)
-        ctx.strokeStyle = `rgba(56, 189, 248, ${alpha.toFixed(3)})`
+        ctx.strokeStyle = light
+          ? `rgba(37, 99, 235, ${alpha.toFixed(3)})`
+          : `rgba(56, 189, 248, ${alpha.toFixed(3)})`
         ctx.lineWidth = 0.8
         ctx.stroke()
       }
@@ -180,11 +198,13 @@ function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
     if (pointer.active) {
       const pDist = Math.hypot(p.x - pointer.x, p.y - pointer.y)
       if (pDist < 170) {
-        const alpha = (1 - pDist / 170) * 0.36
+        const alpha = (1 - pDist / 170) * (light ? 0.3 : 0.36)
         ctx.beginPath()
         ctx.moveTo(p.x, p.y)
         ctx.lineTo(pointer.x, pointer.y)
-        ctx.strokeStyle = `rgba(0, 229, 255, ${alpha.toFixed(3)})`
+        ctx.strokeStyle = light
+          ? `rgba(6, 182, 212, ${alpha.toFixed(3)})`
+          : `rgba(0, 229, 255, ${alpha.toFixed(3)})`
         ctx.lineWidth = 0.9
         ctx.stroke()
       }
@@ -193,27 +213,39 @@ function drawLoginFrame(ctx: CanvasRenderingContext2D, t: number) {
     const pulse = 0.55 + Math.sin(t * 0.002 + p.phase) * 0.45
     ctx.beginPath()
     ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
-    ctx.fillStyle = colorFor(p.hue, 0.35 + pulse * 0.55)
+    ctx.fillStyle = colorFor(p.hue, light ? 0.28 + pulse * 0.46 : 0.35 + pulse * 0.55, light)
     ctx.fill()
 
     if (i % 7 === 0) {
       ctx.beginPath()
       ctx.arc(p.x, p.y, p.r + 3 + pulse * 4, 0, Math.PI * 2)
-      ctx.strokeStyle = colorFor(p.hue, 0.14 * (1 - pulse * 0.5))
+      ctx.strokeStyle = colorFor(p.hue, (light ? 0.16 : 0.14) * (1 - pulse * 0.5), light)
       ctx.lineWidth = 0.8
       ctx.stroke()
     }
   }
 }
 
-function drawConsoleFrame(ctx: CanvasRenderingContext2D) {
+function drawConsoleFrame(ctx: CanvasRenderingContext2D, light: boolean) {
   // Subtle horizontal telemetry scanline
   scanY = (scanY + 0.38) % (height + 160)
   const beamY = scanY - 80
   const beamGrad = ctx.createLinearGradient(0, beamY - 60, 0, beamY + 60)
-  beamGrad.addColorStop(0, 'rgba(0, 229, 255, 0)')
-  beamGrad.addColorStop(0.5, props.mode === 'explore' ? 'rgba(0, 229, 255, 0.025)' : 'rgba(0, 229, 255, 0.045)')
-  beamGrad.addColorStop(1, 'rgba(0, 229, 255, 0)')
+  if (light) {
+    beamGrad.addColorStop(0, 'rgba(37, 99, 235, 0)')
+    beamGrad.addColorStop(
+      0.5,
+      props.mode === 'explore' ? 'rgba(37, 99, 235, 0.018)' : 'rgba(37, 99, 235, 0.032)',
+    )
+    beamGrad.addColorStop(1, 'rgba(37, 99, 235, 0)')
+  } else {
+    beamGrad.addColorStop(0, 'rgba(0, 229, 255, 0)')
+    beamGrad.addColorStop(
+      0.5,
+      props.mode === 'explore' ? 'rgba(0, 229, 255, 0.025)' : 'rgba(0, 229, 255, 0.045)',
+    )
+    beamGrad.addColorStop(1, 'rgba(0, 229, 255, 0)')
+  }
   ctx.fillStyle = beamGrad
   ctx.fillRect(0, beamY - 60, width, 120)
 
@@ -222,16 +254,20 @@ function drawConsoleFrame(ctx: CanvasRenderingContext2D) {
     node.phase += node.speed
     const intensity = Math.max(0, Math.sin(node.phase))
     if (intensity < 0.05) continue
-    const alpha = intensity * (props.mode === 'explore' ? 0.25 : 0.42)
+    const alpha = intensity * (light ? (props.mode === 'explore' ? 0.16 : 0.28) : props.mode === 'explore' ? 0.25 : 0.42)
     ctx.beginPath()
     ctx.arc(node.gx, node.gy, 1.4 + intensity * 1.4, 0, Math.PI * 2)
-    ctx.fillStyle = `rgba(0, 229, 255, ${alpha.toFixed(3)})`
+    ctx.fillStyle = light
+      ? `rgba(37, 99, 235, ${alpha.toFixed(3)})`
+      : `rgba(0, 229, 255, ${alpha.toFixed(3)})`
     ctx.fill()
 
     if (intensity > 0.72) {
       ctx.beginPath()
       ctx.arc(node.gx, node.gy, 3 + (intensity - 0.72) * 20, 0, Math.PI * 2)
-      ctx.strokeStyle = `rgba(56, 189, 248, ${(alpha * 0.45).toFixed(3)})`
+      ctx.strokeStyle = light
+        ? `rgba(6, 182, 212, ${(alpha * 0.5).toFixed(3)})`
+        : `rgba(56, 189, 248, ${(alpha * 0.45).toFixed(3)})`
       ctx.lineWidth = 0.8
       ctx.stroke()
     }
@@ -240,24 +276,25 @@ function drawConsoleFrame(ctx: CanvasRenderingContext2D) {
 
 function render(t: number) {
   const canvas = canvasRef.value
-  if (!canvas || isLight.value || reducedMotion || document.hidden) {
+  if (!canvas || reducedMotion || document.hidden) {
     rafId = 0
     return
   }
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+  const light = isLight.value
   ctx.clearRect(0, 0, width, height)
   if (props.mode === 'login') {
-    drawLoginFrame(ctx, t)
+    drawLoginFrame(ctx, t, light)
   } else {
-    drawConsoleFrame(ctx)
+    drawConsoleFrame(ctx, light)
   }
   rafId = window.requestAnimationFrame(render)
 }
 
 function startLoop() {
   stopLoop()
-  if (isLight.value || reducedMotion || document.hidden) {
+  if (reducedMotion || document.hidden) {
     const canvas = canvasRef.value
     const ctx = canvas?.getContext('2d')
     if (ctx) ctx.clearRect(0, 0, width, height)
@@ -300,7 +337,9 @@ function handleMotionChange(e: MediaQueryListEvent) {
 }
 
 watch(isLight, () => {
-  startLoop()
+  if (!rafId && !reducedMotion && !document.hidden) {
+    startLoop()
+  }
 })
 
 onMounted(() => {
@@ -326,12 +365,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <canvas
-    ref="canvasRef"
-    class="tech-ambient-canvas"
-    :class="{ 'is-hidden': isLight }"
-    aria-hidden="true"
-  />
+  <canvas ref="canvasRef" class="tech-ambient-canvas" aria-hidden="true" />
 </template>
 
 <style scoped>
@@ -343,9 +377,5 @@ onBeforeUnmount(() => {
   pointer-events: none;
   z-index: 0;
   transition: opacity 320ms ease;
-}
-
-.tech-ambient-canvas.is-hidden {
-  opacity: 0;
 }
 </style>

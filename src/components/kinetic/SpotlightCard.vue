@@ -101,9 +101,10 @@ const cssVars = computed(() => ({
 
 html.light .spotlight-card__glow {
   background: radial-gradient(
-    300px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-    rgba(37, 99, 235, 0.08),
-    transparent 65%
+    320px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(37, 99, 235, 0.11),
+    rgba(6, 182, 212, 0.05) 38%,
+    transparent 68%
   );
 }
 
