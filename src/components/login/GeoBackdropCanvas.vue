@@ -1,0 +1,982 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useTheme } from '@/composables/useTheme'
+
+export type GeoAssetLayer =
+  | 'vector'
+  | 'imagery'
+  | 'terrain'
+  | 'model3d'
+  | 'gravity'
+  | 'geology'
+
+const props = withDefaults(
+  defineProps<{
+    /** 左侧图例悬停时联动高亮对应的地理要素层 */
+    activeLayer?: GeoAssetLayer | null
+  }>(),
+  {
+    activeLayer: null,
+  },
+)
+
+const { isLight } = useTheme()
+const canvasRef = ref<HTMLCanvasElement | null>(null)
+
+interface Segment {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+interface ContourLevel {
+  level: number
+  isIndex: boolean
+  ratio: number
+  segments: Segment[]
+}
+
+interface ControlPoint {
+  id: string
+  /** 归一化画布坐标 (0..1) */
+  nx: number
+  ny: number
+  kind: 'peak' | 'cp' | 'bm'
+  label: string
+  elevation?: string
+}
+
+interface TileInfo {
+  col: number
+  row: number
+  tileX: number
+  tileY: number
+  z: number
+}
+
+const LON_MIN = 114
+const LON_MAX = 120
+const LAT_MIN = 38
+const LAT_MAX = 42
+
+/** 确定性测绘控制点与山峰高程点（避开右侧登录卡中心区以保持清晰阅读） */
+const CONTROL_POINTS: ControlPoint[] = [
+  { id: 'pk-west', nx: 0.14, ny: 0.28, kind: 'peak', label: '1,284 m', elevation: '1,284 m' },
+  { id: 'pk-south', nx: 0.34, ny: 0.77, kind: 'peak', label: '962 m', elevation: '962 m' },
+  { id: 'pk-east', nx: 0.91, ny: 0.24, kind: 'peak', label: '748 m', elevation: '748 m' },
+  { id: 'cp-01', nx: 0.08, ny: 0.62, kind: 'cp', label: 'CP-01' },
+  { id: 'cp-02', nx: 0.45, ny: 0.2, kind: 'cp', label: 'CP-02' },
+  { id: 'bm-04', nx: 0.52, ny: 0.84, kind: 'bm', label: 'BM-04' },
+  { id: 'cp-03', nx: 0.88, ny: 0.76, kind: 'cp', label: 'CP-03' },
+]
+
+/** 测绘三角网边（索引对应 CONTROL_POINTS） */
+const TRIANGULATION_EDGES: Array<[number, number]> = [
+  [0, 3],
+  [0, 4],
+  [0, 1],
+  [3, 1],
+  [1, 4],
+  [1, 5],
+  [4, 2],
+  [5, 6],
+  [2, 6],
+]
+
+const PEAKS = [
+  { nx: 0.14, ny: 0.28, sx: 0.19, sy: 0.25, h: 1.0 },
+  { nx: 0.28, ny: 0.36, sx: 0.13, sy: 0.18, h: 0.54 },
+  { nx: 0.34, ny: 0.77, sx: 0.18, sy: 0.2, h: 0.78 },
+  { nx: 0.11, ny: 0.72, sx: 0.15, sy: 0.19, h: 0.46 },
+  { nx: 0.91, ny: 0.24, sx: 0.16, sy: 0.24, h: 0.68 },
+  { nx: 0.86, ny: 0.8, sx: 0.16, sy: 0.2, h: 0.52 },
+]
+
+let width = 0
+let height = 0
+let dpr = 1
+let rafId = 0
+let resizeObserver: ResizeObserver | null = null
+let mediaQuery: MediaQueryList | null = null
+let reducedMotion = false
+let contours: ContourLevel[] = []
+let satProgress = 0.24
+let radarAngle = 0
+let contourWavePhase = 0
+let pulseClock = 0
+let lastTime = 0
+let lastActiveLayer: GeoAssetLayer | null = null
+let layerEmphasis = 0
+
+const pointer = {
+  x: -9999,
+  y: -9999,
+  smoothX: -9999,
+  smoothY: -9999,
+  alpha: 0,
+  active: false,
+}
+
+/** 沿三角网边流淌的测绘信号脉冲 */
+const EDGE_PULSES = [
+  { edgeIdx: 0, speed: 0.22, offset: 0.1 },
+  { edgeIdx: 2, speed: 0.18, offset: 0.55 },
+  { edgeIdx: 4, speed: 0.24, offset: 0.3 },
+  { edgeIdx: 6, speed: 0.19, offset: 0.75 },
+  { edgeIdx: 8, speed: 0.21, offset: 0.42 },
+]
+
+function sampleElevation(nx: number, ny: number): number {
+  let val = 0
+  for (const p of PEAKS) {
+    const dx = (nx - p.nx) / p.sx
+    const dy = (ny - p.ny) / p.sy
+    val += p.h * Math.exp(-(dx * dx + dy * dy))
+  }
+  // 轻柔山脊起伏波纹
+  const ridge =
+    0.055 * Math.sin(nx * 11.4 + ny * 6.2) * Math.cos(ny * 9.8 - nx * 4.5) +
+    0.03 * Math.sin(nx * 18.0 - ny * 13.5)
+  val = Math.max(0, val + ridge)
+
+  // 登录卡右侧中心区域轻微压平地形，保障表单与按钮视觉清爽可读
+  const cdx = (nx - 0.72) / 0.19
+  const cdy = (ny - 0.5) / 0.34
+  const cardMask = Math.exp(-(cdx * cdx + cdy * cdy))
+  return val * (1 - cardMask * 0.62)
+}
+
+function interp(v1: number, v2: number, level: number): number {
+  const diff = v2 - v1
+  if (Math.abs(diff) < 1e-6) return 0.5
+  return Math.max(0, Math.min(1, (level - v1) / diff))
+}
+
+/** Marching Squares 提取平滑等高线，仅在尺寸变化时计算一次 */
+function buildContours() {
+  contours = []
+  if (width < 40 || height < 40) return
+
+  const cellSize = width < 768 ? 22 : 18
+  const cols = Math.ceil(width / cellSize)
+  const rows = Math.ceil(height / cellSize)
+  const grid = new Float32Array((cols + 1) * (rows + 1))
+
+  let maxVal = 0.001
+  for (let r = 0; r <= rows; r++) {
+    const y = r * cellSize
+    const ny = y / height
+    for (let c = 0; c <= cols; c++) {
+      const x = c * cellSize
+      const nx = x / width
+      const v = sampleElevation(nx, ny)
+      grid[r * (cols + 1) + c] = v
+      if (v > maxVal) maxVal = v
+    }
+  }
+
+  const numLevels = 12
+  const levels: ContourLevel[] = []
+  for (let i = 1; i <= numLevels; i++) {
+    const ratio = i / (numLevels + 1)
+    levels.push({
+      level: ratio * maxVal * 0.96,
+      isIndex: i % 3 === 0,
+      ratio,
+      segments: [],
+    })
+  }
+
+  const stride = cols + 1
+  for (const cl of levels) {
+    const lv = cl.level
+    const segs = cl.segments
+    for (let r = 0; r < rows; r++) {
+      const y0 = r * cellSize
+      const y1 = y0 + cellSize
+      for (let c = 0; c < cols; c++) {
+        const x0 = c * cellSize
+        const x1 = x0 + cellSize
+        const vTL = grid[r * stride + c]
+        const vTR = grid[r * stride + c + 1]
+        const vBR = grid[(r + 1) * stride + c + 1]
+        const vBL = grid[(r + 1) * stride + c]
+
+        const mask =
+          (vTL >= lv ? 8 : 0) |
+          (vTR >= lv ? 4 : 0) |
+          (vBR >= lv ? 2 : 0) |
+          (vBL >= lv ? 1 : 0)
+
+        if (mask === 0 || mask === 15) continue
+
+        const topX = x0 + interp(vTL, vTR, lv) * cellSize
+        const rightY = y0 + interp(vTR, vBR, lv) * cellSize
+        const bottomX = x0 + interp(vBL, vBR, lv) * cellSize
+        const leftY = y0 + interp(vTL, vBL, lv) * cellSize
+
+        switch (mask) {
+          case 1:
+          case 14:
+            segs.push({ x1: x0, y1: leftY, x2: bottomX, y2: y1 })
+            break
+          case 2:
+          case 13:
+            segs.push({ x1: bottomX, y1: y1, x2: x1, y2: rightY })
+            break
+          case 3:
+          case 12:
+            segs.push({ x1: x0, y1: leftY, x2: x1, y2: rightY })
+            break
+          case 4:
+          case 11:
+            segs.push({ x1: topX, y1: y0, x2: x1, y2: rightY })
+            break
+          case 5:
+            segs.push({ x1: x0, y1: leftY, x2: topX, y2: y0 })
+            segs.push({ x1: bottomX, y1: y1, x2: x1, y2: rightY })
+            break
+          case 6:
+          case 9:
+            segs.push({ x1: topX, y1: y0, x2: bottomX, y2: y1 })
+            break
+          case 7:
+          case 8:
+            segs.push({ x1: x0, y1: leftY, x2: topX, y2: y0 })
+            break
+          case 10:
+            segs.push({ x1: topX, y1: y0, x2: x1, y2: rightY })
+            segs.push({ x1: x0, y1: leftY, x2: bottomX, y2: y1 })
+            break
+        }
+      }
+    }
+  }
+
+  contours = levels
+}
+
+function getMercatorTile(nx: number, ny: number, z = 12): TileInfo {
+  const lon = LON_MIN + nx * (LON_MAX - LON_MIN)
+  const lat = LAT_MAX - ny * (LAT_MAX - LAT_MIN)
+  const n = 2 ** z
+  const latRad = (lat * Math.PI) / 180
+  const tileX = Math.floor(((lon + 180) / 360) * n)
+  const tileY = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n,
+  )
+  const tilePx = width < 768 ? 84 : 112
+  return {
+    col: Math.floor((nx * width) / tilePx),
+    row: Math.floor((ny * height) / tilePx),
+    tileX,
+    tileY,
+    z,
+  }
+}
+
+/** 卫星星下点弧线轨迹（二次贝塞尔曲线） */
+function getOrbitPoint(t: number): { x: number; y: number } {
+  const p0 = { x: -width * 0.04, y: height * 0.78 }
+  const p1 = { x: width * 0.44, y: height * 0.06 }
+  const p2 = { x: width * 1.05, y: height * 0.36 }
+  const inv = 1 - t
+  return {
+    x: inv * inv * p0.x + 2 * inv * t * p1.x + t * t * p2.x,
+    y: inv * inv * p0.y + 2 * inv * t * p1.y + t * t * p2.y,
+  }
+}
+
+function drawFrame() {
+  const canvas = canvasRef.value
+  if (!canvas || width <= 0 || height <= 0) return
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+
+  const light = isLight.value
+  const active = lastActiveLayer
+  const emph = layerEmphasis
+
+  // 1. 基础底色（制图纸浅灰蓝 / 深海黑曜蓝）
+  ctx.fillStyle = light ? '#eef3f9' : '#060c18'
+  ctx.fillRect(0, 0, width, height)
+
+  // 2. 分层设色地形晕染
+  for (const p of PEAKS) {
+    const px = p.nx * width
+    const py = p.ny * height
+    const rad = Math.max(p.sx * width, p.sy * height) * 1.35
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, rad)
+    const boost = active === 'terrain' ? 1 + emph * 0.65 : 1
+    if (light) {
+      grad.addColorStop(0, `rgba(14, 116, 144, ${(0.075 * p.h * boost).toFixed(4)})`)
+      grad.addColorStop(0.55, `rgba(51, 102, 153, ${(0.032 * p.h * boost).toFixed(4)})`)
+      grad.addColorStop(1, 'rgba(238, 243, 249, 0)')
+    } else {
+      grad.addColorStop(0, `rgba(20, 184, 166, ${(0.11 * p.h * boost).toFixed(4)})`)
+      grad.addColorStop(0.52, `rgba(14, 116, 144, ${(0.055 * p.h * boost).toFixed(4)})`)
+      grad.addColorStop(1, 'rgba(6, 12, 24, 0)')
+    }
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, width, height)
+  }
+
+  // 3. 经纬网格与交点十字丝
+  const tilePx = width < 768 ? 84 : 112
+  const cols = Math.ceil(width / tilePx)
+  const rows = Math.ceil(height / tilePx)
+  const imageryBoost = active === 'imagery' ? emph : 0
+
+  if (imageryBoost > 0.02) {
+    ctx.save()
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if ((r + c) % 2 !== 0) continue
+        ctx.fillStyle = light
+          ? `rgba(29, 78, 216, ${(0.038 * imageryBoost).toFixed(4)})`
+          : `rgba(56, 189, 248, ${(0.042 * imageryBoost).toFixed(4)})`
+        ctx.fillRect(c * tilePx, r * tilePx, tilePx, tilePx)
+      }
+    }
+    ctx.restore()
+  }
+
+  ctx.beginPath()
+  for (let c = 1; c < cols; c++) {
+    const x = c * tilePx
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, height)
+  }
+  for (let r = 1; r < rows; r++) {
+    const y = r * tilePx
+    ctx.moveTo(0, y)
+    ctx.lineTo(width, y)
+  }
+  ctx.strokeStyle = light
+    ? `rgba(71, 85, 105, ${(0.075 + imageryBoost * 0.08).toFixed(3)})`
+    : `rgba(148, 163, 184, ${(0.065 + imageryBoost * 0.08).toFixed(3)})`
+  ctx.lineWidth = 0.75
+  ctx.stroke()
+
+  // 网格交点十字刻度
+  const tick = 3.5
+  ctx.beginPath()
+  for (let c = 1; c < cols; c++) {
+    for (let r = 1; r < rows; r++) {
+      const x = c * tilePx
+      const y = r * tilePx
+      ctx.moveTo(x - tick, y)
+      ctx.lineTo(x + tick, y)
+      ctx.moveTo(x, y - tick)
+      ctx.lineTo(x, y + tick)
+    }
+  }
+  ctx.strokeStyle = light ? 'rgba(51, 65, 85, 0.16)' : 'rgba(56, 189, 248, 0.16)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+
+  // 4. Marching Squares 地形等高线（首曲线 + 加粗计曲线 + 柔和地形扫掠波）
+  const terrainBoost = active === 'terrain' ? emph : 0
+  const waveBandCenter = contourWavePhase * (width * 1.45) - width * 0.22
+  const waveBandWidth = Math.max(140, width * 0.16)
+  for (const cl of contours) {
+    if (cl.segments.length === 0) continue
+    ctx.beginPath()
+    for (const s of cl.segments) {
+      ctx.moveTo(s.x1, s.y1)
+      ctx.lineTo(s.x2, s.y2)
+    }
+    if (light) {
+      const baseAlpha = cl.isIndex ? 0.24 + cl.ratio * 0.14 : 0.1 + cl.ratio * 0.08
+      const alpha = Math.min(0.62, baseAlpha + terrainBoost * 0.18)
+      ctx.strokeStyle = cl.isIndex
+        ? `rgba(15, 118, 110, ${alpha.toFixed(3)})`
+        : `rgba(71, 107, 138, ${alpha.toFixed(3)})`
+    } else {
+      const baseAlpha = cl.isIndex ? 0.26 + cl.ratio * 0.14 : 0.095 + cl.ratio * 0.075
+      const alpha = Math.min(0.68, baseAlpha + terrainBoost * 0.2)
+      ctx.strokeStyle = cl.isIndex
+        ? `rgba(45, 212, 191, ${alpha.toFixed(3)})`
+        : `rgba(56, 189, 248, ${alpha.toFixed(3)})`
+    }
+    ctx.lineWidth = cl.isIndex ? 1.25 : 0.72
+    ctx.stroke()
+
+    // 计曲线上的斜向雷达高光扫掠带（仅非减少动效时绘制）
+    if (!reducedMotion && cl.isIndex) {
+      ctx.save()
+      ctx.beginPath()
+      for (const s of cl.segments) {
+        const proj = s.x1 * 0.85 + s.y1 * 0.35
+        const dist = Math.abs(proj - waveBandCenter)
+        if (dist < waveBandWidth) {
+          ctx.moveTo(s.x1, s.y1)
+          ctx.lineTo(s.x2, s.y2)
+        }
+      }
+      ctx.strokeStyle = light
+        ? `rgba(37, 99, 235, ${(0.18 + terrainBoost * 0.16).toFixed(3)})`
+        : `rgba(0, 229, 255, ${(0.28 + terrainBoost * 0.18).toFixed(3)})`
+      ctx.lineWidth = 1.65
+      ctx.stroke()
+      ctx.restore()
+    }
+  }
+
+  // 4.5 左上主山峰 SAR 地形雷达测距环与旋转扫描光束
+  {
+    const rx = PEAKS[0].nx * width
+    const ry = PEAKS[0].ny * height
+    const maxR = Math.min(width, height) * 0.34
+    ctx.save()
+    ctx.translate(rx, ry)
+
+    const rings = [0.38, 0.7, 1.0]
+    for (let i = 0; i < rings.length; i++) {
+      const r = maxR * rings[i]
+      ctx.beginPath()
+      ctx.arc(0, 0, r, 0, Math.PI * 2)
+      ctx.strokeStyle = light
+        ? i === 1
+          ? 'rgba(15, 118, 110, 0.14)'
+          : 'rgba(37, 99, 235, 0.1)'
+        : i === 1
+          ? 'rgba(45, 212, 191, 0.15)'
+          : 'rgba(0, 229, 255, 0.09)'
+      ctx.lineWidth = i === 1 ? 1.05 : 0.85
+      ctx.setLineDash(i === 2 ? [4, 9] : [])
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+
+    // 旋转扇形扫描光束
+    ctx.rotate(radarAngle)
+    const sweep = ctx.createRadialGradient(0, 0, 0, 0, 0, maxR)
+    if (light) {
+      sweep.addColorStop(0, 'rgba(15, 118, 110, 0.01)')
+      sweep.addColorStop(1, 'rgba(37, 99, 235, 0.085)')
+    } else {
+      sweep.addColorStop(0, 'rgba(45, 212, 191, 0.015)')
+      sweep.addColorStop(1, 'rgba(0, 229, 255, 0.11)')
+    }
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.arc(0, 0, maxR, -0.36, 0)
+    ctx.closePath()
+    ctx.fillStyle = sweep
+    ctx.fill()
+
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.lineTo(maxR, 0)
+    ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.28)' : 'rgba(0, 229, 255, 0.36)'
+    ctx.lineWidth = 1.15
+    ctx.stroke()
+
+    // 外圈短弧刻度装饰
+    ctx.beginPath()
+    ctx.arc(0, 0, maxR * 0.7, 0.6, 1.35)
+    ctx.strokeStyle = light ? 'rgba(15, 118, 110, 0.32)' : 'rgba(45, 212, 191, 0.35)'
+    ctx.lineWidth = 1.7
+    ctx.stroke()
+
+    ctx.restore()
+  }
+
+  // 5. 悬停联动：重力异常同心等值线
+  if (active === 'gravity' && emph > 0.02) {
+    const gx = PEAKS[0].nx * width
+    const gy = PEAKS[0].ny * height
+    ctx.save()
+    ctx.setLineDash([5, 5])
+    for (let i = 1; i <= 5; i++) {
+      ctx.beginPath()
+      ctx.ellipse(gx, gy, i * 44, i * 32, -0.35, 0, Math.PI * 2)
+      ctx.strokeStyle = light
+        ? `rgba(217, 119, 6, ${(0.18 + (1 - i / 6) * 0.24) * emph})`
+        : `rgba(251, 191, 36, ${(0.22 + (1 - i / 6) * 0.28) * emph})`
+      ctx.lineWidth = i % 2 === 0 ? 1.3 : 0.9
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // 6. 悬停联动：地质地层倾角剖面线
+  if (active === 'geology' && emph > 0.02) {
+    ctx.save()
+    const startX = width * 0.06
+    const startY = height * 0.56
+    const endX = width * 0.44
+    const endY = height * 0.24
+    ctx.beginPath()
+    ctx.moveTo(startX, startY)
+    ctx.lineTo(endX, endY)
+    ctx.strokeStyle = light
+      ? `rgba(190, 18, 60, ${0.42 * emph})`
+      : `rgba(251, 113, 133, ${0.48 * emph})`
+    ctx.lineWidth = 1.4
+    ctx.setLineDash([8, 4])
+    ctx.stroke()
+    ctx.setLineDash([])
+    for (let i = 1; i <= 8; i++) {
+      const f = i / 9
+      const x = startX + (endX - startX) * f
+      const y = startY + (endY - startY) * f
+      ctx.beginPath()
+      ctx.moveTo(x - 6, y - 6)
+      ctx.lineTo(x + 6, y + 6)
+      ctx.strokeStyle = light
+        ? `rgba(190, 18, 60, ${0.32 * emph})`
+        : `rgba(251, 113, 133, ${0.38 * emph})`
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // 7. 悬停联动：三维建筑/模型等轴测轮廓足迹
+  if (active === 'model3d' && emph > 0.02) {
+    const anchors = [
+      { x: width * 0.22, y: height * 0.42, w: 32, h: 18, z: 28 },
+      { x: width * 0.27, y: height * 0.46, w: 22, h: 12, z: 42 },
+      { x: width * 0.36, y: height * 0.68, w: 28, h: 16, z: 22 },
+    ]
+    ctx.save()
+    ctx.strokeStyle = light
+      ? `rgba(37, 99, 235, ${0.48 * emph})`
+      : `rgba(129, 140, 248, ${0.58 * emph})`
+    ctx.fillStyle = light
+      ? `rgba(37, 99, 235, ${0.08 * emph})`
+      : `rgba(99, 102, 241, ${0.14 * emph})`
+    ctx.lineWidth = 1.1
+    for (const a of anchors) {
+      // 顶面
+      ctx.beginPath()
+      ctx.moveTo(a.x, a.y - a.z - a.h)
+      ctx.lineTo(a.x + a.w, a.y - a.z)
+      ctx.lineTo(a.x, a.y - a.z + a.h)
+      ctx.lineTo(a.x - a.w, a.y - a.z)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+      // 竖直棱线
+      ctx.beginPath()
+      ctx.moveTo(a.x - a.w, a.y - a.z)
+      ctx.lineTo(a.x - a.w, a.y)
+      ctx.lineTo(a.x, a.y + a.h)
+      ctx.lineTo(a.x + a.w, a.y)
+      ctx.lineTo(a.x + a.w, a.y - a.z)
+      ctx.moveTo(a.x, a.y - a.z + a.h)
+      ctx.lineTo(a.x, a.y + a.h)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // 8. 测绘三角网虚线与流淌信号脉冲
+  const vectorBoost = active === 'vector' ? emph : 0
+  ctx.save()
+  ctx.setLineDash([4, 6])
+  ctx.beginPath()
+  for (const [i, j] of TRIANGULATION_EDGES) {
+    const a = CONTROL_POINTS[i]
+    const b = CONTROL_POINTS[j]
+    ctx.moveTo(a.nx * width, a.ny * height)
+    ctx.lineTo(b.nx * width, b.ny * height)
+  }
+  ctx.strokeStyle = light
+    ? `rgba(37, 99, 235, ${(0.15 + vectorBoost * 0.34).toFixed(3)})`
+    : `rgba(56, 189, 248, ${(0.14 + vectorBoost * 0.36).toFixed(3)})`
+  ctx.lineWidth = 0.85 + vectorBoost * 0.55
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  if (!reducedMotion) {
+    for (const pulse of EDGE_PULSES) {
+      const [i, j] = TRIANGULATION_EDGES[pulse.edgeIdx]
+      const a = CONTROL_POINTS[i]
+      const b = CONTROL_POINTS[j]
+      const t = (pulseClock * pulse.speed + pulse.offset) % 1
+      const px = (a.nx + (b.nx - a.nx) * t) * width
+      const py = (a.ny + (b.ny - a.ny) * t) * height
+      const fade = Math.sin(t * Math.PI)
+      const tailT = Math.max(0, t - 0.08)
+      const tx = (a.nx + (b.nx - a.nx) * tailT) * width
+      const ty = (a.ny + (b.ny - a.ny) * tailT) * height
+
+      const grad = ctx.createLinearGradient(tx, ty, px, py)
+      grad.addColorStop(0, light ? 'rgba(37,99,235,0)' : 'rgba(0,229,255,0)')
+      grad.addColorStop(
+        1,
+        light
+          ? `rgba(37,99,235,${(0.45 * fade + vectorBoost * 0.35).toFixed(3)})`
+          : `rgba(0,229,255,${(0.6 * fade + vectorBoost * 0.3).toFixed(3)})`,
+      )
+      ctx.beginPath()
+      ctx.moveTo(tx, ty)
+      ctx.lineTo(px, py)
+      ctx.strokeStyle = grad
+      ctx.lineWidth = 1.6 + vectorBoost * 0.8
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(px, py, 2.1 + vectorBoost * 0.8, 0, Math.PI * 2)
+      ctx.fillStyle = light
+        ? `rgba(37,99,235,${(0.65 * fade + vectorBoost * 0.3).toFixed(3)})`
+        : `rgba(103,232,249,${(0.8 * fade + vectorBoost * 0.2).toFixed(3)})`
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+
+  // 9. 大地控制点、周期声呐波纹与山峰高程注记
+  ctx.save()
+  ctx.font = '500 10px "JetBrains Mono", "Fira Code", monospace'
+  ctx.textBaseline = 'middle'
+  for (let idx = 0; idx < CONTROL_POINTS.length; idx++) {
+    const cp = CONTROL_POINTS[idx]
+    const x = cp.nx * width
+    const y = cp.ny * height
+    const isPeak = cp.kind === 'peak'
+    const pointColor = light
+      ? isPeak
+        ? 'rgba(15, 118, 110, 0.72)'
+        : 'rgba(180, 83, 9, 0.65)'
+      : isPeak
+        ? 'rgba(45, 212, 191, 0.78)'
+        : 'rgba(251, 191, 36, 0.72)'
+
+    // 交错声呐扩散环
+    if (!reducedMotion) {
+      const wave = (pulseClock * 0.36 + idx * 0.27) % 1
+      const ringR = 5 + wave * (isPeak ? 22 : 16)
+      const ringAlpha = (1 - wave) * (light ? 0.26 : 0.32) * (1 + vectorBoost * 0.5)
+      ctx.beginPath()
+      ctx.arc(x, y, ringR, 0, Math.PI * 2)
+      ctx.strokeStyle = light
+        ? isPeak
+          ? `rgba(15, 118, 110, ${ringAlpha.toFixed(3)})`
+          : `rgba(180, 83, 9, ${ringAlpha.toFixed(3)})`
+        : isPeak
+          ? `rgba(45, 212, 191, ${ringAlpha.toFixed(3)})`
+          : `rgba(251, 191, 36, ${ringAlpha.toFixed(3)})`
+      ctx.lineWidth = 0.9
+      ctx.stroke()
+    }
+
+    if (isPeak) {
+      const r = 4.2 + vectorBoost * 1.4
+      ctx.beginPath()
+      ctx.moveTo(x, y - r)
+      ctx.lineTo(x + r * 0.92, y + r * 0.75)
+      ctx.lineTo(x - r * 0.92, y + r * 0.75)
+      ctx.closePath()
+      ctx.fillStyle = pointColor
+      ctx.fill()
+    } else {
+      ctx.beginPath()
+      ctx.arc(x, y, 2.6 + vectorBoost * 1.2, 0, Math.PI * 2)
+      ctx.fillStyle = light ? '#eef3f9' : '#060c18'
+      ctx.fill()
+      ctx.strokeStyle = pointColor
+      ctx.lineWidth = 1.3
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, 0.9, 0, Math.PI * 2)
+      ctx.fillStyle = pointColor
+      ctx.fill()
+    }
+
+    ctx.fillStyle = light
+      ? `rgba(51, 65, 85, ${(0.56 + vectorBoost * 0.28).toFixed(2)})`
+      : `rgba(203, 213, 225, ${(0.52 + vectorBoost * 0.3).toFixed(2)})`
+    ctx.fillText(cp.label, x + 8, y + 0.5)
+  }
+  ctx.restore()
+
+  // 10. 卫星轨道弧线、渐变尾迹与星下点脉冲
+  ctx.save()
+  ctx.beginPath()
+  const steps = 48
+  for (let i = 0; i <= steps; i++) {
+    const pt = getOrbitPoint(i / steps)
+    if (i === 0) ctx.moveTo(pt.x, pt.y)
+    else ctx.lineTo(pt.x, pt.y)
+  }
+  ctx.setLineDash([6, 8])
+  ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.2)' : 'rgba(56, 189, 248, 0.2)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  // 卫星渐变弧线尾迹
+  const trailSpan = 0.14
+  const trailSegs = 16
+  for (let i = 0; i < trailSegs; i++) {
+    const t0 = satProgress - trailSpan * (1 - i / trailSegs)
+    const t1 = satProgress - trailSpan * (1 - (i + 1) / trailSegs)
+    if (t1 < 0) continue
+    const p0 = getOrbitPoint(Math.max(0, t0))
+    const p1 = getOrbitPoint(Math.max(0, t1))
+    const a = ((i + 1) / trailSegs) * (light ? 0.55 : 0.7)
+    ctx.beginPath()
+    ctx.moveTo(p0.x, p0.y)
+    ctx.lineTo(p1.x, p1.y)
+    ctx.strokeStyle = light
+      ? `rgba(37, 99, 235, ${a.toFixed(3)})`
+      : `rgba(34, 211, 238, ${a.toFixed(3)})`
+    ctx.lineWidth = 1.6
+    ctx.stroke()
+  }
+
+  const sat = getOrbitPoint(satProgress)
+  // 周期性星下点扫描波纹
+  if (!reducedMotion) {
+    const satWave = (pulseClock * 0.55) % 1
+    ctx.beginPath()
+    ctx.arc(sat.x, sat.y, 10 + satWave * 24, 0, Math.PI * 2)
+    ctx.strokeStyle = light
+      ? `rgba(37, 99, 235, ${((1 - satWave) * 0.34).toFixed(3)})`
+      : `rgba(0, 229, 255, ${((1 - satWave) * 0.4).toFixed(3)})`
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+  }
+  // 外圈星下点扫描环
+  ctx.beginPath()
+  ctx.arc(sat.x, sat.y, 13, 0, Math.PI * 2)
+  ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.24)' : 'rgba(0, 229, 255, 0.28)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  // 核心卫星点
+  ctx.beginPath()
+  ctx.arc(sat.x, sat.y, 3.2, 0, Math.PI * 2)
+  ctx.fillStyle = light ? '#2563eb' : '#22d3ee'
+  ctx.fill()
+  ctx.font = '500 9.5px "JetBrains Mono", "Fira Code", monospace'
+  ctx.fillStyle = light ? 'rgba(30, 64, 175, 0.66)' : 'rgba(103, 232, 249, 0.68)'
+  ctx.fillText('SAT-02', sat.x + 17, sat.y + 3)
+  ctx.restore()
+
+  // 11. 桌面端光标所在地图瓦片格网高亮（平滑淡入与十字瞄准短线）
+  if (pointer.alpha > 0.02 && width >= 1024) {
+    const pAlpha = pointer.alpha
+    const nx = Math.max(0, Math.min(1, pointer.smoothX / width))
+    const ny = Math.max(0, Math.min(1, pointer.smoothY / height))
+    const tile = getMercatorTile(nx, ny, 12)
+    const tx = tile.col * tilePx
+    const ty = tile.row * tilePx
+    const cLen = 10
+
+    ctx.save()
+    ctx.globalAlpha = pAlpha
+    ctx.fillStyle = light ? 'rgba(37, 99, 235, 0.045)' : 'rgba(0, 229, 255, 0.05)'
+    ctx.fillRect(tx, ty, tilePx, tilePx)
+
+    ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.44)' : 'rgba(0, 229, 255, 0.48)'
+    ctx.lineWidth = 1.25
+    ctx.beginPath()
+    // 四角定位框
+    ctx.moveTo(tx, ty + cLen)
+    ctx.lineTo(tx, ty)
+    ctx.lineTo(tx + cLen, ty)
+    ctx.moveTo(tx + tilePx - cLen, ty)
+    ctx.lineTo(tx + tilePx, ty)
+    ctx.lineTo(tx + tilePx, ty + cLen)
+    ctx.moveTo(tx + tilePx, ty + tilePx - cLen)
+    ctx.lineTo(tx + tilePx, ty + tilePx)
+    ctx.lineTo(tx + tilePx - cLen, ty + tilePx)
+    ctx.moveTo(tx + cLen, ty + tilePx)
+    ctx.lineTo(tx, ty + tilePx)
+    ctx.lineTo(tx, ty + tilePx - cLen)
+    ctx.stroke()
+
+    // 光标微弱十字瞄准线
+    ctx.beginPath()
+    ctx.moveTo(pointer.smoothX - 10, pointer.smoothY)
+    ctx.lineTo(pointer.smoothX + 10, pointer.smoothY)
+    ctx.moveTo(pointer.smoothX, pointer.smoothY - 10)
+    ctx.lineTo(pointer.smoothX, pointer.smoothY + 10)
+    ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.25)' : 'rgba(0, 229, 255, 0.3)'
+    ctx.lineWidth = 0.85
+    ctx.stroke()
+
+    ctx.font = '500 9.5px "JetBrains Mono", "Fira Code", monospace'
+    ctx.fillStyle = light ? 'rgba(30, 64, 175, 0.7)' : 'rgba(103, 232, 249, 0.74)'
+    ctx.fillText(`Z${tile.z} · ${tile.tileX}/${tile.tileY}`, tx + 6, ty + 14)
+    ctx.restore()
+  }
+}
+
+function resize() {
+  const canvas = canvasRef.value
+  if (!canvas) return
+  const rect = canvas.getBoundingClientRect()
+  const nextW = Math.max(1, Math.round(rect.width))
+  const nextH = Math.max(1, Math.round(rect.height))
+  if (nextW === width && nextH === height) return
+  width = nextW
+  height = nextH
+  dpr = Math.min(window.devicePixelRatio || 1, 2)
+  canvas.width = Math.round(width * dpr)
+  canvas.height = Math.round(height * dpr)
+  const ctx = canvas.getContext('2d')
+  ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
+  buildContours()
+  drawFrame()
+}
+
+function tick(now: number) {
+  if (!lastTime) lastTime = now
+  const dt = Math.min(0.05, (now - lastTime) / 1000)
+  lastTime = now
+
+  if (!reducedMotion && !document.hidden) {
+    satProgress = (satProgress + dt * 0.028) % 1
+    radarAngle = (radarAngle + dt * 0.34) % (Math.PI * 2)
+    contourWavePhase = (contourWavePhase + dt * 0.095) % 1
+    pulseClock += dt
+  }
+
+  // 光标瓦片框平滑跟随与淡入淡出
+  const targetAlpha = pointer.active ? 1 : 0
+  pointer.alpha += (targetAlpha - pointer.alpha) * Math.min(1, dt * 8)
+  if (pointer.active) {
+    if (pointer.smoothX < -1000) {
+      pointer.smoothX = pointer.x
+      pointer.smoothY = pointer.y
+    } else {
+      const follow = Math.min(1, dt * 14)
+      pointer.smoothX += (pointer.x - pointer.smoothX) * follow
+      pointer.smoothY += (pointer.y - pointer.smoothY) * follow
+    }
+  }
+
+  // 平滑插值图例悬停高亮强度
+  const targetEmph = props.activeLayer ? 1 : 0
+  if (props.activeLayer) {
+    lastActiveLayer = props.activeLayer
+  }
+  layerEmphasis += (targetEmph - layerEmphasis) * Math.min(1, dt * 8)
+  if (targetEmph === 0 && layerEmphasis < 0.01) {
+    layerEmphasis = 0
+    lastActiveLayer = null
+  }
+
+  drawFrame()
+  rafId = window.requestAnimationFrame(tick)
+}
+
+function startLoop() {
+  stopLoop()
+  lastTime = 0
+  if (reducedMotion || document.hidden) {
+    if (props.activeLayer) {
+      lastActiveLayer = props.activeLayer
+      layerEmphasis = 1
+    } else {
+      lastActiveLayer = null
+      layerEmphasis = 0
+    }
+    drawFrame()
+    return
+  }
+  rafId = window.requestAnimationFrame(tick)
+}
+
+function stopLoop() {
+  if (rafId) {
+    window.cancelAnimationFrame(rafId)
+    rafId = 0
+  }
+}
+
+function handlePointerMove(e: PointerEvent) {
+  const canvas = canvasRef.value
+  if (!canvas) return
+  const rect = canvas.getBoundingClientRect()
+  pointer.x = e.clientX - rect.left
+  pointer.y = e.clientY - rect.top
+  pointer.active =
+    pointer.x >= 0 && pointer.y >= 0 && pointer.x <= rect.width && pointer.y <= rect.height
+  if (reducedMotion) {
+    pointer.smoothX = pointer.x
+    pointer.smoothY = pointer.y
+    pointer.alpha = pointer.active ? 1 : 0
+    drawFrame()
+  }
+}
+
+function handlePointerLeave() {
+  pointer.active = false
+  if (reducedMotion) {
+    pointer.alpha = 0
+    drawFrame()
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) stopLoop()
+  else startLoop()
+}
+
+function handleMotionChange(e: MediaQueryListEvent) {
+  reducedMotion = e.matches
+  startLoop()
+}
+
+watch(
+  () => [isLight.value, props.activeLayer] as const,
+  () => {
+    if (reducedMotion || !rafId) {
+      lastActiveLayer = props.activeLayer
+      layerEmphasis = props.activeLayer ? 1 : 0
+      drawFrame()
+    }
+  },
+)
+
+onMounted(() => {
+  if (typeof window === 'undefined') return
+  mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  reducedMotion = mediaQuery.matches
+  mediaQuery.addEventListener('change', handleMotionChange)
+  resize()
+  if (typeof ResizeObserver !== 'undefined' && canvasRef.value?.parentElement) {
+    resizeObserver = new ResizeObserver(resize)
+    resizeObserver.observe(canvasRef.value.parentElement)
+  } else {
+    window.addEventListener('resize', resize)
+  }
+  window.addEventListener('pointermove', handlePointerMove, { passive: true })
+  document.addEventListener('pointerleave', handlePointerLeave)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  startLoop()
+})
+
+onBeforeUnmount(() => {
+  stopLoop()
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  window.removeEventListener('resize', resize)
+  mediaQuery?.removeEventListener('change', handleMotionChange)
+  window.removeEventListener('pointermove', handlePointerMove)
+  document.removeEventListener('pointerleave', handlePointerLeave)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+})
+</script>
+
+<template>
+  <canvas ref="canvasRef" class="geo-backdrop-canvas" aria-hidden="true" />
+</template>
+
+<style scoped>
+.geo-backdrop-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+</style>
