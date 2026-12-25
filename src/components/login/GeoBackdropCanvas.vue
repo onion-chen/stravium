@@ -1587,11 +1587,76 @@ function drawFrame() {
       ],
     )
 
-    // 次建筑群：宽屏置于右侧开阔翼区，窄屏置于底部中央空隙，零遮挡
+    // 新增：底部中央紧凑建筑群（全桌面尺寸安全空隙，低矮体块避免触碰卡片）
+    drawCluster(
+      width * 0.55,
+      height * 0.89,
+      [
+        { dx: -30, dy: -6, w: 16, h: 24 },
+        { dx: 0, dy: -10, w: 19, h: 38, hero: true },
+        { dx: 28, dy: -4, w: 15, h: 28 },
+        { dx: -6, dy: 12, w: 17, h: 20 },
+      ],
+      62,
+      30,
+      54,
+      [{ dx: 0, dy: -56 * extrude, text: 'H 48m' }],
+    )
+
+    // 宽屏左右开阔翼区多组形态各异建筑群（严格保持垂直与水平间距，零压盖）
     if (hasWings) {
+      // 左翼中上：阶梯地标塔楼 + 裙楼 + 配楼
+      drawCluster(
+        stageLeft * 0.48,
+        height * 0.35,
+        [
+          { dx: -40, dy: -12, w: 20, h: 48 },
+          { dx: 28, dy: -14, w: 22, h: 66 },
+          { dx: -4, dy: 2, w: 28, h: 102, hero: true },
+          { dx: -32, dy: 22, w: 22, h: 30 },
+          { dx: 34, dy: 20, w: 18, h: 44 },
+        ],
+        84,
+        48,
+        122,
+        [{ dx: -4, dy: -132 * extrude, text: 'H 112m' }],
+      )
+
+      // 左翼中下：错落园区低密体块
+      drawCluster(
+        stageLeft * 0.52,
+        height * 0.78,
+        [
+          { dx: -38, dy: -8, w: 22, h: 32 },
+          { dx: 18, dy: -12, w: 20, h: 50, hero: true },
+          { dx: -10, dy: 14, w: 24, h: 38 },
+          { dx: 34, dy: 12, w: 18, h: 26 },
+        ],
+        78,
+        40,
+        68,
+        [{ dx: 18, dy: -76 * extrude, text: 'H 54m' }],
+      )
+
+      // 右翼上方：双子瘦高塔楼群（与下方 H 86m 建筑群保持充足垂直间距）
+      drawCluster(
+        stageRight + wingW * 0.56,
+        height * 0.25,
+        [
+          { dx: -22, dy: -8, w: 19, h: 86, hero: true },
+          { dx: 22, dy: -4, w: 19, h: 72 },
+          { dx: 0, dy: 16, w: 28, h: 26 },
+        ],
+        66,
+        36,
+        106,
+        [{ dx: -22, dy: -116 * extrude, text: 'H 96m' }],
+      )
+
+      // 右翼中下：原有辅助建筑群（略微下移拉开与上方双塔间距）
       drawCluster(
         stageRight + wingW * 0.52,
-        height * 0.62,
+        height * 0.68,
         [
           { dx: -36, dy: -12, w: 20, h: 44 },
           { dx: 30, dy: -10, w: 24, h: 74, hero: true },
@@ -1601,20 +1666,6 @@ function drawFrame() {
         42,
         96,
         [{ dx: 30, dy: -108 * extrude, text: 'H 86m' }],
-      )
-    } else {
-      drawCluster(
-        width * 0.52,
-        height * 0.89,
-        [
-          { dx: -28, dy: -8, w: 16, h: 30 },
-          { dx: 24, dy: -6, w: 18, h: 48, hero: true },
-          { dx: -2, dy: 10, w: 20, h: 36 },
-        ],
-        60,
-        32,
-        66,
-        [{ dx: 24, dy: -74 * extrude, text: 'H 86m' }],
       )
     }
 
@@ -1694,7 +1745,50 @@ function drawFrame() {
       }
     }
 
-    // 8.1 矢量干线 / 水系折线网络
+    // 8.05 带洞多边形（Polygon with Hole / 岛洞环带，evenodd 填充规则）
+    {
+      const holeCx = hasWings ? stageLeft * 0.48 : width * 0.14
+      const holeCy = hasWings ? height * 0.34 : height * 0.32
+      const hr = Math.min(width, height) * 0.085
+      const outer: Array<[number, number]> = [
+        [holeCx - hr * 1.15, holeCy - hr * 0.55],
+        [holeCx - hr * 0.15, holeCy - hr * 1.05],
+        [holeCx + hr * 1.05, holeCy - hr * 0.6],
+        [holeCx + hr * 1.1, holeCy + hr * 0.55],
+        [holeCx + hr * 0.1, holeCy + hr * 0.98],
+        [holeCx - hr * 0.98, holeCy + hr * 0.65],
+      ]
+      const inner: Array<[number, number]> = [
+        [holeCx - hr * 0.42, holeCy - hr * 0.25],
+        [holeCx + hr * 0.38, holeCy - hr * 0.32],
+        [holeCx + hr * 0.45, holeCy + hr * 0.32],
+        [holeCx - hr * 0.35, holeCy + hr * 0.36],
+      ]
+
+      ctx.beginPath()
+      outer.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+      ctx.closePath()
+      inner.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+      ctx.closePath()
+      ctx.fillStyle = light ? 'rgba(13, 148, 136, 0.15)' : 'rgba(45, 212, 191, 0.16)'
+      ctx.fill('evenodd')
+      ctx.strokeStyle = light ? 'rgba(15, 118, 110, 0.72)' : 'rgba(45, 212, 191, 0.78)'
+      ctx.lineWidth = 1.45
+      ctx.stroke()
+
+      // 内外环顶点节点
+      for (const [x, y] of [...outer, ...inner]) {
+        ctx.beginPath()
+        ctx.arc(x, y, 2.5, 0, Math.PI * 2)
+        ctx.fillStyle = light ? '#eef3f9' : '#060c18'
+        ctx.fill()
+        ctx.strokeStyle = light ? '#0f766e' : '#2dd4bf'
+        ctx.lineWidth = 1.3
+        ctx.stroke()
+      }
+    }
+
+    // 8.1 矢量干线 / 平滑贝塞尔水系与带方向箭头路由线
     const linestrings: Array<Array<[number, number]>> = [
       [
         [0.02, 0.28],
@@ -1725,6 +1819,184 @@ function drawFrame() {
         else ctx.lineTo(px, py)
       })
       ctx.stroke()
+    }
+
+    // 平滑贝塞尔水系曲线
+    ctx.beginPath()
+    ctx.moveTo(0, height * 0.46)
+    ctx.bezierCurveTo(
+      width * 0.16,
+      height * 0.18,
+      width * 0.32,
+      height * 0.14,
+      width * 0.52,
+      height * 0.19,
+    )
+    ctx.bezierCurveTo(
+      width * 0.74,
+      height * 0.24,
+      width * 0.86,
+      height * 0.42,
+      width,
+      height * 0.38,
+    )
+    ctx.strokeStyle = light ? 'rgba(2, 132, 199, 0.42)' : 'rgba(34, 211, 238, 0.46)'
+    ctx.lineWidth = 2.4
+    ctx.stroke()
+
+    // 带方向小箭头的矢量路由折线（右侧翼区或顶部空隙）
+    const routePts: Array<[number, number]> = hasWings
+      ? [
+          [stageRight + wingW * 0.14, height * 0.84],
+          [stageRight + wingW * 0.36, height * 0.72],
+          [stageRight + wingW * 0.68, height * 0.78],
+          [stageRight + wingW * 0.88, height * 0.62],
+        ]
+      : [
+          [width * 0.34, height * 0.14],
+          [width * 0.44, height * 0.24],
+          [width * 0.56, height * 0.2],
+          [width * 0.68, height * 0.26],
+        ]
+    ctx.strokeStyle = light ? 'rgba(217, 119, 6, 0.72)' : 'rgba(251, 191, 36, 0.76)'
+    ctx.fillStyle = ctx.strokeStyle
+    ctx.lineWidth = 1.65
+    ctx.beginPath()
+    routePts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)))
+    ctx.stroke()
+    for (let i = 0; i < routePts.length - 1; i++) {
+      const [x1, y1] = routePts[i]
+      const [x2, y2] = routePts[i + 1]
+      const mx = (x1 + x2) / 2
+      const my = (y1 + y2) / 2
+      const ang = Math.atan2(y2 - y1, x2 - x1)
+      ctx.beginPath()
+      ctx.moveTo(mx + Math.cos(ang) * 5, my + Math.sin(ang) * 5)
+      ctx.lineTo(mx - Math.cos(ang - 0.55) * 6, my - Math.sin(ang - 0.55) * 6)
+      ctx.lineTo(mx - Math.cos(ang + 0.55) * 6, my - Math.sin(ang + 0.55) * 6)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    // 8.12 空间缓冲区（Buffer Zone）
+    {
+      const bx = hasWings ? stageRight + wingW * 0.5 : width * 0.84
+      const by = hasWings ? height * 0.48 : height * 0.82
+      const br = Math.min(width, height) * 0.068
+      ctx.beginPath()
+      ctx.arc(bx, by, br, 0, Math.PI * 2)
+      ctx.fillStyle = light ? 'rgba(99, 102, 241, 0.09)' : 'rgba(129, 140, 248, 0.14)'
+      ctx.fill()
+      ctx.setLineDash([5, 4])
+      ctx.strokeStyle = light ? 'rgba(79, 70, 229, 0.65)' : 'rgba(129, 140, 248, 0.72)'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.beginPath()
+      ctx.arc(bx, by, 4, 0, Math.PI * 2)
+      ctx.fillStyle = light ? '#4f46e5' : '#818cf8'
+      ctx.fill()
+      drawLayerBadge(
+        bx,
+        by + br + 13,
+        'Buffer · 500m',
+        light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(224, 231, 255, 0.96)',
+        light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(15, 20, 48, 0.88)',
+        light ? 'rgba(79, 70, 229, 0.48)' : 'rgba(129, 140, 248, 0.6)',
+      )
+    }
+
+    // 8.15 空间框选查询框（BBOX Query）
+    {
+      const qx = hasWings ? stageLeft * 0.14 : width * 0.06
+      const qy = hasWings ? height * 0.57 : height * 0.78
+      const qw = hasWings ? Math.min(180, stageLeft * 0.72) : 132
+      const qh = hasWings ? 104 : 74
+      ctx.fillStyle = light ? 'rgba(37, 99, 235, 0.04)' : 'rgba(0, 229, 255, 0.05)'
+      ctx.fillRect(qx, qy, qw, qh)
+      ctx.setLineDash([6, 4])
+      ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.65)' : 'rgba(0, 229, 255, 0.7)'
+      ctx.lineWidth = 1.3
+      ctx.strokeRect(qx, qy, qw, qh)
+      ctx.setLineDash([])
+      // 四角编辑手柄
+      const corners: Array<[number, number]> = [
+        [qx, qy],
+        [qx + qw, qy],
+        [qx, qy + qh],
+        [qx + qw, qy + qh],
+      ]
+      for (const [cx, cy] of corners) {
+        ctx.fillStyle = light ? '#ffffff' : '#060c18'
+        ctx.strokeStyle = light ? '#2563eb' : '#00e5ff'
+        ctx.lineWidth = 1.4
+        ctx.fillRect(cx - 3.5, cy - 3.5, 7, 7)
+        ctx.strokeRect(cx - 3.5, cy - 3.5, 7, 7)
+      }
+      ctx.font = '600 9.5px "JetBrains Mono", "Fira Code", monospace'
+      ctx.fillStyle = light ? 'rgba(30, 64, 175, 0.85)' : 'rgba(103, 232, 249, 0.9)'
+      ctx.fillText('BBOX Query', qx + 8, qy + 14)
+    }
+
+    // 8.18 离散点簇与聚合点圆标（MultiPoint / Cluster）
+    const clusters: Array<{ x: number; y: number; count: string; pts: Array<[number, number]> }> = [
+      {
+        x: hasWings ? stageRight + wingW * 0.42 : width * 0.72,
+        y: hasWings ? height * 0.22 : height * 0.16,
+        count: '14',
+        pts: [
+          [-26, -10],
+          [22, -16],
+          [28, 12],
+          [-20, 18],
+          [6, -24],
+        ],
+      },
+      {
+        x: hasWings ? stageLeft * 0.56 : width * 0.34,
+        y: hasWings ? height * 0.82 : height * 0.89,
+        count: '9',
+        pts: [
+          [-22, -8],
+          [20, -10],
+          [16, 16],
+          [-18, 14],
+        ],
+      },
+    ]
+    for (const cl of clusters) {
+      // 散点与连接细线
+      ctx.strokeStyle = light ? 'rgba(37, 99, 235, 0.26)' : 'rgba(56, 189, 248, 0.32)'
+      ctx.lineWidth = 0.9
+      for (const [dx, dy] of cl.pts) {
+        ctx.beginPath()
+        ctx.moveTo(cl.x, cl.y)
+        ctx.lineTo(cl.x + dx, cl.y + dy)
+        ctx.stroke()
+
+        ctx.beginPath()
+        ctx.arc(cl.x + dx, cl.y + dy, 2.8, 0, Math.PI * 2)
+        ctx.fillStyle = light ? '#2563eb' : '#38bdf8'
+        ctx.fill()
+      }
+      // 聚合圆标
+      ctx.beginPath()
+      ctx.arc(cl.x, cl.y, 13, 0, Math.PI * 2)
+      ctx.fillStyle = light ? 'rgba(37, 99, 235, 0.16)' : 'rgba(0, 229, 255, 0.18)'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(cl.x, cl.y, 9.5, 0, Math.PI * 2)
+      ctx.fillStyle = light ? '#2563eb' : '#0284c7'
+      ctx.fill()
+      ctx.strokeStyle = light ? '#ffffff' : '#67e8f9'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+      ctx.font = '700 9.5px "JetBrains Mono", "Fira Code", monospace'
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(cl.count, cl.x, cl.y + 0.5)
+      ctx.textAlign = 'left'
     }
 
     // 8.2 测绘三角网虚线与流淌信号脉冲
@@ -1843,10 +2115,11 @@ function drawFrame() {
     const vecBg = light ? 'rgba(239, 246, 255, 0.92)' : 'rgba(10, 24, 48, 0.88)'
     const vecBd = light ? 'rgba(37, 99, 235, 0.5)' : 'rgba(56, 189, 248, 0.62)'
     if (hasWings) {
-      drawLayerBadge(stageRight + wingW * 0.5, height * 0.34, 'MVT · Feature Layer', vecFg, vecBg, vecBd)
-      drawLayerBadge(stageLeft * 0.52, height * 0.72, 'Polygon / LineString', vecFg, vecBg, vecBd)
+      drawLayerBadge(stageRight + wingW * 0.5, height * 0.34, 'MVT · GeoJSON', vecFg, vecBg, vecBd)
+      drawLayerBadge(stageLeft * 0.48, height * 0.47, 'Polygon (Hole)', vecFg, vecBg, vecBd)
+      drawLayerBadge(width * 0.5, height * 0.22, 'Point / Cluster · LineString', vecFg, vecBg, vecBd)
     } else {
-      drawLayerBadge(width * 0.5, height * 0.2, 'MVT · Polygon / LineString', vecFg, vecBg, vecBd)
+      drawLayerBadge(width * 0.5, height * 0.2, 'MVT · GeoJSON · Cluster', vecFg, vecBg, vecBd)
     }
 
     ctx.restore()
