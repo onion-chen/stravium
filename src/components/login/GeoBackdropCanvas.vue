@@ -1567,10 +1567,272 @@ function drawFrame() {
       }
     }
 
-    // 中上方主建筑群（视觉开阔区，避免贴近右侧登录卡）
+    const badgeFg = light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(224, 231, 255, 0.96)'
+    const badgeBg = light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(15, 20, 48, 0.88)'
+    const badgeBd = light ? 'rgba(79, 70, 229, 0.52)' : 'rgba(129, 140, 248, 0.65)'
+
+    // 7.1 几何原语 A：圆柱体 + 测地线穹顶（BIM 设施）
+    const drawDomeFacility = (ox: number, oy: number, r: number, cylH: number) => {
+      const ry = r * 0.5
+      const h = cylH * extrude
+      // 底座阴影
+      ctx.fillStyle = light ? 'rgba(30, 58, 138, 0.08)' : 'rgba(2, 6, 23, 0.42)'
+      ctx.beginPath()
+      ctx.ellipse(ox + r * 0.25, oy + ry * 0.15, r * 1.15, ry * 1.05, 0, 0, Math.PI * 2)
+      ctx.fill()
+
+      // 圆柱侧面渐变
+      const cylGrad = ctx.createLinearGradient(ox - r, 0, ox + r, 0)
+      if (light) {
+        cylGrad.addColorStop(0, `rgba(99, 102, 241, ${(0.24 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(0.45, `rgba(199, 210, 254, ${(0.58 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(1, `rgba(55, 48, 163, ${(0.36 * emph).toFixed(3)})`)
+      } else {
+        cylGrad.addColorStop(0, `rgba(99, 102, 241, ${(0.36 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(0.4, `rgba(129, 140, 248, ${(0.5 * emph).toFixed(3)})`)
+        cylGrad.addColorStop(1, `rgba(49, 46, 129, ${(0.54 * emph).toFixed(3)})`)
+      }
+      ctx.beginPath()
+      ctx.ellipse(ox, oy, r, ry, 0, 0, Math.PI)
+      ctx.lineTo(ox - r, oy - h)
+      ctx.ellipse(ox, oy - h, r, ry, 0, Math.PI, 0, true)
+      ctx.closePath()
+      ctx.fillStyle = cylGrad
+      ctx.fill()
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.72 * emph})` : `rgba(165, 180, 252, ${0.8 * emph})`
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      // 半球测地线穹顶
+      const domeTopY = oy - h
+      ctx.beginPath()
+      ctx.ellipse(ox, domeTopY, r, ry, 0, 0, Math.PI)
+      ctx.arc(ox, domeTopY, r, Math.PI, 0, false)
+      ctx.closePath()
+      ctx.fillStyle = light
+        ? `rgba(165, 180, 252, ${(0.52 * emph).toFixed(3)})`
+        : `rgba(129, 140, 248, ${(0.34 * emph).toFixed(3)})`
+      ctx.fill()
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.78 * emph})` : `rgba(199, 210, 254, ${0.84 * emph})`
+      ctx.lineWidth = 1.25
+      ctx.stroke()
+
+      // 经线与纬线肋骨
+      ctx.strokeStyle = light ? `rgba(79, 70, 229, ${0.38 * emph})` : `rgba(165, 180, 252, ${0.42 * emph})`
+      ctx.lineWidth = 0.85
+      for (const frac of [0.38, 0.72]) {
+        ctx.beginPath()
+        ctx.ellipse(ox, domeTopY, r * frac, r, 0, Math.PI, 0, false)
+        ctx.stroke()
+      }
+      ctx.beginPath()
+      ctx.ellipse(ox, domeTopY - r * 0.42, r * 0.9, ry * 0.46, 0, 0, Math.PI * 2)
+      ctx.stroke()
+
+      // 穹顶中心环标
+      ctx.beginPath()
+      ctx.arc(ox, domeTopY - r, 2.8, 0, Math.PI * 2)
+      ctx.fillStyle = light ? '#2563eb' : '#00e5ff'
+      ctx.fill()
+
+      draw3dBadge(ox, domeTopY - r - 20, 'BIM · 穹顶', badgeFg, badgeBg, badgeBd)
+    }
+
+    // 7.2 几何原语 B：斜向三维斜拉桥模型
+    const drawCableBridge = (ox: number, oy: number, s: number) => {
+      const dx = 128 * s
+      const dy = -42 * s
+      const w = 13 * s
+      const p1x = ox - dx * 0.5
+      const p1y = oy - dy * 0.5
+      const p2x = ox + dx * 0.5
+      const p2y = oy + dy * 0.5
+
+      // 桥墩
+      const piers = [0.22, 0.5, 0.78]
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.62 * emph})` : `rgba(129, 140, 248, ${0.72 * emph})`
+      ctx.lineWidth = 3 * s
+      for (const f of piers) {
+        const px = p1x + dx * f
+        const py = p1y + dy * f
+        ctx.beginPath()
+        ctx.moveTo(px, py)
+        ctx.lineTo(px, py + 24 * s)
+        ctx.stroke()
+      }
+
+      // 桥面
+      ctx.beginPath()
+      ctx.moveTo(p1x - w, p1y - w * 0.45)
+      ctx.lineTo(p2x - w, p2y - w * 0.45)
+      ctx.lineTo(p2x + w, p2y + w * 0.45)
+      ctx.lineTo(p1x + w, p1y + w * 0.45)
+      ctx.closePath()
+      ctx.fillStyle = light
+        ? `rgba(199, 210, 254, ${(0.82 * emph).toFixed(3)})`
+        : `rgba(129, 140, 248, ${(0.44 * emph).toFixed(3)})`
+      ctx.fill()
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.84 * emph})` : `rgba(199, 210, 254, ${0.88 * emph})`
+      ctx.lineWidth = 1.25
+      ctx.stroke()
+
+      // 桥塔与斜拉索
+      for (const tf of [0.3, 0.7]) {
+        const tx = p1x + dx * tf
+        const ty = p1y + dy * tf
+        const towerH = 66 * s * extrude
+        const topY = ty - towerH
+
+        // H 型桥塔双柱
+        ctx.strokeStyle = light ? `rgba(49, 46, 129, ${0.88 * emph})` : `rgba(199, 210, 254, ${0.92 * emph})`
+        ctx.lineWidth = 2.2 * s
+        ctx.beginPath()
+        ctx.moveTo(tx - 6 * s, ty - 2 * s)
+        ctx.lineTo(tx - 4 * s, topY)
+        ctx.moveTo(tx + 6 * s, ty + 2 * s)
+        ctx.lineTo(tx + 4 * s, topY)
+        ctx.moveTo(tx - 4.5 * s, topY + 12 * s)
+        ctx.lineTo(tx + 4.5 * s, topY + 12 * s)
+        ctx.stroke()
+
+        // 扇形斜拉索
+        ctx.strokeStyle = light ? `rgba(37, 99, 235, ${0.46 * emph})` : `rgba(0, 229, 255, ${0.52 * emph})`
+        ctx.lineWidth = 0.85
+        for (const offset of [-0.24, -0.16, -0.09, 0.09, 0.16, 0.24]) {
+          const cf = Math.max(0.02, Math.min(0.98, tf + offset))
+          const cx = p1x + dx * cf
+          const cy = p1y + dy * cf
+          ctx.beginPath()
+          ctx.moveTo(tx, topY + 4 * s)
+          ctx.lineTo(cx, cy)
+          ctx.stroke()
+        }
+      }
+
+      draw3dBadge(ox, oy + 40 * s, '三维桥梁', badgeFg, badgeBg, badgeBd)
+    }
+
+    // 7.3 几何原语 C：轻盈三维点云八叉树采样块
+    const drawPointCloudCube = (ox: number, oy: number, size: number) => {
+      const hw = size
+      const hh = size * 0.5
+      const h = size * 1.1 * extrude
+
+      // 八叉树外框
+      ctx.save()
+      ctx.setLineDash([4, 4])
+      ctx.strokeStyle = light ? `rgba(2, 132, 199, ${0.65 * emph})` : `rgba(56, 189, 248, ${0.72 * emph})`
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.moveTo(ox, oy - hh)
+      ctx.lineTo(ox + hw, oy)
+      ctx.lineTo(ox, oy + hh)
+      ctx.lineTo(ox - hw, oy)
+      ctx.closePath()
+      ctx.moveTo(ox, oy - hh - h)
+      ctx.lineTo(ox + hw, oy - h)
+      ctx.lineTo(ox, oy + hh - h)
+      ctx.lineTo(ox - hw, oy - h)
+      ctx.closePath()
+      ctx.moveTo(ox - hw, oy)
+      ctx.lineTo(ox - hw, oy - h)
+      ctx.moveTo(ox + hw, oy)
+      ctx.lineTo(ox + hw, oy - h)
+      ctx.moveTo(ox, oy + hh)
+      ctx.lineTo(ox, oy + hh - h)
+      ctx.moveTo(ox, oy - hh)
+      ctx.lineTo(ox, oy - hh - h)
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      // 内部悬浮 LiDAR 彩色三维点云
+      const pcColors = light
+        ? ['#0284c7', '#2563eb', '#0d9488', '#4f46e5', '#d97706']
+        : ['#22d3ee', '#38bdf8', '#2dd4bf', '#818cf8', '#fbbf24']
+      const pointCount = 46
+      for (let i = 0; i < pointCount; i++) {
+        const u = ((i * 37) % 100) / 100 - 0.5
+        const v = ((i * 61) % 100) / 100 - 0.5
+        const z = ((i * 23) % 100) / 100
+        const jitter = reducedMotion ? 0 : Math.sin(pulseClock * 2.0 + i * 0.7) * 2
+        const px = ox + (u - v) * hw * 0.85
+        const py = oy + (u + v) * hh * 0.85 - z * h * 0.92 + jitter
+        const col = pcColors[Math.min(pcColors.length - 1, Math.floor(z * pcColors.length))]
+        ctx.beginPath()
+        ctx.arc(px, py, 1.5 + z * 1.1, 0, Math.PI * 2)
+        ctx.fillStyle = col
+        ctx.globalAlpha = emph * (0.45 + z * 0.45)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+      ctx.restore()
+
+      draw3dBadge(ox, oy + hh + 16, 'Point Cloud', badgeFg, badgeBg, badgeBd)
+    }
+
+    // 7.4 几何原语 D：人字坡屋顶厂房 / 曲面场馆异形体块
+    const drawGableHall = (ox: number, oy: number, hw: number, hh: number, wallH: number, roofH: number) => {
+      const h = wallH * extrude
+      const rh = roofH * extrude
+      // 左侧墙
+      ctx.beginPath()
+      ctx.moveTo(ox - hw, oy - h)
+      ctx.lineTo(ox, oy + hh - h)
+      ctx.lineTo(ox, oy + hh)
+      ctx.lineTo(ox - hw, oy)
+      ctx.closePath()
+      ctx.fillStyle = light ? `rgba(79, 70, 229, ${(0.22 * emph).toFixed(3)})` : `rgba(99, 102, 241, ${(0.34 * emph).toFixed(3)})`
+      ctx.fill()
+      ctx.strokeStyle = light ? `rgba(55, 48, 163, ${0.7 * emph})` : `rgba(165, 180, 252, ${0.78 * emph})`
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+
+      // 右侧墙
+      ctx.beginPath()
+      ctx.moveTo(ox, oy + hh - h)
+      ctx.lineTo(ox + hw, oy - h)
+      ctx.lineTo(ox + hw, oy)
+      ctx.lineTo(ox, oy + hh)
+      ctx.closePath()
+      ctx.fillStyle = light ? `rgba(55, 48, 163, ${(0.3 * emph).toFixed(3)})` : `rgba(49, 46, 129, ${(0.5 * emph).toFixed(3)})`
+      ctx.fill()
+      ctx.stroke()
+
+      // 人字坡屋顶（前坡与后坡）
+      const ridgeLeftX = ox - hw * 0.5
+      const ridgeLeftY = oy - hh * 0.5 - h - rh
+      const ridgeRightX = ox + hw * 0.5
+      const ridgeRightY = oy + hh * 0.5 - h - rh
+
+      // 前坡面
+      ctx.beginPath()
+      ctx.moveTo(ox - hw, oy - h)
+      ctx.lineTo(ox, oy + hh - h)
+      ctx.lineTo(ridgeRightX, ridgeRightY)
+      ctx.lineTo(ridgeLeftX, ridgeLeftY)
+      ctx.closePath()
+      ctx.fillStyle = light ? `rgba(199, 210, 254, ${(0.84 * emph).toFixed(3)})` : `rgba(165, 180, 252, ${(0.5 * emph).toFixed(3)})`
+      ctx.fill()
+      ctx.stroke()
+
+      // 右侧三角山墙
+      ctx.beginPath()
+      ctx.moveTo(ox, oy + hh - h)
+      ctx.lineTo(ox + hw, oy - h)
+      ctx.lineTo(ridgeRightX, ridgeRightY)
+      ctx.closePath()
+      ctx.fillStyle = light ? `rgba(129, 140, 248, ${(0.4 * emph).toFixed(3)})` : `rgba(79, 70, 229, ${(0.48 * emph).toFixed(3)})`
+      ctx.fill()
+      ctx.stroke()
+    }
+
+    // 7.5 非对称错落布局：5 种形态迥异的三维模型（零压盖）
+    // (1) 中上偏右：阶梯地标摩天楼群 + 天线尖顶 + 3D Tiles 包围盒
+    const heroX = width * 0.51
+    const heroY = height * 0.28
     drawCluster(
-      width * 0.5,
-      height * 0.29,
+      heroX,
+      heroY,
       [
         { dx: -44, dy: -16, w: 22, h: 64 },
         { dx: 38, dy: -20, w: 24, h: 52 },
@@ -1582,91 +1844,38 @@ function drawFrame() {
       54,
       146,
       [
-        { dx: 0, dy: -162 * extrude, text: 'H 148m' },
+        { dx: 0, dy: -178 * extrude, text: 'H 148m' },
         { dx: -24, dy: 58, text: 'LOD 2 · 3D Tiles' },
       ],
     )
+    // 主楼顶部退台与天线尖顶
+    const spireTop = heroY + 4 * scale - 128 * scale * extrude - 16.5 * scale
+    ctx.beginPath()
+    ctx.moveTo(heroX, spireTop)
+    ctx.lineTo(heroX, spireTop - 24 * scale * extrude)
+    ctx.strokeStyle = light ? `rgba(37, 99, 235, ${0.88 * emph})` : `rgba(0, 229, 255, ${0.92 * emph})`
+    ctx.lineWidth = 1.6
+    ctx.stroke()
 
-    // 新增：底部中央紧凑建筑群（全桌面尺寸安全空隙，低矮体块避免触碰卡片）
-    drawCluster(
-      width * 0.55,
-      height * 0.89,
-      [
-        { dx: -30, dy: -6, w: 16, h: 24 },
-        { dx: 0, dy: -10, w: 19, h: 38, hero: true },
-        { dx: 28, dy: -4, w: 15, h: 28 },
-        { dx: -6, dy: 12, w: 17, h: 20 },
-      ],
-      62,
-      30,
-      54,
-      [{ dx: 0, dy: -56 * extrude, text: 'H 48m' }],
-    )
-
-    // 宽屏左右开阔翼区多组形态各异建筑群（严格保持垂直与水平间距，零压盖）
     if (hasWings) {
-      // 左翼中上：阶梯地标塔楼 + 裙楼 + 配楼
-      drawCluster(
-        stageLeft * 0.48,
-        height * 0.35,
-        [
-          { dx: -40, dy: -12, w: 20, h: 48 },
-          { dx: 28, dy: -14, w: 22, h: 66 },
-          { dx: -4, dy: 2, w: 28, h: 102, hero: true },
-          { dx: -32, dy: 22, w: 22, h: 30 },
-          { dx: 34, dy: 20, w: 18, h: 44 },
-        ],
-        84,
-        48,
-        122,
-        [{ dx: -4, dy: -132 * extrude, text: 'H 112m' }],
-      )
+      // (2) 左翼偏上靠外：圆柱体 + 测地线穹顶（BIM 设施）
+      drawDomeFacility(stageLeft * 0.4, height * 0.29, 36 * scale, 52 * scale)
 
-      // 左翼中下：错落园区低密体块
-      drawCluster(
-        stageLeft * 0.52,
-        height * 0.78,
-        [
-          { dx: -38, dy: -8, w: 22, h: 32 },
-          { dx: 18, dy: -12, w: 20, h: 50, hero: true },
-          { dx: -10, dy: 14, w: 24, h: 38 },
-          { dx: 34, dy: 12, w: 18, h: 26 },
-        ],
-        78,
-        40,
-        68,
-        [{ dx: 18, dy: -76 * extrude, text: 'H 54m' }],
-      )
+      // (3) 左翼偏下靠内：斜向三维斜拉桥模型
+      drawCableBridge(stageLeft * 0.6, height * 0.81, scale * 1.05)
 
-      // 右翼上方：双子瘦高塔楼群（与下方 H 86m 建筑群保持充足垂直间距）
-      drawCluster(
-        stageRight + wingW * 0.56,
-        height * 0.25,
-        [
-          { dx: -22, dy: -8, w: 19, h: 86, hero: true },
-          { dx: 22, dy: -4, w: 19, h: 72 },
-          { dx: 0, dy: 16, w: 28, h: 26 },
-        ],
-        66,
-        36,
-        106,
-        [{ dx: -22, dy: -116 * extrude, text: 'H 96m' }],
-      )
+      // (4) 右翼偏上靠内：轻盈三维点云八叉树采样块
+      drawPointCloudCube(stageRight + wingW * 0.36, height * 0.21, 36 * scale)
 
-      // 右翼中下：原有辅助建筑群（略微下移拉开与上方双塔间距）
-      drawCluster(
-        stageRight + wingW * 0.52,
-        height * 0.68,
-        [
-          { dx: -36, dy: -12, w: 20, h: 44 },
-          { dx: 30, dy: -10, w: 24, h: 74, hero: true },
-          { dx: -4, dy: 16, w: 26, h: 54 },
-        ],
-        76,
-        42,
-        96,
-        [{ dx: 30, dy: -108 * extrude, text: 'H 86m' }],
-      )
+      // (5) 右翼偏下靠外：坡屋顶厂房 + 矮体块倾斜实景组合
+      const hallX = stageRight + wingW * 0.64
+      const hallY = height * 0.7
+      drawIsoBuilding(hallX - 38 * scale, hallY - 12 * scale, 22 * scale, 12 * scale, 48 * scale, false)
+      drawGableHall(hallX + 10 * scale, hallY + 8 * scale, 38 * scale, 20 * scale, 36 * scale, 28 * scale)
+      draw3dBadge(hallX, hallY + 46 * scale, 'H 62m · 倾斜实景', badgeFg, badgeBg, badgeBd)
+    } else {
+      // 窄屏精简为非对称双元素：中上阶梯地标群 + 底部偏右三维点云块
+      drawPointCloudCube(width * 0.58, height * 0.88, 28 * scale)
     }
 
     ctx.textAlign = 'left'
