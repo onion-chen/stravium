@@ -55,8 +55,12 @@ const formModel = reactive({
   captchaCode: '',
 })
 
-// 空间资产图例悬停态（联动背景地图要素高亮）
+// 空间资产图例自动轮播与悬停接管（联动背景地图平滑交叉淡入淡出）
 const hoveredAsset = ref<GeoAssetLayer | null>(null)
+const autoAssetIndex = ref(0)
+let autoCycleTimer: number | null = null
+let motionMediaQuery: MediaQueryList | null = null
+let prefersReducedMotion = false
 
 // 地图状态栏实时光标坐标（基于图幅经纬范围平滑映射）与指北针微偏转角度
 const cursorCoord = reactive({
@@ -134,6 +138,49 @@ const rules: FormRules = {
       trigger: ['blur', 'input'],
     },
   ],
+}
+
+const activeAsset = computed<GeoAssetLayer>(
+  () => hoveredAsset.value ?? assetLegend[autoAssetIndex.value].key,
+)
+
+function startAutoCycle() {
+  stopAutoCycle()
+  if (prefersReducedMotion || typeof document === 'undefined' || document.hidden) return
+  if (hoveredAsset.value !== null) return
+  autoCycleTimer = window.setInterval(() => {
+    autoAssetIndex.value = (autoAssetIndex.value + 1) % assetLegend.length
+  }, 4500)
+}
+
+function stopAutoCycle() {
+  if (autoCycleTimer !== null) {
+    window.clearInterval(autoCycleTimer)
+    autoCycleTimer = null
+  }
+}
+
+function handleLegendEnter(key: GeoAssetLayer) {
+  hoveredAsset.value = key
+  const idx = assetLegend.findIndex((item) => item.key === key)
+  if (idx >= 0) autoAssetIndex.value = idx
+  stopAutoCycle()
+}
+
+function handleLegendLeave() {
+  hoveredAsset.value = null
+  startAutoCycle()
+}
+
+function handleVisibilityChange() {
+  if (document.hidden) stopAutoCycle()
+  else startAutoCycle()
+}
+
+function handleMotionChange(e: MediaQueryListEvent) {
+  prefersReducedMotion = e.matches
+  if (prefersReducedMotion) stopAutoCycle()
+  else startAutoCycle()
 }
 
 const isCoolingDown = computed(() => cooldownSeconds.value > 0)
@@ -305,12 +352,22 @@ async function handleSubmit() {
 
 onMounted(() => {
   void refreshCaptcha()
+  if (typeof window !== 'undefined') {
+    motionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    prefersReducedMotion = motionMediaQuery.matches
+    motionMediaQuery.addEventListener('change', handleMotionChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    startAutoCycle()
+  }
 })
 
 onBeforeUnmount(() => {
   unmounted = true
   // 使仍在途的验证码请求失效，避免卸载后写入状态。
   captchaRequestSeq += 1
+  stopAutoCycle()
+  motionMediaQuery?.removeEventListener('change', handleMotionChange)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   if (cooldownTimer !== null) {
     window.clearInterval(cooldownTimer)
     cooldownTimer = null
@@ -325,7 +382,7 @@ onBeforeUnmount(() => {
     @pointermove="handleStagePointerMove"
   >
     <!-- 全屏地形等高线与测绘控制网画布 -->
-    <GeoBackdropCanvas :active-layer="hoveredAsset" />
+    <GeoBackdropCanvas :active-layer="activeAsset" />
 
     <!-- 柔和径向边缘遮罩：提升中心双栏文字与表单对比度 -->
     <div
@@ -474,7 +531,7 @@ onBeforeUnmount(() => {
                 ? 'bg-white/72 border-slate-300/75 shadow-[0_10px_28px_-16px_rgba(15,23,42,0.16)]'
                 : 'bg-[#091324]/72 border-slate-700/60 shadow-[0_16px_38px_-18px_rgba(0,0,0,0.72)]'
             "
-            @mouseleave="hoveredAsset = null"
+            @mouseleave="handleLegendLeave"
           >
             <div
               class="flex items-center justify-between pb-2.5 mb-3 border-b"
@@ -496,7 +553,7 @@ onBeforeUnmount(() => {
                 class="font-mono-code text-[10px]"
                 :class="isLight ? 'text-slate-500' : 'text-slate-400'"
               >
-                悬停预览图面要素
+                {{ hoveredAsset ? '当前预览' : '自动演示 · 悬停可切换' }}
               </span>
             </div>
 
@@ -508,16 +565,16 @@ onBeforeUnmount(() => {
                 class="legend-item flex items-center gap-2.5 text-left rounded-lg px-2.5 py-2 border transition-colors"
                 :class="[
                   isLight
-                    ? hoveredAsset === item.key
-                      ? 'bg-blue-50/90 border-blue-300/80'
+                    ? activeAsset === item.key
+                      ? 'bg-blue-50/90 border-blue-300/80 shadow-[0_6px_14px_-10px_rgba(37,99,235,0.28)]'
                       : 'bg-slate-50/60 border-transparent hover:bg-white/90 hover:border-slate-300/70'
-                    : hoveredAsset === item.key
-                      ? 'bg-cyan-500/12 border-cyan-400/45'
+                    : activeAsset === item.key
+                      ? 'bg-cyan-500/12 border-cyan-400/45 shadow-[0_6px_14px_-10px_rgba(0,229,255,0.32)]'
                       : 'bg-slate-800/35 border-transparent hover:bg-slate-800/65 hover:border-slate-600/60',
                 ]"
-                @mouseenter="hoveredAsset = item.key"
-                @focus="hoveredAsset = item.key"
-                @blur="hoveredAsset = null"
+                @mouseenter="handleLegendEnter(item.key)"
+                @focus="handleLegendEnter(item.key)"
+                @blur="handleLegendLeave"
               >
                 <span
                   class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"

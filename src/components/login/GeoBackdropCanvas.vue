@@ -106,8 +106,22 @@ let radarAngle = 0
 let contourWavePhase = 0
 let pulseClock = 0
 let lastTime = 0
-let lastActiveLayer: GeoAssetLayer | null = null
-let layerEmphasis = 0
+const ALL_LAYERS: GeoAssetLayer[] = [
+  'vector',
+  'imagery',
+  'terrain',
+  'model3d',
+  'gravity',
+  'geology',
+]
+const layerAlphas: Record<GeoAssetLayer, number> = {
+  vector: 0,
+  imagery: 0,
+  terrain: 0,
+  model3d: 0,
+  gravity: 0,
+  geology: 0,
+}
 
 const pointer = {
   x: -9999,
@@ -295,8 +309,6 @@ function drawFrame() {
   if (!ctx) return
 
   const light = isLight.value
-  const active = lastActiveLayer
-  const emph = layerEmphasis
 
   // 1. 基础底色（制图纸浅灰蓝 / 深海黑曜蓝）
   ctx.fillStyle = light ? '#eef3f9' : '#060c18'
@@ -308,7 +320,7 @@ function drawFrame() {
     const py = p.ny * height
     const rad = Math.max(p.sx * width, p.sy * height) * 1.35
     const grad = ctx.createRadialGradient(px, py, 0, px, py, rad)
-    const boost = active === 'terrain' ? 1 + emph * 0.65 : 1
+    const boost = 1 + layerAlphas.terrain * 0.65
     if (light) {
       grad.addColorStop(0, `rgba(14, 116, 144, ${(0.075 * p.h * boost).toFixed(4)})`)
       grad.addColorStop(0.55, `rgba(51, 102, 153, ${(0.032 * p.h * boost).toFixed(4)})`)
@@ -326,7 +338,7 @@ function drawFrame() {
   const tilePx = width < 768 ? 84 : 112
   const cols = Math.ceil(width / tilePx)
   const rows = Math.ceil(height / tilePx)
-  const imageryBoost = active === 'imagery' ? emph : 0
+  const imageryBoost = layerAlphas.imagery
 
   if (imageryBoost > 0.02) {
     ctx.save()
@@ -377,7 +389,7 @@ function drawFrame() {
   ctx.stroke()
 
   // 4. Marching Squares 地形等高线（首曲线 + 加粗计曲线 + 柔和地形扫掠波）
-  const terrainBoost = active === 'terrain' ? emph : 0
+  const terrainBoost = layerAlphas.terrain
   const waveBandCenter = contourWavePhase * (width * 1.45) - width * 0.22
   const waveBandWidth = Math.max(140, width * 0.16)
   for (const cl of contours) {
@@ -490,8 +502,9 @@ function drawFrame() {
   const hasWings = width >= 1480
   const wingW = width - stageRight
 
-  // 5. 悬停联动：双极布格重力异常场（Bouguer Gravity Anomaly Field）
-  if (active === 'gravity' && emph > 0.02) {
+  // 5. 悬停/轮播联动：双极布格重力异常场（Bouguer Gravity Anomaly Field）
+  if (layerAlphas.gravity > 0.01) {
+    const emph = layerAlphas.gravity
     const breath = reducedMotion ? 1 : 1 + Math.sin(pulseClock * 2.2) * 0.035
     const baseScale = Math.min(width, height) / 900
     const posMain = hasWings
@@ -701,8 +714,9 @@ function drawFrame() {
     ctx.restore()
   }
 
-  // 6. 悬停联动：地质地层褶皱剖面 + 区域断层 + 钻孔柱状图
-  if (active === 'geology' && emph > 0.02) {
+  // 6. 悬停/轮播联动：地质地层褶皱剖面 + 区域断层 + 钻孔柱状图
+  if (layerAlphas.geology > 0.01) {
+    const emph = layerAlphas.geology
     ctx.save()
 
     const drawGeoBadge = (
@@ -939,8 +953,9 @@ function drawFrame() {
     ctx.restore()
   }
 
-  // 7. 悬停联动：等轴测三维建筑群 + 3D Tiles 包围盒 + 扫描高程面
-  if (active === 'model3d' && emph > 0.02) {
+  // 7. 悬停/轮播联动：等轴测三维建筑群 + 3D Tiles 包围盒 + 扫描高程面
+  if (layerAlphas.model3d > 0.01) {
+    const emph = layerAlphas.model3d
     ctx.save()
 
     const draw3dBadge = (
@@ -1218,7 +1233,7 @@ function drawFrame() {
   }
 
   // 8. 测绘三角网虚线与流淌信号脉冲
-  const vectorBoost = active === 'vector' ? emph : 0
+  const vectorBoost = layerAlphas.vector
   ctx.save()
   ctx.setLineDash([4, 6])
   ctx.beginPath()
@@ -1495,32 +1510,31 @@ function tick(now: number) {
     }
   }
 
-  // 平滑插值图例悬停高亮强度
-  const targetEmph = props.activeLayer ? 1 : 0
-  if (props.activeLayer) {
-    lastActiveLayer = props.activeLayer
-  }
-  layerEmphasis += (targetEmph - layerEmphasis) * Math.min(1, dt * 8)
-  if (targetEmph === 0 && layerEmphasis < 0.01) {
-    layerEmphasis = 0
-    lastActiveLayer = null
+  // 六类空间资产图层独立指数阻尼交叉淡入淡出（Cross-Fade）
+  const blend = 1 - Math.exp(-dt * 3.2)
+  for (const key of ALL_LAYERS) {
+    const target = props.activeLayer === key ? 1 : 0
+    layerAlphas[key] += (target - layerAlphas[key]) * blend
+    if (Math.abs(target - layerAlphas[key]) < 0.004) {
+      layerAlphas[key] = target
+    }
   }
 
   drawFrame()
   rafId = window.requestAnimationFrame(tick)
 }
 
+function syncLayerAlphasInstant() {
+  for (const key of ALL_LAYERS) {
+    layerAlphas[key] = props.activeLayer === key ? 1 : 0
+  }
+}
+
 function startLoop() {
   stopLoop()
   lastTime = 0
   if (reducedMotion || document.hidden) {
-    if (props.activeLayer) {
-      lastActiveLayer = props.activeLayer
-      layerEmphasis = 1
-    } else {
-      lastActiveLayer = null
-      layerEmphasis = 0
-    }
+    syncLayerAlphasInstant()
     drawFrame()
     return
   }
@@ -1572,8 +1586,7 @@ watch(
   () => [isLight.value, props.activeLayer] as const,
   () => {
     if (reducedMotion || !rafId) {
-      lastActiveLayer = props.activeLayer
-      layerEmphasis = props.activeLayer ? 1 : 0
+      syncLayerAlphasInstant()
       drawFrame()
     }
   },
@@ -1584,6 +1597,7 @@ onMounted(() => {
   mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotion = mediaQuery.matches
   mediaQuery.addEventListener('change', handleMotionChange)
+  syncLayerAlphasInstant()
   resize()
   if (typeof ResizeObserver !== 'undefined' && canvasRef.value?.parentElement) {
     resizeObserver = new ResizeObserver(resize)
