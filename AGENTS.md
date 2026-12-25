@@ -22,7 +22,7 @@
   - `gis-console-server`（本仓库，控制面）：负责鉴权/API Key、四类资产目录、异步任务编排、Mapnik XML 样式生成与服务目录，不执行像素渲染与重型空间运算。
   - `gis-processor`（独立仓库，计算面）：基于 GDAL，无公网入口，拆分为 `gis.jobs.light` / `gis.jobs.heavy` 双队列隔离；子进程执行防 C++ 内存泄漏，严禁接收外部 `/vsicurl/` 等虚拟路径。
   - `gis-map-server`（独立仓库，出图面）：基于 Mapnik，完全无状态、只读多进程 + 进程内 `(layerId, styleVersion)` LRU 缓存；提供 XYZ/WMTS、WMS 1.3.0、只读 WFS 及地形/3D Tiles 分发。
-  - `gis-console-web`（单一前端工程）：仅包含 GIS 控制台与公开图层浏览，不包含博客/文章/标签/足迹点/作品集功能。
+  - `gis-console-web`（单一前端工程）：仅包含 GIS 控制台（含工作台内置图层预览，无对外公开地图门户），不包含博客/文章/标签/足迹点/作品集功能。
 - **一套代码兼容单机与 K8s 集群**（严禁在业务代码中硬编码 K8s 私有 API），仅通过以下环境变量切换：
 
 | 开关 | 单机默认 | 企业级集群（K8s + Helm） |

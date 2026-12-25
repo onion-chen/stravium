@@ -16,6 +16,7 @@ import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import com.gis.console.mapper.gis.GisDatasetMapper;
 import com.gis.console.mapper.gis.GisGeologySchemeMapper;
@@ -126,17 +127,7 @@ public class GisLayerServiceImpl implements GisLayerService {
         serviceType != null && !serviceType.isBlank(), GisLayer::getServiceType, serviceType);
     wrapper.eq(visibility != null && !visibility.isBlank(), GisLayer::getVisibility, visibility);
     wrapper.eq(enabled != null, GisLayer::getEnabled, enabled);
-    if (folderId != null) {
-      if (folderId == 0L) {
-        wrapper.isNull(GisLayer::getFolderId);
-      } else if (includeSubfolders) {
-        List<Long> subtreeIds = folderService.resolveSubtreeFolderIds(folderId, FOLDER_SCOPE);
-        wrapper.in(GisLayer::getFolderId, subtreeIds);
-      } else {
-        Long validFolderId = folderService.validateFolderId(folderId, FOLDER_SCOPE);
-        wrapper.eq(GisLayer::getFolderId, validFolderId);
-      }
-    }
+    applyFolderFilter(wrapper, folderId, includeSubfolders);
     wrapper.orderByDesc(GisLayer::getUpdatedAt).orderByDesc(GisLayer::getId);
     IPage<GisLayer> result = layerMapper.selectPage(query.toPage(), wrapper);
     Map<Long, String> folderNames = loadFolderNames(result.getRecords());
@@ -185,17 +176,7 @@ public class GisLayerServiceImpl implements GisLayerService {
     } else {
       wrapper.eq(GisLayer::getVisibility, "public");
     }
-    if (folderId != null) {
-      if (folderId == 0L) {
-        wrapper.isNull(GisLayer::getFolderId);
-      } else if (includeSubfolders) {
-        List<Long> subtreeIds = folderService.resolveSubtreeFolderIds(folderId, FOLDER_SCOPE);
-        wrapper.in(GisLayer::getFolderId, subtreeIds);
-      } else {
-        Long validFolderId = folderService.validateFolderId(folderId, FOLDER_SCOPE);
-        wrapper.eq(GisLayer::getFolderId, validFolderId);
-      }
-    }
+    applyFolderFilter(wrapper, folderId, includeSubfolders);
     wrapper.orderByDesc(GisLayer::getId);
     List<GisLayer> layers = layerMapper.selectList(wrapper);
     if (layers == null || layers.isEmpty()) {
@@ -232,6 +213,74 @@ public class GisLayerServiceImpl implements GisLayerService {
               resolveFolderName(folderNames, layer.getFolderId()));
         })
         .toList();
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<GisLayerPreviewView> listPreviewLayers(
+      String serviceType, String visibility, Long folderId, boolean includeSubfolders) {
+    LambdaQueryWrapper<GisLayer> wrapper =
+        new LambdaQueryWrapper<GisLayer>().eq(GisLayer::getEnabled, true);
+    wrapper.eq(
+        serviceType != null && !serviceType.isBlank(), GisLayer::getServiceType, serviceType);
+    wrapper.eq(visibility != null && !visibility.isBlank(), GisLayer::getVisibility, visibility);
+    applyFolderFilter(wrapper, folderId, includeSubfolders);
+    wrapper.orderByDesc(GisLayer::getUpdatedAt).orderByDesc(GisLayer::getId);
+    List<GisLayer> layers = layerMapper.selectList(wrapper);
+    if (layers == null || layers.isEmpty()) {
+      return List.of();
+    }
+    Set<Long> datasetIds = layers.stream().map(GisLayer::getDatasetId).collect(Collectors.toSet());
+    Map<Long, GisDataset> datasetMap =
+        datasetMapper.selectByIds(datasetIds).stream()
+            .collect(Collectors.toMap(GisDataset::getId, Function.identity()));
+    Map<Long, String> folderNames = loadFolderNames(layers);
+
+    return layers.stream()
+        .map(layer -> {
+          GisDataset dataset = datasetMap.get(layer.getDatasetId());
+          int version = layer.getStyleVersion() == null ? 1 : layer.getStyleVersion();
+          String serviceUrl = buildServiceUrl(layer, dataset, version);
+          return new GisLayerPreviewView(
+              layer.getId(),
+              layer.getDatasetId(),
+              layer.getSlug(),
+              layer.getName(),
+              dataset == null ? null : dataset.getCategory(),
+              layer.getServiceType(),
+              effectiveServiceVersion(layer),
+              layer.getVisibility(),
+              layer.getEnabled(),
+              dataset == null ? null : dataset.getBbox(),
+              dataset == null ? null : dataset.getCenterLng(),
+              dataset == null ? null : dataset.getCenterLat(),
+              dataset == null ? null : dataset.getCenterAlt(),
+              version,
+              layer.getStyleJson(),
+              layer.getMinZoom(),
+              layer.getMaxZoom(),
+              serviceUrl,
+              supportedEnginesFor(layer.getServiceType()),
+              layer.getFolderId(),
+              resolveFolderName(folderNames, layer.getFolderId()));
+        })
+        .toList();
+  }
+
+  private void applyFolderFilter(
+      LambdaQueryWrapper<GisLayer> wrapper, Long folderId, boolean includeSubfolders) {
+    if (folderId == null) {
+      return;
+    }
+    if (folderId == 0L) {
+      wrapper.isNull(GisLayer::getFolderId);
+    } else if (includeSubfolders) {
+      List<Long> subtreeIds = folderService.resolveSubtreeFolderIds(folderId, FOLDER_SCOPE);
+      wrapper.in(GisLayer::getFolderId, subtreeIds);
+    } else {
+      Long validFolderId = folderService.validateFolderId(folderId, FOLDER_SCOPE);
+      wrapper.eq(GisLayer::getFolderId, validFolderId);
+    }
   }
 
   @Override

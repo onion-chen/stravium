@@ -5,8 +5,10 @@ import com.gis.console.entity.common.vo.PageResult;
 import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.service.gis.GisLayerService;
 import jakarta.validation.Valid;
+import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +43,16 @@ public class LayerController {
     return ApiResponse.ok(
         layerService.list(
             page, size, serviceType, visibility, enabled, folderId, includeSubfolders));
+  }
+
+  @GetMapping("/preview")
+  public ApiResponse<List<GisLayerPreviewView>> preview(
+      @RequestParam(required = false) String serviceType,
+      @RequestParam(required = false) String visibility,
+      @RequestParam(required = false) Long folderId,
+      @RequestParam(defaultValue = "true") boolean includeSubfolders) {
+    return ApiResponse.ok(
+        layerService.listPreviewLayers(serviceType, visibility, folderId, includeSubfolders));
   }
 
   @GetMapping("/{id}")

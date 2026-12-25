@@ -8,6 +8,7 @@ import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
 import com.gis.console.entity.gis.vo.GisJobView;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import com.gis.console.mapper.gis.GisDatasetMapper;
 import com.gis.console.mapper.gis.SystemMapper;
@@ -93,6 +94,19 @@ class SmokeAndCatalogIntegrationTest {
                 20,
                 true,
                 null));
+    GisLayerAdminView privateLayer =
+        layerService.create(
+            new GisLayerSaveRequest(
+                imagery.getId(),
+                "priv-img-" + suffix,
+                "私有影像层",
+                "wms_wmts",
+                "1.3.0",
+                "private",
+                0,
+                18,
+                true,
+                new GisStyleConfig("#0EA5E9", 0.8, "#0369A1", 1.0, null, null)));
 
     assertThat(vecLayer.styleKey()).isNotBlank();
     assertThat(vecLayer.serviceVersion()).isEqualTo("1.3.0");
@@ -100,6 +114,7 @@ class SmokeAndCatalogIntegrationTest {
     assertThat(terLayer.serviceVersion()).isEqualTo("1.0.0");
     assertThat(m3dLayer.serviceType()).isEqualTo("3dtiles");
     assertThat(m3dLayer.serviceVersion()).isEqualTo("1.0");
+    assertThat(privateLayer.visibility()).isEqualTo("private");
 
     List<GisLayerPublicView> publicLayers = layerService.listPublicLayers();
     assertThat(publicLayers)
@@ -108,7 +123,17 @@ class SmokeAndCatalogIntegrationTest {
         .anyMatch(l ->
             l.slug().equals("m3d-" + suffix)
                 && l.serviceUrl().contains("/3dtiles/")
-                && Double.valueOf(120.15).equals(l.centerLng()));
+                && Double.valueOf(120.15).equals(l.centerLng()))
+        .noneMatch(l -> l.slug().equals("priv-img-" + suffix));
+
+    List<GisLayerPreviewView> previewLayers =
+        layerService.listPreviewLayers(null, null, null, true);
+    assertThat(previewLayers)
+        .anyMatch(l -> l.slug().equals("vec-" + suffix) && "public".equals(l.visibility()))
+        .anyMatch(l ->
+            l.slug().equals("priv-img-" + suffix)
+                && "private".equals(l.visibility())
+                && l.styleJson() != null);
 
     GisJobView job =
         jobService.submit(

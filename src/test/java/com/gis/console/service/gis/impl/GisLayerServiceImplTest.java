@@ -16,6 +16,7 @@ import com.gis.console.entity.gis.GisLayer;
 import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import com.gis.console.mapper.gis.GisDatasetMapper;
 import com.gis.console.mapper.gis.GisGeologySchemeMapper;
@@ -501,5 +502,111 @@ class GisLayerServiceImplTest {
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.UNAUTHORIZED);
+  }
+
+  @Test
+  void listsPreviewLayersIncludingPrivateAndStyleJson() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisFolderService folderService = mock(GisFolderService.class);
+
+    GisLayer publicLayer = new GisLayer();
+    publicLayer.setId(601L);
+    publicLayer.setTenantId(0L);
+    publicLayer.setFolderId(21L);
+    publicLayer.setDatasetId(61L);
+    publicLayer.setSlug("pub-imagery");
+    publicLayer.setName("公开影像图层");
+    publicLayer.setServiceType("wms_wmts");
+    publicLayer.setServiceVersion("1.3.0");
+    publicLayer.setStyleVersion(2);
+    publicLayer.setStyleJson("{\"fillColor\":\"#3B82F6\"}");
+    publicLayer.setVisibility("public");
+    publicLayer.setMinZoom(0);
+    publicLayer.setMaxZoom(18);
+    publicLayer.setEnabled(true);
+
+    GisLayer privateGeology = new GisLayer();
+    privateGeology.setId(602L);
+    privateGeology.setTenantId(0L);
+    privateGeology.setFolderId(null);
+    privateGeology.setDatasetId(62L);
+    privateGeology.setSlug("priv-geology");
+    privateGeology.setName("私有地质模型");
+    privateGeology.setServiceType("geology_model");
+    privateGeology.setServiceVersion("1.0");
+    privateGeology.setStyleVersion(3);
+    privateGeology.setStyleJson("{\"displayMode\":\"scheme\",\"schemeId\":1}");
+    privateGeology.setVisibility("private");
+    privateGeology.setMinZoom(0);
+    privateGeology.setMaxZoom(20);
+    privateGeology.setEnabled(true);
+
+    GisDataset imageryDataset = readyDataset(61L, "imagery", "cog/61.tif");
+    imageryDataset.setBbox(new Double[] {116.0, 39.0, 117.0, 40.0});
+    GisDataset geoDataset = readyDataset(62L, "geology", "geology/62");
+    geoDataset.setCenterLng(120.1);
+    geoDataset.setCenterLat(30.2);
+    geoDataset.setCenterAlt(15.0);
+
+    when(layerMapper.selectList(any())).thenReturn(List.of(publicLayer, privateGeology));
+    when(datasetMapper.selectByIds(Set.of(61L, 62L)))
+        .thenReturn(List.of(imageryDataset, geoDataset));
+    when(folderService.resolveFolderNames(Set.of(21L))).thenReturn(java.util.Map.of(21L, "基础影像"));
+    when(folderService.resolveSubtreeFolderIds(21L, "layer")).thenReturn(List.of(21L, 22L));
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            folderService,
+            mock(GisApiKeyService.class),
+            mock(MapnikStyleBuilder.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    List<GisLayerPreviewView> views = service.listPreviewLayers(null, null, null, true);
+    assertThat(views).hasSize(2);
+
+    GisLayerPreviewView first = views.getFirst();
+    assertThat(first.id()).isEqualTo(601L);
+    assertThat(first.datasetId()).isEqualTo(61L);
+    assertThat(first.category()).isEqualTo("imagery");
+    assertThat(first.visibility()).isEqualTo("public");
+    assertThat(first.enabled()).isTrue();
+    assertThat(first.styleJson()).isEqualTo("{\"fillColor\":\"#3B82F6\"}");
+    assertThat(first.serviceUrl()).isEqualTo("/tiles/pub-imagery/{z}/{x}/{y}.png?v=2");
+    assertThat(first.supportedEngines()).containsExactly("openlayers", "cesium");
+    assertThat(first.folderId()).isEqualTo(21L);
+    assertThat(first.folderName()).isEqualTo("基础影像");
+
+    GisLayerPreviewView second = views.get(1);
+    assertThat(second.id()).isEqualTo(602L);
+    assertThat(second.datasetId()).isEqualTo(62L);
+    assertThat(second.category()).isEqualTo("geology");
+    assertThat(second.visibility()).isEqualTo("private");
+    assertThat(second.enabled()).isTrue();
+    assertThat(second.styleJson()).isEqualTo("{\"displayMode\":\"scheme\",\"schemeId\":1}");
+    assertThat(second.serviceUrl()).isEqualTo("/geology/602/manifest.json?v=3");
+    assertThat(second.supportedEngines()).containsExactly("three", "cesium");
+    assertThat(second.folderId()).isNull();
+    assertThat(second.folderName()).isNull();
+
+    // 验证按 folderId=0L（未分类）与指定目录过滤可正常调用
+    when(layerMapper.selectList(any())).thenReturn(List.of(privateGeology));
+    when(datasetMapper.selectByIds(Set.of(62L))).thenReturn(List.of(geoDataset));
+    List<GisLayerPreviewView> uncategorized = service.listPreviewLayers(null, null, 0L, true);
+    assertThat(uncategorized).hasSize(1);
+    assertThat(uncategorized.getFirst().slug()).isEqualTo("priv-geology");
+
+    when(layerMapper.selectList(any())).thenReturn(List.of(publicLayer));
+    when(datasetMapper.selectByIds(Set.of(61L))).thenReturn(List.of(imageryDataset));
+    List<GisLayerPreviewView> inFolder = service.listPreviewLayers(null, null, 21L, true);
+    assertThat(inFolder).hasSize(1);
+    assertThat(inFolder.getFirst().slug()).isEqualTo("pub-imagery");
+    org.mockito.Mockito.verify(folderService).resolveSubtreeFolderIds(21L, "layer");
   }
 }

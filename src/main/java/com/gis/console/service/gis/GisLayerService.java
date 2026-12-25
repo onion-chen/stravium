@@ -4,6 +4,7 @@ import com.gis.console.entity.common.vo.PageResult;
 import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import java.util.List;
 
@@ -23,6 +24,9 @@ public interface GisLayerService {
 
   List<GisLayerPublicView> listPublicLayers(
       String apiKey, Long folderId, boolean includeSubfolders);
+
+  List<GisLayerPreviewView> listPreviewLayers(
+      String serviceType, String visibility, Long folderId, boolean includeSubfolders);
 
   GisLayerAdminView get(Long id);
 
