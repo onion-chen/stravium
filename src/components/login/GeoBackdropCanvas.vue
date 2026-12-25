@@ -691,75 +691,491 @@ function drawFrame() {
     ctx.restore()
   }
 
-  // 6. 悬停联动：地质地层倾角剖面线
+  // 6. 悬停联动：地质地层褶皱剖面 + 区域断层 + 钻孔柱状图
   if (active === 'geology' && emph > 0.02) {
     ctx.save()
-    const startX = width * 0.06
-    const startY = height * 0.56
-    const endX = width * 0.44
-    const endY = height * 0.24
-    ctx.beginPath()
-    ctx.moveTo(startX, startY)
-    ctx.lineTo(endX, endY)
-    ctx.strokeStyle = light
-      ? `rgba(190, 18, 60, ${0.42 * emph})`
-      : `rgba(251, 113, 133, ${0.48 * emph})`
-    ctx.lineWidth = 1.4
-    ctx.setLineDash([8, 4])
-    ctx.stroke()
-    ctx.setLineDash([])
-    for (let i = 1; i <= 8; i++) {
-      const f = i / 9
-      const x = startX + (endX - startX) * f
-      const y = startY + (endY - startY) * f
+
+    const drawGeoBadge = (
+      x: number,
+      y: number,
+      text: string,
+      fg: string,
+      bg: string,
+      border: string,
+    ) => {
+      ctx.font = '600 10px "JetBrains Mono", "Fira Code", monospace'
+      const padX = 6
+      const w = ctx.measureText(text).width + padX * 2
+      const h = 18
+      ctx.fillStyle = bg
+      ctx.strokeStyle = border
+      ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.moveTo(x - 6, y - 6)
-      ctx.lineTo(x + 6, y + 6)
-      ctx.strokeStyle = light
-        ? `rgba(190, 18, 60, ${0.32 * emph})`
-        : `rgba(251, 113, 133, ${0.38 * emph})`
-      ctx.lineWidth = 1.1
+      ctx.roundRect(x - w / 2, y - h / 2, w, h, 4)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = fg
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, x, y + 0.5)
+    }
+
+    // 6.1 四层褶皱地层半透明色带（从左下方缓缓延伸至中上部开阔区）
+    const strataColors = light
+      ? [
+          { fill: 'rgba(180, 120, 62, 0.22)', stroke: 'rgba(146, 64, 14, 0.45)', hatch: 'rgba(146, 64, 14, 0.14)' },
+          { fill: 'rgba(190, 82, 92, 0.20)', stroke: 'rgba(159, 18, 57, 0.45)', hatch: 'rgba(159, 18, 57, 0.14)' },
+          { fill: 'rgba(54, 130, 138, 0.20)', stroke: 'rgba(15, 118, 110, 0.46)', hatch: 'rgba(15, 118, 110, 0.14)' },
+          { fill: 'rgba(136, 56, 68, 0.18)', stroke: 'rgba(136, 19, 55, 0.44)', hatch: 'rgba(136, 19, 55, 0.14)' },
+        ]
+      : [
+          { fill: 'rgba(217, 155, 92, 0.22)', stroke: 'rgba(251, 191, 36, 0.46)', hatch: 'rgba(251, 191, 36, 0.14)' },
+          { fill: 'rgba(244, 114, 132, 0.20)', stroke: 'rgba(251, 113, 133, 0.50)', hatch: 'rgba(251, 113, 133, 0.14)' },
+          { fill: 'rgba(78, 178, 186, 0.20)', stroke: 'rgba(45, 212, 191, 0.48)', hatch: 'rgba(45, 212, 191, 0.14)' },
+          { fill: 'rgba(190, 74, 96, 0.18)', stroke: 'rgba(244, 63, 94, 0.44)', hatch: 'rgba(244, 63, 94, 0.14)' },
+        ]
+
+    const bandStart = width * 0.03
+    const bandEnd = width * 0.62
+    const bandSamples = 36
+    const bandThickness = Math.max(26, height * 0.052)
+
+    const foldY = (x: number, layerIdx: number) => {
+      const f = (x - bandStart) / (bandEnd - bandStart)
+      const wave =
+        Math.sin(f * Math.PI * 2.15 + 0.4) * height * 0.042 +
+        Math.cos(f * Math.PI * 3.8 - 0.6) * height * 0.014
+      const slope = -f * height * 0.18
+      return height * 0.72 + slope + wave + layerIdx * bandThickness
+    }
+
+    ctx.globalAlpha = emph
+    for (let l = 0; l < 4; l++) {
+      const palette = strataColors[l]
+      ctx.beginPath()
+      for (let i = 0; i <= bandSamples; i++) {
+        const x = bandStart + ((bandEnd - bandStart) * i) / bandSamples
+        const y = foldY(x, l)
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      for (let i = bandSamples; i >= 0; i--) {
+        const x = bandStart + ((bandEnd - bandStart) * i) / bandSamples
+        const y = foldY(x, l + 1)
+        ctx.lineTo(x, y)
+      }
+      ctx.closePath()
+      ctx.fillStyle = palette.fill
+      ctx.fill()
+
+      // 层内岩性斜线纹理（交替方向提升地层辨识度）
+      ctx.save()
+      ctx.clip()
+      ctx.strokeStyle = palette.hatch
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      const step = l % 2 === 0 ? 18 : 22
+      const dir = l % 2 === 0 ? 1 : -1
+      for (let hx = bandStart - height * 0.5; hx < bandEnd + height * 0.5; hx += step) {
+        ctx.moveTo(hx, height * 0.25)
+        ctx.lineTo(hx + dir * height * 0.35, height)
+      }
+      ctx.stroke()
+      ctx.restore()
+
+      // 层界面描边
+      ctx.beginPath()
+      for (let i = 0; i <= bandSamples; i++) {
+        const x = bandStart + ((bandEnd - bandStart) * i) / bandSamples
+        const y = foldY(x, l)
+        if (i === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      }
+      ctx.strokeStyle = palette.stroke
+      ctx.lineWidth = l === 0 ? 1.5 : 1.15
       ctx.stroke()
     }
+
+    // 6.2 区域斜交断层线（F1 断层 + 倾向短齿 + 错动方向箭头）
+    const fx1 = width * 0.36
+    const fy1 = height * 0.88
+    const fx2 = width * 0.55
+    const fy2 = height * 0.16
+    const faultColor = light ? 'rgba(190, 18, 60, 0.86)' : 'rgba(251, 113, 133, 0.9)'
+    const fdx = fx2 - fx1
+    const fdy = fy2 - fy1
+    const fLen = Math.hypot(fdx, fdy)
+    const fnx = -fdy / fLen
+    const fny = fdx / fLen
+
+    ctx.beginPath()
+    ctx.moveTo(fx1, fy1)
+    ctx.lineTo(fx2, fy2)
+    ctx.strokeStyle = faultColor
+    ctx.lineWidth = 2
+    ctx.setLineDash([9, 4, 2, 4])
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // 断层倾向短齿
+    ctx.beginPath()
+    for (let i = 1; i <= 10; i++) {
+      const f = i / 11
+      const px = fx1 + fdx * f
+      const py = fy1 + fdy * f
+      ctx.moveTo(px, py)
+      ctx.lineTo(px + fnx * 8, py + fny * 8)
+    }
+    ctx.strokeStyle = faultColor
+    ctx.lineWidth = 1.25
+    ctx.stroke()
+
+    // 断层两侧错动指示箭头
+    const midX = fx1 + fdx * 0.54
+    const midY = fy1 + fdy * 0.54
+    const ux = fdx / fLen
+    const uy = fdy / fLen
+    const drawFaultArrow = (side: 1 | -1, dir: 1 | -1) => {
+      const ox = midX + fnx * 13 * side
+      const oy = midY + fny * 13 * side
+      const ax1 = ox - ux * 14 * dir
+      const ay1 = oy - uy * 14 * dir
+      const ax2 = ox + ux * 14 * dir
+      const ay2 = oy + uy * 14 * dir
+      ctx.beginPath()
+      ctx.moveTo(ax1, ay1)
+      ctx.lineTo(ax2, ay2)
+      ctx.moveTo(ax2, ay2)
+      ctx.lineTo(ax2 - ux * 6 * dir + fnx * 4 * side, ay2 - uy * 6 * dir + fny * 4 * side)
+      ctx.strokeStyle = faultColor
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+    }
+    drawFaultArrow(1, 1)
+    drawFaultArrow(-1, -1)
+
+    const geoFg = light ? 'rgba(136, 19, 55, 0.96)' : 'rgba(255, 228, 230, 0.96)'
+    const geoBg = light ? 'rgba(255, 241, 242, 0.92)' : 'rgba(46, 12, 22, 0.88)'
+    const geoBd = light ? 'rgba(190, 18, 60, 0.55)' : 'rgba(251, 113, 133, 0.65)'
+    drawGeoBadge(fx1 + fdx * 0.72 + 34, fy1 + fdy * 0.72, 'F1 断层', geoFg, geoBg, geoBd)
+
+    // 6.3 三处竖向地质钻孔柱状图（带分层色柱与游走测井脉冲光点）
+    const boreholes = [
+      { x: width * 0.34, topY: height * 0.63, depth: Math.min(180, height * 0.22), label: 'ZK-01 · -240m', phase: 0.0 },
+      { x: width * 0.45, topY: height * 0.17, depth: Math.min(210, height * 0.25), label: 'ZK-02 · -310m', phase: 0.36 },
+      { x: width * 0.51, topY: height * 0.64, depth: Math.min(155, height * 0.19), label: 'ZK-03 · -185m', phase: 0.68 },
+    ]
+    const segRatios = [0.22, 0.28, 0.24, 0.26]
+    const colW = 10
+
+    for (const bh of boreholes) {
+      let curY = bh.topY
+      // 孔壁底影与外框
+      ctx.fillStyle = light ? 'rgba(255, 255, 255, 0.72)' : 'rgba(6, 12, 24, 0.72)'
+      ctx.fillRect(bh.x - colW / 2, bh.topY, colW, bh.depth)
+
+      for (let s = 0; s < segRatios.length; s++) {
+        const sh = bh.depth * segRatios[s]
+        ctx.fillStyle = strataColors[s].stroke
+        ctx.globalAlpha = emph * (light ? 0.62 : 0.7)
+        ctx.fillRect(bh.x - colW / 2 + 1, curY, colW - 2, sh)
+        ctx.globalAlpha = emph
+        curY += sh
+      }
+
+      ctx.strokeStyle = light ? 'rgba(136, 19, 55, 0.78)' : 'rgba(251, 113, 133, 0.85)'
+      ctx.lineWidth = 1.2
+      ctx.strokeRect(bh.x - colW / 2, bh.topY, colW, bh.depth)
+
+      // 孔口三角标
+      ctx.beginPath()
+      ctx.moveTo(bh.x, bh.topY - 2)
+      ctx.lineTo(bh.x - 5.5, bh.topY - 10)
+      ctx.lineTo(bh.x + 5.5, bh.topY - 10)
+      ctx.closePath()
+      ctx.fillStyle = faultColor
+      ctx.fill()
+
+      // 测井脉冲光点
+      if (!reducedMotion) {
+        const p = (pulseClock * 0.42 + bh.phase) % 1
+        const py = bh.topY + p * bh.depth
+        ctx.beginPath()
+        ctx.arc(bh.x, py, 5.5, 0, Math.PI * 2)
+        ctx.fillStyle = light ? 'rgba(255, 241, 242, 0.85)' : 'rgba(254, 205, 211, 0.92)'
+        ctx.fill()
+        ctx.strokeStyle = faultColor
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+      }
+
+      drawGeoBadge(bh.x, bh.topY - 22, bh.label, geoFg, geoBg, geoBd)
+    }
+
+    ctx.textAlign = 'left'
+    ctx.globalAlpha = 1
     ctx.restore()
   }
 
-  // 7. 悬停联动：三维建筑/模型等轴测轮廓足迹
+  // 7. 悬停联动：等轴测三维建筑群 + 3D Tiles 包围盒 + 扫描高程面
   if (active === 'model3d' && emph > 0.02) {
-    const anchors = [
-      { x: width * 0.22, y: height * 0.42, w: 32, h: 18, z: 28 },
-      { x: width * 0.27, y: height * 0.46, w: 22, h: 12, z: 42 },
-      { x: width * 0.36, y: height * 0.68, w: 28, h: 16, z: 22 },
-    ]
     ctx.save()
-    ctx.strokeStyle = light
-      ? `rgba(37, 99, 235, ${0.48 * emph})`
-      : `rgba(129, 140, 248, ${0.58 * emph})`
-    ctx.fillStyle = light
-      ? `rgba(37, 99, 235, ${0.08 * emph})`
-      : `rgba(99, 102, 241, ${0.14 * emph})`
-    ctx.lineWidth = 1.1
-    for (const a of anchors) {
-      // 顶面
+
+    const draw3dBadge = (
+      x: number,
+      y: number,
+      text: string,
+      fg: string,
+      bg: string,
+      border: string,
+    ) => {
+      ctx.font = '600 10px "JetBrains Mono", "Fira Code", monospace'
+      const padX = 6
+      const w = ctx.measureText(text).width + padX * 2
+      const h = 18
+      ctx.fillStyle = bg
+      ctx.strokeStyle = border
+      ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.moveTo(a.x, a.y - a.z - a.h)
-      ctx.lineTo(a.x + a.w, a.y - a.z)
-      ctx.lineTo(a.x, a.y - a.z + a.h)
-      ctx.lineTo(a.x - a.w, a.y - a.z)
-      ctx.closePath()
+      ctx.roundRect(x - w / 2, y - h / 2, w, h, 4)
       ctx.fill()
       ctx.stroke()
-      // 竖直棱线
-      ctx.beginPath()
-      ctx.moveTo(a.x - a.w, a.y - a.z)
-      ctx.lineTo(a.x - a.w, a.y)
-      ctx.lineTo(a.x, a.y + a.h)
-      ctx.lineTo(a.x + a.w, a.y)
-      ctx.lineTo(a.x + a.w, a.y - a.z)
-      ctx.moveTo(a.x, a.y - a.z + a.h)
-      ctx.lineTo(a.x, a.y + a.h)
-      ctx.stroke()
+      ctx.fillStyle = fg
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, x, y + 0.5)
     }
+
+    const scale = Math.min(width, height) / 900
+    const isoStepX = 28 * scale
+    const isoStepY = 15 * scale
+    const extrude = 0.25 + emph * 0.75
+
+    const drawIsoBuilding = (
+      cx: number,
+      cy: number,
+      hw: number,
+      hh: number,
+      rawH: number,
+      isHero = false,
+    ) => {
+      const h = rawH * extrude
+      // 地面柔和投影
+      ctx.fillStyle = light ? 'rgba(30, 58, 138, 0.08)' : 'rgba(2, 6, 23, 0.42)'
+      ctx.beginPath()
+      ctx.moveTo(cx - hw, cy)
+      ctx.lineTo(cx, cy + hh)
+      ctx.lineTo(cx + hw * 1.45, cy + hh * 0.35)
+      ctx.lineTo(cx + hw * 0.45, cy - hh * 0.65)
+      ctx.closePath()
+      ctx.fill()
+
+      // 左侧面
+      ctx.beginPath()
+      ctx.moveTo(cx - hw, cy - h)
+      ctx.lineTo(cx, cy + hh - h)
+      ctx.lineTo(cx, cy + hh)
+      ctx.lineTo(cx - hw, cy)
+      ctx.closePath()
+      ctx.fillStyle = light
+        ? isHero
+          ? `rgba(79, 70, 229, ${(0.28 * emph).toFixed(3)})`
+          : `rgba(99, 102, 241, ${(0.20 * emph).toFixed(3)})`
+        : isHero
+          ? `rgba(99, 102, 241, ${(0.42 * emph).toFixed(3)})`
+          : `rgba(79, 70, 229, ${(0.28 * emph).toFixed(3)})`
+      ctx.fill()
+
+      // 右侧面（略深形成立体明暗）
+      ctx.beginPath()
+      ctx.moveTo(cx, cy + hh - h)
+      ctx.lineTo(cx + hw, cy - h)
+      ctx.lineTo(cx + hw, cy)
+      ctx.lineTo(cx, cy + hh)
+      ctx.closePath()
+      ctx.fillStyle = light
+        ? isHero
+          ? `rgba(55, 48, 163, ${(0.34 * emph).toFixed(3)})`
+          : `rgba(67, 56, 202, ${(0.26 * emph).toFixed(3)})`
+        : isHero
+          ? `rgba(49, 46, 129, ${(0.56 * emph).toFixed(3)})`
+          : `rgba(55, 48, 163, ${(0.40 * emph).toFixed(3)})`
+      ctx.fill()
+
+      // 顶面（最亮）
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - hh - h)
+      ctx.lineTo(cx + hw, cy - h)
+      ctx.lineTo(cx, cy + hh - h)
+      ctx.lineTo(cx - hw, cy - h)
+      ctx.closePath()
+      ctx.fillStyle = light
+        ? isHero
+          ? `rgba(199, 210, 254, ${(0.82 * emph).toFixed(3)})`
+          : `rgba(224, 231, 255, ${(0.76 * emph).toFixed(3)})`
+        : isHero
+          ? `rgba(165, 180, 252, ${(0.52 * emph).toFixed(3)})`
+          : `rgba(129, 140, 248, ${(0.38 * emph).toFixed(3)})`
+      ctx.fill()
+
+      // 建筑硬朗棱线
+      ctx.strokeStyle = light
+        ? `rgba(55, 48, 163, ${(isHero ? 0.85 : 0.62) * emph})`
+        : `rgba(165, 180, 252, ${(isHero ? 0.92 : 0.68) * emph})`
+      ctx.lineWidth = isHero ? 1.4 : 1.05
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - hh - h)
+      ctx.lineTo(cx + hw, cy - h)
+      ctx.lineTo(cx, cy + hh - h)
+      ctx.lineTo(cx - hw, cy - h)
+      ctx.closePath()
+      ctx.moveTo(cx - hw, cy - h)
+      ctx.lineTo(cx - hw, cy)
+      ctx.lineTo(cx, cy + hh)
+      ctx.lineTo(cx + hw, cy)
+      ctx.lineTo(cx + hw, cy - h)
+      ctx.moveTo(cx, cy + hh - h)
+      ctx.lineTo(cx, cy + hh)
+      ctx.stroke()
+
+      // 主楼往复高程扫描光框
+      if (isHero && !reducedMotion) {
+        const scan = 0.5 + 0.5 * Math.sin(pulseClock * 2.1)
+        const sy = cy - h * scan
+        ctx.beginPath()
+        ctx.moveTo(cx, sy - hh)
+        ctx.lineTo(cx + hw * 1.06, sy)
+        ctx.lineTo(cx, sy + hh)
+        ctx.lineTo(cx - hw * 1.06, sy)
+        ctx.closePath()
+        ctx.strokeStyle = light
+          ? `rgba(37, 99, 235, ${(0.9 * emph).toFixed(3)})`
+          : `rgba(0, 229, 255, ${(0.95 * emph).toFixed(3)})`
+        ctx.lineWidth = 1.8
+        ctx.stroke()
+        ctx.fillStyle = light
+          ? `rgba(37, 99, 235, ${(0.12 * emph).toFixed(3)})`
+          : `rgba(0, 229, 255, ${(0.16 * emph).toFixed(3)})`
+        ctx.fill()
+      }
+    }
+
+    const drawCluster = (
+      ox: number,
+      oy: number,
+      buildings: Array<{ dx: number; dy: number; w: number; h: number; hero?: boolean }>,
+      boxW: number,
+      boxH: number,
+      boxZ: number,
+      badges: Array<{ dx: number; dy: number; text: string }>,
+    ) => {
+      // 等轴测地面参考格网
+      ctx.strokeStyle = light
+        ? `rgba(79, 70, 229, ${(0.22 * emph).toFixed(3)})`
+        : `rgba(129, 140, 248, ${(0.26 * emph).toFixed(3)})`
+      ctx.lineWidth = 0.85
+      ctx.beginPath()
+      const gridN = 3
+      for (let i = -gridN; i <= gridN; i++) {
+        ctx.moveTo(ox + (i - gridN) * isoStepX, oy + (i + gridN) * isoStepY * 0.5)
+        ctx.lineTo(ox + (i + gridN) * isoStepX, oy + (i - gridN) * isoStepY * 0.5)
+        ctx.moveTo(ox + (i - gridN) * isoStepX, oy + (-i - gridN) * isoStepY * 0.5)
+        ctx.lineTo(ox + (i + gridN) * isoStepX, oy + (-i + gridN) * isoStepY * 0.5)
+      }
+      ctx.stroke()
+
+      // 按屏幕 Y 排序绘制建筑（远到近避免遮挡错乱）
+      const sorted = [...buildings].sort((a, b) => a.dy - b.dy)
+      for (const b of sorted) {
+        drawIsoBuilding(
+          ox + b.dx * scale,
+          oy + b.dy * scale,
+          b.w * scale,
+          b.w * 0.55 * scale,
+          b.h * scale,
+          Boolean(b.hero),
+        )
+      }
+
+      // 3D Tiles 虚线包围盒框架
+      const bW = boxW * scale
+      const bH = boxH * scale
+      const bZ = boxZ * scale * extrude
+      ctx.save()
+      ctx.setLineDash([5, 4])
+      ctx.strokeStyle = light
+        ? `rgba(37, 99, 235, ${(0.62 * emph).toFixed(3)})`
+        : `rgba(56, 189, 248, ${(0.72 * emph).toFixed(3)})`
+      ctx.lineWidth = 1.2
+      ctx.beginPath()
+      // 底框
+      ctx.moveTo(ox, oy - bH)
+      ctx.lineTo(ox + bW, oy)
+      ctx.lineTo(ox, oy + bH)
+      ctx.lineTo(ox - bW, oy)
+      ctx.closePath()
+      // 顶框
+      ctx.moveTo(ox, oy - bH - bZ)
+      ctx.lineTo(ox + bW, oy - bZ)
+      ctx.lineTo(ox, oy + bH - bZ)
+      ctx.lineTo(ox - bW, oy - bZ)
+      ctx.closePath()
+      // 竖向棱
+      ctx.moveTo(ox - bW, oy)
+      ctx.lineTo(ox - bW, oy - bZ)
+      ctx.moveTo(ox + bW, oy)
+      ctx.lineTo(ox + bW, oy - bZ)
+      ctx.moveTo(ox, oy + bH)
+      ctx.lineTo(ox, oy + bH - bZ)
+      ctx.moveTo(ox, oy - bH)
+      ctx.lineTo(ox, oy - bH - bZ)
+      ctx.stroke()
+      ctx.restore()
+
+      const fg = light ? 'rgba(49, 46, 129, 0.96)' : 'rgba(224, 231, 255, 0.96)'
+      const bg = light ? 'rgba(238, 242, 255, 0.92)' : 'rgba(15, 20, 48, 0.88)'
+      const bd = light ? 'rgba(79, 70, 229, 0.52)' : 'rgba(129, 140, 248, 0.65)'
+      for (const b of badges) {
+        draw3dBadge(ox + b.dx * scale, oy + b.dy * scale, b.text, fg, bg, bd)
+      }
+    }
+
+    // 中上方主建筑群（视觉开阔区）
+    drawCluster(
+      width * 0.48,
+      height * 0.36,
+      [
+        { dx: -44, dy: -16, w: 22, h: 64 },
+        { dx: 38, dy: -20, w: 24, h: 52 },
+        { dx: 0, dy: 4, w: 30, h: 128, hero: true },
+        { dx: -46, dy: 24, w: 20, h: 42 },
+        { dx: 48, dy: 22, w: 22, h: 78 },
+      ],
+      96,
+      54,
+      146,
+      [
+        { dx: 0, dy: -162 * extrude, text: 'H 148m' },
+        { dx: 64, dy: 52, text: 'LOD 2 · 3D Tiles' },
+      ],
+    )
+
+    // 中下方辅助建筑群
+    drawCluster(
+      width * 0.41,
+      height * 0.79,
+      [
+        { dx: -36, dy: -12, w: 20, h: 44 },
+        { dx: 30, dy: -10, w: 24, h: 74, hero: true },
+        { dx: -4, dy: 16, w: 26, h: 54 },
+      ],
+      76,
+      42,
+      96,
+      [{ dx: 34, dy: -108 * extrude, text: 'H 86m' }],
+    )
+
+    ctx.textAlign = 'left'
     ctx.restore()
   }
 
