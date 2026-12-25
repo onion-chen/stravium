@@ -484,21 +484,210 @@ function drawFrame() {
     ctx.restore()
   }
 
-  // 5. 悬停联动：重力异常同心等值线
+  // 5. 悬停联动：双极布格重力异常场（Bouguer Gravity Anomaly Field）
   if (active === 'gravity' && emph > 0.02) {
-    const gx = PEAKS[0].nx * width
-    const gy = PEAKS[0].ny * height
+    const breath = reducedMotion ? 1 : 1 + Math.sin(pulseClock * 2.2) * 0.035
+    const baseScale = Math.min(width, height) / 900
+    const posMain = { x: width * 0.44, y: height * 0.34, rx: 44 * baseScale, ry: 32 * baseScale, angle: -0.32 }
+    const posSub = { x: PEAKS[0].nx * width, y: PEAKS[0].ny * height, rx: 30 * baseScale, ry: 22 * baseScale, angle: 0.25 }
+    const negMain = { x: width * 0.36, y: height * 0.74, rx: 40 * baseScale, ry: 29 * baseScale, angle: 0.28 }
+
     ctx.save()
-    ctx.setLineDash([5, 5])
-    for (let i = 1; i <= 5; i++) {
+
+    // 5.1 双极异常场热力晕染
+    const heatNodes = [
+      {
+        x: posMain.x,
+        y: posMain.y,
+        r: Math.max(width, height) * 0.24 * breath,
+        stops: light
+          ? ['rgba(234, 88, 12, 0.24)', 'rgba(245, 158, 11, 0.14)', 'rgba(245, 158, 11, 0)']
+          : ['rgba(251, 146, 60, 0.30)', 'rgba(245, 158, 11, 0.14)', 'rgba(245, 158, 11, 0)'],
+      },
+      {
+        x: posSub.x,
+        y: posSub.y,
+        r: Math.max(width, height) * 0.15 * breath,
+        stops: light
+          ? ['rgba(217, 119, 6, 0.18)', 'rgba(245, 158, 11, 0.08)', 'rgba(245, 158, 11, 0)']
+          : ['rgba(251, 191, 36, 0.22)', 'rgba(245, 158, 11, 0.09)', 'rgba(245, 158, 11, 0)'],
+      },
+      {
+        x: negMain.x,
+        y: negMain.y,
+        r: Math.max(width, height) * 0.21 * breath,
+        stops: light
+          ? ['rgba(37, 99, 235, 0.20)', 'rgba(79, 70, 229, 0.10)', 'rgba(79, 70, 229, 0)']
+          : ['rgba(99, 102, 241, 0.28)', 'rgba(59, 130, 246, 0.13)', 'rgba(59, 130, 246, 0)'],
+      },
+    ]
+
+    for (const h of heatNodes) {
+      const grad = ctx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r)
+      ctx.globalAlpha = emph
+      grad.addColorStop(0, h.stops[0])
+      grad.addColorStop(0.5, h.stops[1])
+      grad.addColorStop(1, h.stops[2])
+      ctx.fillStyle = grad
       ctx.beginPath()
-      ctx.ellipse(gx, gy, i * 44, i * 32, -0.35, 0, Math.PI * 2)
+      ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalAlpha = 1
+
+    // 5.2 主正异常区：6 圈实线/虚线交替等重力线
+    for (let i = 1; i <= 6; i++) {
+      const isSolid = i % 2 === 1
+      ctx.setLineDash(isSolid ? [] : [6, 5])
+      ctx.beginPath()
+      ctx.ellipse(
+        posMain.x,
+        posMain.y,
+        i * posMain.rx * breath,
+        i * posMain.ry * breath,
+        posMain.angle,
+        0,
+        Math.PI * 2,
+      )
+      const alpha = (isSolid ? 0.42 + (1 - i / 7) * 0.34 : 0.28 + (1 - i / 7) * 0.26) * emph
       ctx.strokeStyle = light
-        ? `rgba(217, 119, 6, ${(0.18 + (1 - i / 6) * 0.24) * emph})`
-        : `rgba(251, 191, 36, ${(0.22 + (1 - i / 6) * 0.28) * emph})`
-      ctx.lineWidth = i % 2 === 0 ? 1.3 : 0.9
+        ? `rgba(194, 65, 12, ${alpha.toFixed(3)})`
+        : `rgba(251, 191, 36, ${alpha.toFixed(3)})`
+      ctx.lineWidth = isSolid ? 1.55 : 1.05
       ctx.stroke()
     }
+
+    // 次正异常区：3 圈柔和等重力线
+    ctx.setLineDash([5, 5])
+    for (let i = 1; i <= 3; i++) {
+      ctx.beginPath()
+      ctx.ellipse(
+        posSub.x,
+        posSub.y,
+        i * posSub.rx * breath,
+        i * posSub.ry * breath,
+        posSub.angle,
+        0,
+        Math.PI * 2,
+      )
+      const alpha = (0.28 + (1 - i / 4) * 0.24) * emph
+      ctx.strokeStyle = light
+        ? `rgba(217, 119, 6, ${alpha.toFixed(3)})`
+        : `rgba(253, 224, 71, ${alpha.toFixed(3)})`
+      ctx.lineWidth = i === 1 ? 1.3 : 0.95
+      ctx.stroke()
+    }
+
+    // 5.3 负异常区：6 圈实线/虚线交替等重力线
+    for (let i = 1; i <= 6; i++) {
+      const isSolid = i % 2 === 1
+      ctx.setLineDash(isSolid ? [] : [6, 5])
+      ctx.beginPath()
+      ctx.ellipse(
+        negMain.x,
+        negMain.y,
+        i * negMain.rx * breath,
+        i * negMain.ry * breath,
+        negMain.angle,
+        0,
+        Math.PI * 2,
+      )
+      const alpha = (isSolid ? 0.38 + (1 - i / 7) * 0.32 : 0.25 + (1 - i / 7) * 0.24) * emph
+      ctx.strokeStyle = light
+        ? `rgba(37, 99, 235, ${alpha.toFixed(3)})`
+        : `rgba(129, 140, 248, ${alpha.toFixed(3)})`
+      ctx.lineWidth = isSolid ? 1.5 : 1.0
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+
+    // 5.4 主正异常中心环绕的指向心重力梯度矢量刻度
+    const tickCount = 12
+    const outerRingRx = posMain.rx * 3.2 * breath
+    const outerRingRy = posMain.ry * 3.2 * breath
+    const cosA = Math.cos(posMain.angle)
+    const sinA = Math.sin(posMain.angle)
+    ctx.strokeStyle = light
+      ? `rgba(194, 65, 12, ${(0.68 * emph).toFixed(3)})`
+      : `rgba(251, 146, 60, ${(0.78 * emph).toFixed(3)})`
+    ctx.fillStyle = ctx.strokeStyle
+    ctx.lineWidth = 1.25
+
+    for (let k = 0; k < tickCount; k++) {
+      const theta = (k / tickCount) * Math.PI * 2 + (reducedMotion ? 0 : pulseClock * 0.08)
+      const lx0 = Math.cos(theta) * outerRingRx
+      const ly0 = Math.sin(theta) * outerRingRy
+      const x0 = posMain.x + lx0 * cosA - ly0 * sinA
+      const y0 = posMain.y + lx0 * sinA + ly0 * cosA
+
+      const inward = 0.16
+      const lx1 = Math.cos(theta) * outerRingRx * (1 - inward)
+      const ly1 = Math.sin(theta) * outerRingRy * (1 - inward)
+      const x1 = posMain.x + lx1 * cosA - ly1 * sinA
+      const y1 = posMain.y + lx1 * sinA + ly1 * cosA
+
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(x1, y1)
+      ctx.stroke()
+
+      const ang = Math.atan2(y1 - y0, x1 - x0)
+      ctx.beginPath()
+      ctx.moveTo(x1, y1)
+      ctx.lineTo(x1 - Math.cos(ang - 0.48) * 5, y1 - Math.sin(ang - 0.48) * 5)
+      ctx.lineTo(x1 - Math.cos(ang + 0.48) * 5, y1 - Math.sin(ang + 0.48) * 5)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    // 5.5 异常极值中心符号与毫伽（mGal）注记
+    const drawGravityBadge = (
+      x: number,
+      y: number,
+      text: string,
+      fg: string,
+      bg: string,
+      border: string,
+    ) => {
+      ctx.font = '600 10.5px "JetBrains Mono", "Fira Code", monospace'
+      const padX = 6
+      const w = ctx.measureText(text).width + padX * 2
+      const h = 18
+      ctx.fillStyle = bg
+      ctx.strokeStyle = border
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.roundRect(x - w / 2, y - h / 2, w, h, 4)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = fg
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, x, y + 0.5)
+    }
+
+    const posFg = light ? `rgba(154, 52, 18, ${(0.95 * emph).toFixed(3)})` : `rgba(254, 240, 138, ${(0.96 * emph).toFixed(3)})`
+    const posBg = light ? `rgba(255, 247, 237, ${(0.88 * emph).toFixed(3)})` : `rgba(30, 18, 6, ${(0.82 * emph).toFixed(3)})`
+    const posBd = light ? `rgba(234, 88, 12, ${(0.55 * emph).toFixed(3)})` : `rgba(251, 191, 36, ${(0.62 * emph).toFixed(3)})`
+
+    const negFg = light ? `rgba(30, 64, 175, ${(0.95 * emph).toFixed(3)})` : `rgba(199, 210, 254, ${(0.96 * emph).toFixed(3)})`
+    const negBg = light ? `rgba(239, 246, 255, ${(0.88 * emph).toFixed(3)})` : `rgba(15, 23, 42, ${(0.84 * emph).toFixed(3)})`
+    const negBd = light ? `rgba(37, 99, 235, ${(0.52 * emph).toFixed(3)})` : `rgba(129, 140, 248, ${(0.62 * emph).toFixed(3)})`
+
+    // 主正异常中心与外环注记
+    drawGravityBadge(posMain.x, posMain.y - 2, '+42 mGal', posFg, posBg, posBd)
+    drawGravityBadge(
+      posMain.x + posMain.rx * 3.8 * breath * 0.72,
+      posMain.y + posMain.ry * 3.8 * breath * 0.58,
+      '+24 mGal',
+      posFg,
+      posBg,
+      posBd,
+    )
+    // 负异常中心注记
+    drawGravityBadge(negMain.x, negMain.y + 2, '-28 mGal', negFg, negBg, negBd)
+
+    ctx.textAlign = 'left'
     ctx.restore()
   }
 
