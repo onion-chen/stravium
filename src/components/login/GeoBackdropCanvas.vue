@@ -314,20 +314,33 @@ function drawFrame() {
   ctx.fillStyle = light ? '#eef3f9' : '#060c18'
   ctx.fillRect(0, 0, width, height)
 
-  // 2. 分层设色地形晕染
+  // 2. 分层设色地形晕染（地形图层激活时叠加青绿→暖金高程分层设色）
+  const terrainHypso = layerAlphas.terrain
   for (const p of PEAKS) {
     const px = p.nx * width
     const py = p.ny * height
-    const rad = Math.max(p.sx * width, p.sy * height) * 1.35
+    const rad = Math.max(p.sx * width, p.sy * height) * (1.35 + terrainHypso * 0.2)
     const grad = ctx.createRadialGradient(px, py, 0, px, py, rad)
-    const boost = 1 + layerAlphas.terrain * 0.65
+    const boost = 1 + terrainHypso * 1.15
     if (light) {
-      grad.addColorStop(0, `rgba(14, 116, 144, ${(0.075 * p.h * boost).toFixed(4)})`)
-      grad.addColorStop(0.55, `rgba(51, 102, 153, ${(0.032 * p.h * boost).toFixed(4)})`)
+      if (terrainHypso > 0.02) {
+        grad.addColorStop(0, `rgba(217, 119, 6, ${(0.16 * p.h * terrainHypso).toFixed(4)})`)
+        grad.addColorStop(0.28, `rgba(13, 148, 136, ${(0.14 * p.h * boost).toFixed(4)})`)
+        grad.addColorStop(0.65, `rgba(14, 116, 144, ${(0.065 * p.h * boost).toFixed(4)})`)
+      } else {
+        grad.addColorStop(0, `rgba(14, 116, 144, ${(0.075 * p.h * boost).toFixed(4)})`)
+        grad.addColorStop(0.55, `rgba(51, 102, 153, ${(0.032 * p.h * boost).toFixed(4)})`)
+      }
       grad.addColorStop(1, 'rgba(238, 243, 249, 0)')
     } else {
-      grad.addColorStop(0, `rgba(20, 184, 166, ${(0.11 * p.h * boost).toFixed(4)})`)
-      grad.addColorStop(0.52, `rgba(14, 116, 144, ${(0.055 * p.h * boost).toFixed(4)})`)
+      if (terrainHypso > 0.02) {
+        grad.addColorStop(0, `rgba(251, 191, 36, ${(0.20 * p.h * terrainHypso).toFixed(4)})`)
+        grad.addColorStop(0.26, `rgba(45, 212, 191, ${(0.18 * p.h * boost).toFixed(4)})`)
+        grad.addColorStop(0.62, `rgba(14, 116, 144, ${(0.095 * p.h * boost).toFixed(4)})`)
+      } else {
+        grad.addColorStop(0, `rgba(20, 184, 166, ${(0.11 * p.h * boost).toFixed(4)})`)
+        grad.addColorStop(0.52, `rgba(14, 116, 144, ${(0.055 * p.h * boost).toFixed(4)})`)
+      }
       grad.addColorStop(1, 'rgba(6, 12, 24, 0)')
     }
     ctx.fillStyle = grad
@@ -401,18 +414,18 @@ function drawFrame() {
     }
     if (light) {
       const baseAlpha = cl.isIndex ? 0.24 + cl.ratio * 0.14 : 0.1 + cl.ratio * 0.08
-      const alpha = Math.min(0.62, baseAlpha + terrainBoost * 0.18)
+      const alpha = Math.min(0.86, baseAlpha + terrainBoost * (cl.isIndex ? 0.42 : 0.18))
       ctx.strokeStyle = cl.isIndex
         ? `rgba(15, 118, 110, ${alpha.toFixed(3)})`
-        : `rgba(71, 107, 138, ${alpha.toFixed(3)})`
+        : `rgba(52, 115, 138, ${alpha.toFixed(3)})`
     } else {
       const baseAlpha = cl.isIndex ? 0.26 + cl.ratio * 0.14 : 0.095 + cl.ratio * 0.075
-      const alpha = Math.min(0.68, baseAlpha + terrainBoost * 0.2)
+      const alpha = Math.min(0.88, baseAlpha + terrainBoost * (cl.isIndex ? 0.44 : 0.2))
       ctx.strokeStyle = cl.isIndex
         ? `rgba(45, 212, 191, ${alpha.toFixed(3)})`
         : `rgba(56, 189, 248, ${alpha.toFixed(3)})`
     }
-    ctx.lineWidth = cl.isIndex ? 1.25 : 0.72
+    ctx.lineWidth = cl.isIndex ? 1.25 + terrainBoost * 0.6 : 0.72 + terrainBoost * 0.22
     ctx.stroke()
 
     // 计曲线上的斜向雷达高光扫掠带（仅非减少动效时绘制）
@@ -501,6 +514,227 @@ function drawFrame() {
   const stageRight = width - stageLeft
   const hasWings = width >= 1480
   const wingW = width - stageRight
+
+  // 4.8 悬停/轮播联动：A—A' 地形剖面切线 + 山峰高程徽标 + 安全区 DEM 高程剖面图
+  if (layerAlphas.terrain > 0.01) {
+    const emph = layerAlphas.terrain
+    ctx.save()
+    ctx.globalAlpha = emph
+
+    const drawTerrainBadge = (x: number, y: number, text: string) => {
+      ctx.font = '600 10px "JetBrains Mono", "Fira Code", monospace'
+      const padX = 6
+      const w = ctx.measureText(text).width + padX * 2
+      const h = 18
+      ctx.fillStyle = light ? 'rgba(240, 253, 250, 0.92)' : 'rgba(6, 28, 34, 0.88)'
+      ctx.strokeStyle = light ? 'rgba(13, 148, 136, 0.62)' : 'rgba(45, 212, 191, 0.72)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.roundRect(x - w / 2, y - h / 2, w, h, 4)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = light ? 'rgba(17, 94, 89, 0.96)' : 'rgba(153, 246, 228, 0.96)'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, x, y + 0.5)
+    }
+
+    // A—A' 地形剖面切线（左侧开阔山脊区域）
+    const ax1 = hasWings ? stageLeft * 0.22 : width * 0.06
+    const ay1 = height * 0.22
+    const ax2 = hasWings ? Math.min(width * 0.34, stageLeft + 80) : width * 0.36
+    const ay2 = height * 0.76
+    const cutColor = light ? 'rgba(15, 118, 110, 0.88)' : 'rgba(45, 212, 191, 0.92)'
+
+    ctx.beginPath()
+    ctx.moveTo(ax1, ay1)
+    ctx.lineTo(ax2, ay2)
+    ctx.strokeStyle = cutColor
+    ctx.lineWidth = 1.65
+    ctx.setLineDash([7, 5])
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    // 端点圆标 A 与 A'
+    const drawCutEnd = (x: number, y: number, label: string) => {
+      ctx.beginPath()
+      ctx.arc(x, y, 10, 0, Math.PI * 2)
+      ctx.fillStyle = light ? 'rgba(240, 253, 250, 0.95)' : 'rgba(6, 28, 34, 0.92)'
+      ctx.fill()
+      ctx.strokeStyle = cutColor
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      ctx.font = '700 10px "JetBrains Mono", "Fira Code", monospace'
+      ctx.fillStyle = cutColor
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(label, x, y + 0.5)
+    }
+    drawCutEnd(ax1, ay1, 'A')
+    drawCutEnd(ax2, ay2, "A'")
+
+    // 三个主峰高程徽标
+    for (const cp of CONTROL_POINTS) {
+      if (cp.kind !== 'peak') continue
+      drawTerrainBadge(cp.nx * width, cp.ny * height - 18, `▲ ${cp.label}`)
+    }
+
+    // 安全空旷区 DEM 高程剖面图（Elevation Profile）
+    const chartW = hasWings ? Math.min(286, wingW - 36) : Math.min(310, width * 0.34)
+    const chartH = hasWings ? 156 : 112
+    const chartCx = hasWings ? stageRight + wingW * 0.5 : width * 0.5
+    const chartCy = hasWings ? height * 0.48 : height * 0.21
+    const cx0 = chartCx - chartW / 2
+    const cy0 = chartCy - chartH / 2
+    const padL = 38
+    const padR = 14
+    const padT = 28
+    const padB = 20
+    const plotW = Math.max(80, chartW - padL - padR)
+    const plotH = Math.max(46, chartH - padT - padB)
+    const px0 = cx0 + padL
+    const py0 = cy0 + padT
+
+    // 面板背景与细框
+    ctx.fillStyle = light ? 'rgba(255, 255, 255, 0.84)' : 'rgba(7, 19, 30, 0.84)'
+    ctx.strokeStyle = light ? 'rgba(13, 148, 136, 0.45)' : 'rgba(45, 212, 191, 0.48)'
+    ctx.lineWidth = 1.15
+    ctx.beginPath()
+    ctx.roundRect(cx0, cy0, chartW, chartH, 10)
+    ctx.fill()
+    ctx.stroke()
+
+    // 标题
+    ctx.font = '600 10px "JetBrains Mono", "Fira Code", monospace'
+    ctx.fillStyle = light ? 'rgba(15, 118, 110, 0.94)' : 'rgba(153, 246, 228, 0.94)'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText("DEM 剖面 · A-A'", cx0 + 12, cy0 + 14)
+
+    // 高程参考网格线（400m / 800m / 1200m）
+    const refLevels = [
+      { label: '1200m', ratio: 0.9 },
+      { label: '800m', ratio: 0.56 },
+      { label: '400m', ratio: 0.22 },
+    ]
+    ctx.font = '500 8.5px "JetBrains Mono", "Fira Code", monospace'
+    for (const ref of refLevels) {
+      const gy = py0 + plotH * (1 - ref.ratio)
+      ctx.beginPath()
+      ctx.moveTo(px0, gy)
+      ctx.lineTo(px0 + plotW, gy)
+      ctx.setLineDash([3, 3])
+      ctx.strokeStyle = light ? 'rgba(71, 85, 105, 0.22)' : 'rgba(148, 163, 184, 0.22)'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = light ? 'rgba(71, 85, 105, 0.72)' : 'rgba(148, 163, 184, 0.75)'
+      ctx.textAlign = 'right'
+      ctx.fillText(ref.label, px0 - 5, gy + 0.5)
+    }
+
+    // 采样真实地形高程函数生成剖面曲线
+    const sampleCount = 48
+    const samples: Array<{ x: number; y: number; elevM: number }> = []
+    let maxS = 0.001
+    const rawVals: number[] = []
+    for (let i = 0; i <= sampleCount; i++) {
+      const f = i / sampleCount
+      const nx = (ax1 + (ax2 - ax1) * f) / width
+      const ny = (ay1 + (ay2 - ay1) * f) / height
+      const v = sampleElevation(nx, ny)
+      rawVals.push(v)
+      if (v > maxS) maxS = v
+    }
+    for (let i = 0; i <= sampleCount; i++) {
+      const f = i / sampleCount
+      const norm = Math.max(0.08, Math.min(0.95, rawVals[i] / maxS * 0.92))
+      samples.push({
+        x: px0 + f * plotW,
+        y: py0 + plotH * (1 - norm),
+        elevM: Math.round(220 + norm * 1120),
+      })
+    }
+
+    // 渐变山体剪影填充
+    const areaGrad = ctx.createLinearGradient(0, py0, 0, py0 + plotH)
+    if (light) {
+      areaGrad.addColorStop(0, 'rgba(13, 148, 136, 0.42)')
+      areaGrad.addColorStop(0.55, 'rgba(14, 116, 144, 0.18)')
+      areaGrad.addColorStop(1, 'rgba(14, 116, 144, 0.03)')
+    } else {
+      areaGrad.addColorStop(0, 'rgba(45, 212, 191, 0.48)')
+      areaGrad.addColorStop(0.55, 'rgba(6, 182, 212, 0.2)')
+      areaGrad.addColorStop(1, 'rgba(6, 182, 212, 0.02)')
+    }
+    ctx.beginPath()
+    ctx.moveTo(samples[0].x, py0 + plotH)
+    for (const s of samples) ctx.lineTo(s.x, s.y)
+    ctx.lineTo(samples[samples.length - 1].x, py0 + plotH)
+    ctx.closePath()
+    ctx.fillStyle = areaGrad
+    ctx.fill()
+
+    // 剖面山脊主线
+    ctx.beginPath()
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i]
+      if (i === 0) ctx.moveTo(s.x, s.y)
+      else ctx.lineTo(s.x, s.y)
+    }
+    ctx.strokeStyle = cutColor
+    ctx.lineWidth = 1.9
+    ctx.stroke()
+
+    // 底轴端点标注
+    ctx.font = '600 9px "JetBrains Mono", "Fira Code", monospace'
+    ctx.fillStyle = light ? 'rgba(15, 118, 110, 0.8)' : 'rgba(153, 246, 228, 0.8)'
+    ctx.textAlign = 'left'
+    ctx.fillText('A', px0, py0 + plotH + 11)
+    ctx.textAlign = 'right'
+    ctx.fillText("A'", px0 + plotW, py0 + plotH + 11)
+
+    // 沿山脊缓慢往复扫描的高程游标点与实时读数
+    const scanT = reducedMotion ? 0.3 : 0.5 - 0.5 * Math.cos(pulseClock * 0.9)
+    const idx = Math.min(samples.length - 1, Math.round(scanT * (samples.length - 1)))
+    const cur = samples[idx]
+
+    ctx.beginPath()
+    ctx.moveTo(cur.x, py0)
+    ctx.lineTo(cur.x, py0 + plotH)
+    ctx.strokeStyle = light ? 'rgba(217, 119, 6, 0.55)' : 'rgba(251, 191, 36, 0.65)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.arc(cur.x, cur.y, 4, 0, Math.PI * 2)
+    ctx.fillStyle = light ? '#d97706' : '#fbbf24'
+    ctx.fill()
+    ctx.strokeStyle = light ? '#ffffff' : '#061c22'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+
+    // 对应同步标在左图 A—A' 切线上的光标点
+    const cutX = ax1 + (ax2 - ax1) * scanT
+    const cutY = ay1 + (ay2 - ay1) * scanT
+    ctx.beginPath()
+    ctx.arc(cutX, cutY, 4.5, 0, Math.PI * 2)
+    ctx.fillStyle = light ? '#d97706' : '#fbbf24'
+    ctx.fill()
+    ctx.strokeStyle = light ? '#ffffff' : '#061c22'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+
+    // 面板右上实时海拔读数
+    ctx.font = '600 10px "JetBrains Mono", "Fira Code", monospace'
+    ctx.fillStyle = light ? 'rgba(180, 83, 9, 0.95)' : 'rgba(253, 224, 71, 0.95)'
+    ctx.textAlign = 'right'
+    ctx.fillText(`${cur.elevM} m`, cx0 + chartW - 12, cy0 + 14)
+
+    ctx.textAlign = 'left'
+    ctx.globalAlpha = 1
+    ctx.restore()
+  }
 
   // 5. 悬停/轮播联动：双极布格重力异常场（Bouguer Gravity Anomaly Field）
   if (layerAlphas.gravity > 0.01) {
