@@ -55,8 +55,8 @@ const rules: FormRules = {
   username: [{ required: true, message: '请输入用户名', trigger: ['blur', 'input'] }],
   password: [{ required: true, message: '请输入口令', trigger: ['blur', 'input'] }],
   captchaCode: [
-    { required: true, message: '请输入图形验证码', trigger: ['blur', 'input'] },
     {
+      required: true,
       validator: (_rule, val: string) => {
         if (typeof val === 'string' && val.trim()) return true
         return new Error('请输入图形验证码')
