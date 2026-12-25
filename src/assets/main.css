@@ -4,96 +4,103 @@
 
 :root {
   color-scheme: dark;
-  --gis-bg: #070b14;
-  --gis-surface: #0b1120;
-  --gis-card: #10192c;
-  --gis-card-elevated: #142036;
+  --gis-bg: #040711;
+  --gis-surface: #070d1c;
+  --gis-card: rgba(11, 20, 38, 0.82);
+  --gis-card-solid: #0b1426;
+  --gis-card-elevated: rgba(16, 29, 53, 0.78);
   --gis-border: rgba(56, 189, 248, 0.16);
-  --gis-border-strong: rgba(34, 211, 238, 0.42);
-  --gis-accent: #22d3ee;
-  --gis-accent-soft: rgba(34, 211, 238, 0.12);
-  --gis-text: #f1f5f9;
+  --gis-border-strong: rgba(0, 229, 255, 0.48);
+  --gis-accent: #00e5ff;
+  --gis-accent-2: #6366f1;
+  --gis-accent-soft: rgba(0, 229, 255, 0.11);
+  --gis-text: #f8fafc;
   --gis-text-secondary: #94a3b8;
   --gis-text-muted: #64748b;
-  --gis-grid-line: rgba(56, 189, 248, 0.045);
-  --gis-hud-bg: linear-gradient(180deg, rgba(20, 32, 54, 0.88) 0%, rgba(13, 21, 38, 0.94) 100%);
-  --gis-hud-shadow: 0 8px 28px -12px rgba(0, 0, 0, 0.65);
-  --gis-hud-bracket: rgba(34, 211, 238, 0.55);
-  --gis-hud-bracket-hover: rgba(34, 211, 238, 0.95);
-  --gis-hud-glow: 0 10px 32px -12px rgba(34, 211, 238, 0.22);
-  --gis-scroll-track: #070b14;
-  --gis-scroll-thumb: #1e3250;
-  --gis-scroll-thumb-hover: #22d3ee;
-  --gis-map-control-bg: rgba(11, 17, 32, 0.92);
+  --gis-grid-line: rgba(56, 189, 248, 0.055);
+  --gis-hud-bg: linear-gradient(165deg, rgba(16, 29, 53, 0.86) 0%, rgba(7, 13, 28, 0.92) 100%);
+  --gis-hud-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.12),
+    0 12px 32px -14px rgba(0, 0, 0, 0.78);
+  --gis-hud-bracket: rgba(0, 229, 255, 0.62);
+  --gis-hud-bracket-hover: rgba(0, 229, 255, 1);
+  --gis-hud-glow:
+    inset 0 1px 0 rgba(103, 232, 249, 0.22),
+    0 14px 40px -14px rgba(0, 229, 255, 0.28);
+  --gis-scroll-track: #040711;
+  --gis-scroll-thumb: #162844;
+  --gis-scroll-thumb-hover: #00e5ff;
+  --gis-map-control-bg: rgba(7, 13, 28, 0.9);
   --gis-map-control-border: rgba(56, 189, 248, 0.25);
-  --gis-map-control-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --gis-map-control-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   --gis-map-icon-filter: invert(0.9) hue-rotate(175deg) brightness(1.1);
-  --gis-map-control-hover: rgba(34, 211, 238, 0.15);
-  --gis-map-scale-bg: rgba(11, 17, 32, 0.85);
-  --gis-map-scale-border: rgba(34, 211, 238, 0.45);
+  --gis-map-control-hover: rgba(0, 229, 255, 0.16);
+  --gis-map-scale-bg: rgba(7, 13, 28, 0.85);
+  --gis-map-scale-border: rgba(0, 229, 255, 0.45);
   --gis-map-scale-color: #cbd5e1;
-  --gis-health-ok: #34d399;
+  --gis-health-ok: #10b981;
   --gis-health-ok-bg: rgba(16, 185, 129, 0.12);
-  --gis-health-ok-border: rgba(16, 185, 129, 0.38);
+  --gis-health-ok-border: rgba(16, 185, 129, 0.42);
   --gis-health-ok-text: #6ee7b7;
   --gis-health-warn: #fbbf24;
   --gis-health-warn-bg: rgba(245, 158, 11, 0.13);
-  --gis-health-warn-border: rgba(245, 158, 11, 0.4);
+  --gis-health-warn-border: rgba(245, 158, 11, 0.42);
   --gis-health-warn-text: #fcd34d;
   --gis-health-bad: #fb7185;
   --gis-health-bad-bg: rgba(244, 63, 94, 0.12);
-  --gis-health-bad-border: rgba(244, 63, 94, 0.4);
+  --gis-health-bad-border: rgba(244, 63, 94, 0.42);
   --gis-health-bad-text: #fda4af;
-  /* 统一动效 Token：自然减速/阻尼曲线，避免 linear 与夸张回弹 */
+  /* 统一动效 Token：自然减速/弹性阻尼曲线 */
   --gis-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --gis-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
   --gis-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --gis-dur-fast: 160ms;
-  --gis-dur-base: 220ms;
-  --gis-dur-panel: 280ms;
-  --gis-stagger-step: 45ms;
+  --gis-dur-base: 240ms;
+  --gis-dur-panel: 340ms;
+  --gis-stagger-step: 55ms;
 }
 
 html.light {
   color-scheme: light;
-  --gis-bg: #f2f6fb;
+  --gis-bg: #f8fafc;
   --gis-surface: #ffffff;
   --gis-card: #ffffff;
   --gis-card-elevated: #f8fafc;
-  --gis-border: rgba(8, 145, 178, 0.16);
-  --gis-border-strong: rgba(8, 145, 178, 0.45);
-  --gis-accent: #0891b2;
-  --gis-accent-soft: rgba(8, 145, 178, 0.09);
+  --gis-border: #e2e8f0;
+  --gis-border-strong: #cbd5e1;
+  --gis-accent: #2563eb;
+  --gis-accent-soft: #eff6ff;
   --gis-text: #0f172a;
   --gis-text-secondary: #475569;
-  --gis-text-muted: #64748b;
-  --gis-grid-line: rgba(8, 145, 178, 0.055);
-  --gis-hud-bg: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
-  --gis-hud-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 36px -28px rgba(15, 23, 42, 0.35);
-  --gis-hud-bracket: rgba(8, 145, 178, 0.45);
-  --gis-hud-bracket-hover: rgba(8, 145, 178, 0.92);
-  --gis-hud-glow: 0 10px 28px -14px rgba(8, 145, 178, 0.25);
-  --gis-scroll-track: #eef3f8;
+  --gis-text-muted: #94a3b8;
+  --gis-grid-line: rgba(148, 163, 184, 0.12);
+  --gis-hud-bg: #ffffff;
+  --gis-hud-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
+  --gis-hud-bracket: transparent;
+  --gis-hud-bracket-hover: transparent;
+  --gis-hud-glow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --gis-scroll-track: #f8fafc;
   --gis-scroll-thumb: #cbd5e1;
-  --gis-scroll-thumb-hover: #0891b2;
-  --gis-map-control-bg: rgba(255, 255, 255, 0.95);
-  --gis-map-control-border: rgba(8, 145, 178, 0.24);
-  --gis-map-control-shadow: 0 6px 18px -10px rgba(15, 23, 42, 0.3);
+  --gis-scroll-thumb-hover: #94a3b8;
+  --gis-map-control-bg: rgba(255, 255, 255, 0.96);
+  --gis-map-control-border: #e2e8f0;
+  --gis-map-control-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
   --gis-map-icon-filter: none;
-  --gis-map-control-hover: rgba(8, 145, 178, 0.08);
-  --gis-map-scale-bg: rgba(255, 255, 255, 0.9);
-  --gis-map-scale-border: rgba(8, 145, 178, 0.42);
-  --gis-map-scale-color: #334155;
+  --gis-map-control-hover: #eff6ff;
+  --gis-map-scale-bg: rgba(255, 255, 255, 0.94);
+  --gis-map-scale-border: #cbd5e1;
+  --gis-map-scale-color: #0f172a;
   --gis-health-ok: #059669;
-  --gis-health-ok-bg: rgba(5, 150, 105, 0.09);
-  --gis-health-ok-border: rgba(5, 150, 105, 0.32);
+  --gis-health-ok-bg: #ecfdf5;
+  --gis-health-ok-border: #a7f3d0;
   --gis-health-ok-text: #047857;
   --gis-health-warn: #d97706;
-  --gis-health-warn-bg: rgba(217, 119, 6, 0.1);
-  --gis-health-warn-border: rgba(217, 119, 6, 0.34);
+  --gis-health-warn-bg: #fffbeb;
+  --gis-health-warn-border: #fde68a;
   --gis-health-warn-text: #b45309;
   --gis-health-bad: #e11d48;
-  --gis-health-bad-bg: rgba(225, 29, 72, 0.08);
-  --gis-health-bad-border: rgba(225, 29, 72, 0.3);
+  --gis-health-bad-bg: #fff1f2;
+  --gis-health-bad-border: #fecdd3;
   --gis-health-bad-text: #be123c;
 }
 
@@ -109,8 +116,8 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: 'Fira Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
   color: var(--gis-text);
   background-color: var(--gis-bg);
   -webkit-font-smoothing: antialiased;
@@ -125,8 +132,12 @@ code {
   font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+.font-display {
+  font-family: 'Space Grotesk', 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
 .font-mono-code {
-  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+  font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     'Liberation Mono', 'Courier New', monospace;
   font-variant-numeric: tabular-nums;
 }
@@ -135,61 +146,311 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-/* Faint aerospace coordinate grid background */
-.tech-canvas {
-  background-color: var(--gis-bg);
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(14, 165, 233, 0.14), transparent 70%),
-    linear-gradient(var(--gis-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--gis-grid-line) 1px, transparent 1px);
-  background-size: 100% 100%, 40px 40px, 40px 40px;
+/* Precision obsidian coordinate grid with subtle drifting aurora light */
+@keyframes gis-aurora-drift {
+  0%,
+  100% {
+    background-position:
+      0% 0%,
+      100% 20%,
+      0 0,
+      0 0;
+  }
+  50% {
+    background-position:
+      35% 18%,
+      70% 0%,
+      0 0,
+      0 0;
+  }
 }
 
-/* HUD corner bracket card accent */
+.tech-canvas {
+  position: relative;
+  background-color: var(--gis-bg);
+  background-image:
+    radial-gradient(ellipse 68% 46% at 18% -6%, rgba(0, 229, 255, 0.11), transparent 68%),
+    radial-gradient(ellipse 62% 48% at 88% 8%, rgba(99, 102, 241, 0.1), transparent 70%),
+    linear-gradient(var(--gis-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--gis-grid-line) 1px, transparent 1px);
+  background-size: 160% 160%, 150% 150%, 44px 44px, 44px 44px;
+  animation: gis-aurora-drift 22s ease-in-out infinite;
+}
+
+/* HUD corner bracket frosted card with subtle top-edge sheen */
 .hud-card {
   position: relative;
   border: 1px solid var(--gis-border) !important;
   background: var(--gis-hud-bg) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--gis-hud-shadow);
   transition:
-    border-color var(--gis-dur-base) var(--gis-ease-out),
-    box-shadow var(--gis-dur-base) var(--gis-ease-out);
+    border-color var(--gis-dur-base) var(--gis-ease-spring),
+    box-shadow var(--gis-dur-base) var(--gis-ease-spring),
+    transform var(--gis-dur-base) var(--gis-ease-spring);
 }
 
 .hud-card::before,
 .hud-card::after {
   content: '';
   position: absolute;
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   pointer-events: none;
   border-color: var(--gis-hud-bracket);
   border-style: solid;
-  transition: border-color var(--gis-dur-base) var(--gis-ease-out);
+  z-index: 2;
+  transition:
+    border-color var(--gis-dur-base) var(--gis-ease-spring),
+    width var(--gis-dur-base) var(--gis-ease-spring),
+    height var(--gis-dur-base) var(--gis-ease-spring);
 }
 
 .hud-card::before {
   top: -1px;
   left: -1px;
   border-width: 2px 0 0 2px;
-  border-top-left-radius: 8px;
+  border-top-left-radius: 10px;
 }
 
 .hud-card::after {
   bottom: -1px;
   right: -1px;
   border-width: 0 2px 2px 0;
-  border-bottom-right-radius: 8px;
+  border-bottom-right-radius: 10px;
 }
 
 .hud-card-hover:hover {
   border-color: var(--gis-border-strong) !important;
   box-shadow: var(--gis-hud-glow);
+  transform: translateY(-2px);
 }
 
 .hud-card-hover:hover::before,
 .hud-card-hover:hover::after {
   border-color: var(--gis-hud-bracket-hover);
+  width: 15px;
+  height: 15px;
+}
+
+/* =====================================================================
+ * Kinetic Design Primitives (inspired by inspira-ui / cosmic-ui)
+ * ===================================================================== */
+@property --gis-beam-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes gis-border-beam {
+  from {
+    --gis-beam-angle: 0deg;
+  }
+  to {
+    --gis-beam-angle: 360deg;
+  }
+}
+
+.kinetic-beam {
+  position: relative;
+  isolation: isolate;
+}
+
+.kinetic-beam::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--gis-beam-angle),
+    transparent 0deg,
+    transparent 240deg,
+    rgba(0, 229, 255, 0.25) 285deg,
+    #00e5ff 325deg,
+    #818cf8 345deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: gis-border-beam 4.2s linear infinite;
+  z-index: 3;
+}
+
+html.light .kinetic-beam::after {
+  background: conic-gradient(
+    from var(--gis-beam-angle),
+    transparent 0deg,
+    transparent 245deg,
+    rgba(37, 99, 235, 0.2) 285deg,
+    #2563eb 325deg,
+    #7c3aed 345deg,
+    transparent 360deg
+  );
+}
+
+@keyframes gis-sheen-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+  }
+}
+
+.kinetic-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.kinetic-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  transform: translateX(-120%) skewX(-20deg);
+  pointer-events: none;
+}
+
+.kinetic-sheen:hover::after {
+  animation: gis-sheen-sweep 760ms var(--gis-ease-spring);
+}
+
+@keyframes gis-sonar-ring {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.78;
+  }
+  75% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+.sonar-dot {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.sonar-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: gis-sonar-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes gis-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.gis-orbit-ring {
+  position: relative;
+}
+
+.gis-orbit-ring::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 1px solid transparent;
+  border-top-color: rgba(0, 229, 255, 0.75);
+  border-right-color: rgba(99, 102, 241, 0.45);
+  animation: gis-orbit-spin 8s linear infinite;
+  pointer-events: none;
+}
+
+html.light .gis-orbit-ring::before {
+  display: none;
+}
+
+@keyframes gis-float-y {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.gis-float-slow {
+  animation: gis-float-y 6.2s ease-in-out infinite;
+}
+
+.gis-float-delayed {
+  animation: gis-float-y 7s ease-in-out 1.4s infinite;
+}
+
+@keyframes gis-top-energy {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.gis-energy-line {
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 229, 255, 0.65) 25%,
+    rgba(129, 140, 248, 0.7) 55%,
+    rgba(0, 229, 255, 0.65) 80%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: gis-top-energy 5s linear infinite;
+}
+
+html.light .gis-energy-line {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(37, 99, 235, 0.35) 50%,
+    transparent 100%
+  );
+  animation: none;
+}
+
+.gis-gradient-title {
+  background: linear-gradient(120deg, #f8fafc 0%, #cffafe 48%, #67e8f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html.light .gis-gradient-title {
+  background: none;
+  color: #0f172a;
 }
 
 /* ===== 三服务连通性（顶栏徽章 / 明细浮层 / 工作台状态卡片） ===== */
@@ -419,8 +680,8 @@ code {
 /* 控制台子页面切换 */
 .gis-page-enter-active {
   transition:
-    opacity 260ms var(--gis-ease-out),
-    transform 260ms var(--gis-ease-out);
+    opacity 320ms var(--gis-ease-spring),
+    transform 320ms var(--gis-ease-spring);
 }
 
 .gis-page-leave-active {
@@ -431,12 +692,12 @@ code {
 
 .gis-page-enter-from {
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(10px) scale(0.996);
 }
 
 .gis-page-leave-to {
   opacity: 0;
-  transform: translateY(-3px);
+  transform: translateY(-4px);
 }
 
 /* 视图 / 向导步骤切换 */
@@ -519,11 +780,11 @@ code {
   opacity: 0;
 }
 
-/* 列表 / 卡片交错进场：单步 45ms，总延迟上限 270ms */
+/* 列表 / 卡片交错进场：单步 55ms，总延迟上限 330ms */
 @keyframes gis-fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px) scale(0.992);
   }
   to {
     opacity: 1;
@@ -532,8 +793,8 @@ code {
 }
 
 .gis-stagger-item {
-  animation: gis-fade-up var(--gis-dur-panel) var(--gis-ease-out) both;
-  animation-delay: min(calc(var(--stagger-index, 0) * var(--gis-stagger-step)), 270ms);
+  animation: gis-fade-up var(--gis-dur-panel) var(--gis-ease-spring) both;
+  animation-delay: min(calc(var(--stagger-index, 0) * var(--gis-stagger-step)), 330ms);
 }
 
 /* 浮层弹出入场 */
@@ -564,6 +825,14 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tech-canvas,
+  .kinetic-beam::after,
+  .kinetic-sheen::after,
+  .sonar-dot::after,
+  .gis-orbit-ring::before,
+  .gis-float-slow,
+  .gis-float-delayed,
+  .gis-energy-line,
   .pulse-dot-online,
   .health-pill--healthy .health-pill__dot,
   .health-pill--degraded .health-pill__dot,
@@ -713,14 +982,14 @@ code {
 }
 
 html.light .gis-feature-popup {
-  background: rgba(255, 255, 255, 0.97) !important;
-  border-color: rgba(8, 145, 178, 0.28) !important;
-  box-shadow: 0 18px 42px -22px rgba(15, 23, 42, 0.38) !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  border-color: #e2e8f0 !important;
+  box-shadow: 0 20px 40px -8px rgba(15, 23, 42, 0.14), 0 4px 12px -2px rgba(15, 23, 42, 0.06) !important;
 }
 
 html.light .gis-feature-popup-header {
-  background: #eff7fc !important;
-  border-color: rgba(8, 145, 178, 0.16) !important;
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
 }
 
 html.light .gis-feature-popup .text-rose-300 {
@@ -817,20 +1086,21 @@ html.light .gis-hit-count {
 }
 
 html.light .gis-feature-tab {
-  background: #f0f9ff;
-  border-color: rgba(8, 145, 178, 0.22);
-  color: #155e75;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #475569;
 }
 
 html.light .gis-feature-tab:hover {
-  background: #e0f2fe;
-  border-color: rgba(8, 145, 178, 0.45);
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #2563eb;
 }
 
 html.light .gis-feature-tab.is-active,
 html.light .gis-feature-tab[aria-selected='true'] {
-  background: #0891b2;
-  border-color: #0e7490;
+  background: #2563eb;
+  border-color: #1d4ed8;
   color: #ffffff;
 }
 
@@ -859,15 +1129,15 @@ html.light .gis-feature-tab[aria-selected='true'] {
 }
 
 html.light .gis-copy-btn {
-  background: #e0f2fe;
-  border-color: rgba(14, 116, 144, 0.35);
-  color: #0c4a6e;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
 
 html.light .gis-copy-btn:hover {
-  background: #bae6fd;
-  border-color: #0284c7;
-  color: #082f49;
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1e40af;
 }
 
 .gis-cell-copy-btn {
@@ -1106,29 +1376,8 @@ html.light .gis-debug-raw {
 }
 
 /* =====================================================================
- * Explore / 三引擎预览：智能推荐徽标、空态「切回 OpenLayers」按钮
+ * Explore / 三引擎预览：空态「切回 OpenLayers」按钮
  * ===================================================================== */
-.gis-engine-recommend {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid rgba(34, 211, 238, 0.45);
-  background: rgba(34, 211, 238, 0.1);
-  color: #a5f3fc;
-  font-size: 10px;
-  line-height: 1.5;
-  white-space: nowrap;
-}
-
-/* 白色主题：深青文字 + 实色边框（对白底 / 浅灰底对比度 ≥ 6:1，满足 WCAG AA 4.5:1） */
-html.light .gis-engine-recommend,
-html.light [data-engine-recommendation][class] {
-  border-color: #0e7490;
-  background: rgba(8, 145, 178, 0.08);
-  color: #155e75;
-}
-
 .gis-switch-openlayers-btn {
   display: inline-flex;
   align-items: center;
@@ -1165,37 +1414,49 @@ html.light [data-engine-recommendation][class] {
 }
 
 html.light .gis-switch-openlayers-btn {
-  border-color: #0e7490;
-  background: rgba(8, 145, 178, 0.08);
-  color: #155e75;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 
 html.light .gis-switch-openlayers-btn:hover {
-  border-color: #155e75;
-  background: rgba(8, 145, 178, 0.15);
-  color: #0e4f63;
+  border-color: #2563eb;
+  background: #dbeafe;
+  color: #1e40af;
 }
 
 html.light .gis-switch-openlayers-btn:focus-visible {
-  outline-color: #0891b2;
+  outline-color: #2563eb;
 }
 
-/* Cesium 空态卡片：浅色主题保持浅底深字（避免深色卡片底 + 浅色主题深字） */
+/* Cesium 空态卡片：浅色主题保持浅底深字 */
 html.light .gis-scene-empty {
   background: rgba(255, 255, 255, 0.96);
-  border-color: rgba(8, 145, 178, 0.28);
+  border-color: #e2e8f0;
   color: #334155;
-  box-shadow: 0 14px 34px -22px rgba(15, 23, 42, 0.38);
+  box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+}
+
+/* 浅色工作台：移除 HUD 角落括号，保留 12px 圆角与柔和阴影 */
+html.light .hud-card {
+  border-radius: 12px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
+}
+
+html.light .hud-card::before,
+html.light .hud-card::after {
+  display: none;
 }
 
 /* =====================================================================
  * White theme: adapt component-level dark utility palette to light UI
  * ===================================================================== */
 html.light .tech-canvas {
-  background-image:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(14, 165, 233, 0.1), transparent 70%),
-    linear-gradient(var(--gis-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--gis-grid-line) 1px, transparent 1px);
+  background-color: #f8fafc;
+  background-image: none;
+  animation: none;
 }
 
 /* --- Text scale: light foregrounds become ink tones --- */
@@ -1228,7 +1489,7 @@ html.light [class~='text-white/[0.035]'] {
   color: rgba(8, 145, 178, 0.08);
 }
 
-/* --- Accent text: use accessible teal/amber/emerald tones on white --- */
+/* --- Accent text: Cobalt Blue & semantic accents on clean white --- */
 html.light [class~='text-cyan-100'],
 html.light [class~='text-cyan-100/90'],
 html.light [class~='text-cyan-200'],
@@ -1241,15 +1502,15 @@ html.light [class~='text-cyan-400/75'],
 html.light [class~='text-cyan-400/80'],
 html.light [class~='text-cyan-400/85'],
 html.light [class~='text-cyan-400/90'] {
-  color: #0e7490;
+  color: #2563eb;
 }
 html.light [class~='!text-cyan-300'] {
-  color: #0e7490 !important;
+  color: #2563eb !important;
 }
 html.light [class~='hover:text-cyan-200']:hover,
 html.light [class~='hover:text-cyan-300']:hover,
 html.light [class~='hover:!text-cyan-300']:hover {
-  color: #155e75 !important;
+  color: #1d4ed8 !important;
 }
 html.light [class~='hover:text-slate-200']:hover {
   color: #0f172a;
@@ -1325,12 +1586,24 @@ html.light [class~='!bg-[#0b1120]/90'] {
   background-color: rgba(255, 255, 255, 0.94) !important;
 }
 
-/* --- Dot / accent backgrounds: deepen for contrast on white --- */
+/* --- Dot / accent backgrounds: Cobalt Blue & semantic accents on white --- */
 html.light [class~='bg-cyan-300'] {
-  background-color: #0e7490;
+  background-color: #1d4ed8;
 }
 html.light [class~='bg-cyan-400'] {
-  background-color: #0891b2;
+  background-color: #2563eb;
+}
+html.light [class~='bg-cyan-500/15'],
+html.light [class~='bg-cyan-500/10'] {
+  background-color: #eff6ff;
+}
+html.light [class~='border-cyan-500/15'],
+html.light [class~='border-cyan-500/20'] {
+  border-color: #e2e8f0;
+}
+html.light [class~='border-cyan-400/45'],
+html.light [class~='border-cyan-400/50'] {
+  border-color: #bfdbfe;
 }
 html.light [class~='bg-amber-300'] {
   background-color: #d97706;
@@ -1342,7 +1615,7 @@ html.light [class~='bg-emerald-400'] {
   background-color: #10b981;
 }
 html.light [class~='bg-indigo-300'] {
-  background-color: #4f46e5;
+  background-color: #7c3aed;
 }
 html.light [class~='bg-rose-400'] {
   background-color: #e11d48;
@@ -1356,10 +1629,10 @@ html.light [class~='bg-slate-400'] {
 
 /* --- Borders --- */
 html.light [class~='!border-cyan-500/25'] {
-  border-color: rgba(8, 145, 178, 0.25) !important;
+  border-color: #e2e8f0 !important;
 }
 html.light [class~='hover:!border-cyan-400']:hover {
-  border-color: #0891b2 !important;
+  border-color: #2563eb !important;
 }
 html.light [class~='border-slate-700/80'] {
   border-color: #cbd5e1;
@@ -1368,18 +1641,18 @@ html.light [class~='hover:border-slate-500']:hover {
   border-color: #94a3b8;
 }
 
-/* --- Glow shadows: soften neon into daylight elevation --- */
+/* --- Glow shadows: soften neon into clean Felt/Figma elevation --- */
 html.light [class~='shadow-[0_0_16px_rgba(34,211,238,0.2)]'] {
-  box-shadow: 0 6px 18px -10px rgba(8, 145, 178, 0.35);
+  box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.25);
 }
 html.light [class~='shadow-[0_0_28px_rgba(34,211,238,0.28)]'] {
-  box-shadow: 0 10px 28px -14px rgba(8, 145, 178, 0.35);
+  box-shadow: 0 8px 24px -6px rgba(37, 99, 235, 0.25);
 }
 html.light [class~='shadow-[0_0_20px_rgba(34,211,238,0.22)]'] {
-  box-shadow: 0 8px 20px -12px rgba(8, 145, 178, 0.3);
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.22);
 }
 html.light [class~='shadow-[0_0_10px_rgba(34,211,238,0.7)]'] {
-  box-shadow: 0 0 10px rgba(8, 145, 178, 0.25);
+  box-shadow: none;
 }
 html.light [class~='shadow-[0_12px_36px_-16px_rgba(0,0,0,0.8)]'] {
   box-shadow: 0 16px 36px -22px rgba(15, 23, 42, 0.32);
@@ -1582,34 +1855,34 @@ html.light .gis-feature-popup .gis-feature-table-empty {
   color: #64748b;
 }
 
-/* Cesium 3D scene controls / status adapt to the white theme */
+/* Cesium 3D scene controls / status adapt to the light workbench theme */
 html.light .gis-scene-basemap-switch {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(8, 145, 178, 0.22);
-  box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.25);
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #e2e8f0;
+  box-shadow: 0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
 }
 
 html.light .gis-scene-toolbar .n-button {
-  background: rgba(255, 255, 255, 0.92) !important;
-  border-color: rgba(8, 145, 178, 0.22) !important;
-  color: #0e7490 !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: #e2e8f0 !important;
+  color: #2563eb !important;
 }
 
 html.light .gis-scene-status {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(8, 145, 178, 0.2);
-  color: #0e7490;
+  background: rgba(255, 255, 255, 0.94);
+  border-color: #e2e8f0;
+  color: #2563eb;
 }
 
 html.light .gis-scene-hint {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(8, 145, 178, 0.2);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: #e2e8f0;
   color: #475569;
 }
 
 html.light .gis-scene-feature-popup {
-  background: rgba(255, 255, 255, 0.97);
-  border-color: rgba(8, 145, 178, 0.35);
+  background: rgba(255, 255, 255, 0.98);
+  border-color: #e2e8f0;
 }
 
 html.light .gis-scene-shell .gis-scene-loading {

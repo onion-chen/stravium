@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
-  NCard,
   NForm,
   NFormItem,
   NIcon,
@@ -22,6 +21,8 @@ import {
   SunnyOutline,
 } from '@vicons/ionicons5'
 import { fetchCaptcha } from '@/api/auth'
+import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
+import TechAmbientCanvas from '@/components/kinetic/TechAmbientCanvas.vue'
 import { useTheme } from '@/composables/useTheme'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/types/api'
@@ -238,50 +239,91 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="min-h-screen w-full flex flex-col items-center justify-center p-4 tech-canvas relative overflow-hidden"
+    class="min-h-screen w-full flex relative overflow-hidden"
+    :class="isLight ? 'bg-[#F8FAFC]' : 'tech-canvas bg-[#040711]'"
   >
-    <!-- Subtle ambient orb glow -->
-    <div
-      class="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[560px] h-[360px] rounded-full bg-cyan-500/10 blur-[100px]"
-    />
-    <div
-      class="pointer-events-none absolute bottom-0 right-1/4 w-[380px] h-[260px] rounded-full bg-indigo-500/10 blur-[90px]"
-    />
+    <!-- 移动端深色背景粒子层 -->
+    <div v-if="!isLight" class="lg:hidden pointer-events-none absolute inset-0 z-0 opacity-50">
+      <TechAmbientCanvas mode="console" />
+    </div>
+
+    <!-- 主题切换按钮 -->
     <div class="fixed top-4 right-4 z-20">
       <NButton
         size="small"
         secondary
-        :title="isLight ? '切换为深色主题' : '切换为白色主题'"
-        :aria-label="isLight ? '切换为深色主题' : '切换为白色主题'"
+        :title="isLight ? '切换为深色主题' : '切换为浅色工作台'"
+        :aria-label="isLight ? '切换为深色主题' : '切换为浅色工作台'"
         @click="toggleTheme"
       >
         <template #icon>
           <NIcon><component :is="isLight ? MoonOutline : SunnyOutline" /></NIcon>
         </template>
-        {{ isLight ? '深色主题' : '白色主题' }}
+        {{ isLight ? '深色主题' : '浅色工作台' }}
       </NButton>
     </div>
 
-    <div class="relative z-10 w-full max-w-[420px]">
-      <div class="flex flex-col items-center mb-7 text-center gis-stagger-item" style="--stagger-index: 0">
-        <div
-          class="flex items-center justify-center w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-400/50 text-cyan-300 shadow-[0_0_28px_rgba(34,211,238,0.28)] mb-4"
-        >
-          <NIcon size="30"><GlobeOutline /></NIcon>
+    <!-- 左侧登录表单栏（深色毛玻璃指挥台 / 浅色洁净面板） -->
+    <div
+      class="w-full lg:w-[540px] shrink-0 flex flex-col justify-center px-6 sm:px-14 py-12 relative z-10 border-r"
+      :class="
+        isLight
+          ? 'bg-white border-slate-200'
+          : 'bg-[#070d1c]/82 backdrop-blur-2xl border-cyan-500/18 shadow-[20px_0_60px_-24px_rgba(0,0,0,0.85)]'
+      "
+    >
+      <div class="gis-energy-line absolute top-0 left-0 right-0" aria-hidden="true" />
+      <div class="w-full max-w-[380px] mx-auto">
+        <div class="flex items-center gap-3 mb-7 gis-stagger-item" style="--stagger-index: 0">
+          <div
+            v-if="isLight"
+            class="flex items-center justify-center w-9 h-9 rounded-lg bg-[#2563EB] text-white shrink-0 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.45)]"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2L3 7L12 12L21 7L12 2Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" />
+              <path d="M3 12L12 17L21 12" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M3 17L12 22L21 17" stroke="#BFDBFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+          <div
+            v-else
+            class="gis-orbit-ring flex items-center justify-center w-10 h-10 rounded-xl bg-cyan-500/12 border border-cyan-400/55 text-cyan-300 shadow-[0_0_26px_rgba(0,229,255,0.28)]"
+          >
+            <NIcon size="22"><GlobeOutline /></NIcon>
+          </div>
+          <div>
+            <span
+              class="block text-lg font-bold font-display tracking-tight leading-none"
+              :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+            >
+              GIS Console
+            </span>
+            <span
+              v-if="!isLight"
+              class="mt-1 inline-flex items-center gap-1.5 font-mono-code text-[10px] tracking-[0.16em] uppercase text-cyan-400/85"
+            >
+              <span class="sonar-dot text-emerald-400" style="width: 5px; height: 5px" />
+              Spatial Command
+            </span>
+          </div>
         </div>
-        <div class="font-mono-code text-[11px] tracking-[0.25em] text-cyan-400/85 uppercase mb-1">
-          Spatial Data Control Plane
-        </div>
-        <h1 class="m-0 text-2xl font-semibold text-slate-50 tracking-tight">
-          GIS 数据处理控制台
-        </h1>
-        <p class="m-0 mt-1.5 text-xs sm:text-sm text-slate-400">
-          矢量 · 栅格 · 地形 · 三维模型 · 重力与地质模型编排平台
-        </p>
-      </div>
 
-      <div class="gis-stagger-item" style="--stagger-index: 1">
-        <NCard class="hud-card !rounded-xl" content-style="padding: 28px 28px 24px;">
+        <div class="mb-7 gis-stagger-item" style="--stagger-index: 1">
+          <h1
+            class="m-0 text-[28px] font-bold font-display tracking-tight leading-snug"
+            :class="isLight ? 'text-slate-900' : 'gis-gradient-title'"
+          >
+            登录控制台
+          </h1>
+          <p
+            class="m-0 mt-1.5 text-[13px] leading-relaxed"
+            :class="isLight ? 'text-slate-500' : 'text-slate-400'"
+          >
+            请输入管理员账号与验证码以管理空间数据与服务
+          </p>
+        </div>
+
+        <div class="gis-stagger-item" style="--stagger-index: 2">
           <Transition name="gis-disclosure">
             <NAlert
               v-if="errorText"
@@ -293,157 +335,316 @@ onBeforeUnmount(() => {
             </NAlert>
           </Transition>
 
-        <NForm
-          ref="formRef"
-          :model="formModel"
-          :rules="rules"
-          label-placement="top"
-          size="large"
-          @keydown.enter="handleFormKeydown"
-        >
-          <NFormItem label="管理员用户名" path="username">
-            <NInput
-              v-model:value="formModel.username"
-              placeholder="请输入用户名"
-              autocomplete="username"
-              :disabled="isCoolingDown"
-            >
-              <template #prefix>
-                <NIcon class="text-cyan-400/70"><PersonOutline /></NIcon>
-              </template>
-            </NInput>
-          </NFormItem>
+          <NForm
+            ref="formRef"
+            :model="formModel"
+            :rules="rules"
+            label-placement="top"
+            size="large"
+            @keydown.enter="handleFormKeydown"
+          >
+            <NFormItem label="用户名" path="username">
+              <NInput
+                v-model:value="formModel.username"
+                placeholder="请输入用户名"
+                autocomplete="username"
+                :disabled="isCoolingDown"
+              >
+                <template #prefix>
+                  <NIcon :class="isLight ? 'text-slate-400' : 'text-cyan-400/70'"><PersonOutline /></NIcon>
+                </template>
+              </NInput>
+            </NFormItem>
 
-          <NFormItem label="口令" path="password">
-            <NInput
-              v-model:value="formModel.password"
-              type="password"
-              show-password-on="click"
-              placeholder="请输入口令"
-              autocomplete="current-password"
-              :disabled="isCoolingDown"
-            >
-              <template #prefix>
-                <NIcon class="text-cyan-400/70"><LockClosedOutline /></NIcon>
-              </template>
-            </NInput>
-          </NFormItem>
+            <NFormItem label="密码" path="password">
+              <NInput
+                v-model:value="formModel.password"
+                type="password"
+                show-password-on="click"
+                placeholder="请输入口令"
+                autocomplete="current-password"
+                :disabled="isCoolingDown"
+              >
+                <template #prefix>
+                  <NIcon :class="isLight ? 'text-slate-400' : 'text-cyan-400/70'"><LockClosedOutline /></NIcon>
+                </template>
+              </NInput>
+            </NFormItem>
 
-          <NFormItem label="图形验证码" path="captchaCode">
-            <div class="w-full min-w-0">
-              <div class="flex flex-wrap items-center gap-2 w-full">
-                <NInput
-                  v-model:value="formModel.captchaCode"
-                  class="flex-1 min-w-[150px] basis-[160px]"
-                  placeholder="请输入图形验证码"
-                  autocomplete="off"
-                  :maxlength="16"
-                  :disabled="isCoolingDown"
-                  data-testid="captcha-input"
-                  :input-props="{
-                    'aria-label': '图形验证码',
-                    'aria-describedby': captchaError ? 'captcha-error-tip' : undefined,
-                  }"
-                >
-                  <template #prefix>
-                    <NIcon class="text-cyan-400/70"><ShieldCheckmarkOutline /></NIcon>
-                  </template>
-                </NInput>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    class="captcha-box relative shrink-0 w-[120px] h-10 rounded-md overflow-hidden p-0"
-                    :class="{
-                      'captcha-box--busy': captchaLoading,
-                      'captcha-box--error': !captchaLoading && !captchaReady,
+            <NFormItem label="图形验证码" path="captchaCode">
+              <div class="w-full min-w-0">
+                <div class="flex flex-wrap items-center gap-2 w-full">
+                  <NInput
+                    v-model:value="formModel.captchaCode"
+                    class="flex-1 min-w-[150px] basis-[160px]"
+                    placeholder="请输入右侧字符"
+                    autocomplete="off"
+                    :maxlength="16"
+                    :disabled="isCoolingDown"
+                    data-testid="captcha-input"
+                    :input-props="{
+                      'aria-label': '图形验证码',
+                      'aria-describedby': captchaError ? 'captcha-error-tip' : undefined,
                     }"
-                    :aria-label="captchaAriaLabel"
-                    :aria-busy="captchaLoading"
-                    :title="captchaAriaLabel"
-                    data-testid="captcha-image"
-                    @click="handleRefreshCaptcha"
                   >
-                    <img
-                      v-if="captcha"
-                      :key="captcha.captchaId"
-                      :src="captcha.imageDataUrl"
-                      alt="登录图形验证码"
-                      class="block w-full h-full object-cover select-none"
-                      draggable="false"
-                      @error="handleCaptchaImageError(captcha.captchaId)"
-                    />
-                    <span
-                      v-else-if="captchaLoading"
-                      class="flex flex-col items-center justify-center gap-0.5 w-full h-full text-[10px] leading-none"
-                    >
-                      <NIcon size="14" class="animate-spin"><RefreshOutline /></NIcon>
-                      <span>加载中…</span>
-                    </span>
-                    <span
-                      v-else
-                      class="flex flex-col items-center justify-center gap-0.5 w-full h-full text-[10px] leading-none"
-                    >
-                      <span>加载失败</span>
-                      <span>点击重试</span>
-                    </span>
-                  </button>
-                  <NButton
-                    quaternary
-                    circle
-                    size="medium"
-                    class="shrink-0"
-                    :loading="captchaLoading"
-                    :aria-label="captchaLoading ? '图形验证码加载中' : '刷新图形验证码'"
-                    :title="captchaLoading ? '图形验证码加载中' : '刷新图形验证码'"
-                    data-testid="captcha-refresh"
-                    @click="handleRefreshCaptcha"
-                  >
-                    <template #icon>
-                      <NIcon class="text-cyan-400/70"><RefreshOutline /></NIcon>
+                    <template #prefix>
+                      <NIcon :class="isLight ? 'text-slate-400' : 'text-cyan-400/70'">
+                        <ShieldCheckmarkOutline />
+                      </NIcon>
                     </template>
-                  </NButton>
+                  </NInput>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      class="captcha-box relative shrink-0 w-[124px] h-10 rounded-lg overflow-hidden p-0"
+                      :class="{
+                        'captcha-box--busy': captchaLoading,
+                        'captcha-box--error': !captchaLoading && !captchaReady,
+                      }"
+                      :aria-label="captchaAriaLabel"
+                      :aria-busy="captchaLoading"
+                      :title="captchaAriaLabel"
+                      data-testid="captcha-image"
+                      @click="handleRefreshCaptcha"
+                    >
+                      <img
+                        v-if="captcha"
+                        :key="captcha.captchaId"
+                        :src="captcha.imageDataUrl"
+                        alt="登录图形验证码"
+                        class="block w-full h-full object-cover select-none"
+                        draggable="false"
+                        @error="handleCaptchaImageError(captcha.captchaId)"
+                      />
+                      <span
+                        v-else-if="captchaLoading"
+                        class="flex flex-col items-center justify-center gap-0.5 w-full h-full text-[10px] leading-none"
+                      >
+                        <NIcon size="14" class="animate-spin"><RefreshOutline /></NIcon>
+                        <span>加载中…</span>
+                      </span>
+                      <span
+                        v-else
+                        class="flex flex-col items-center justify-center gap-0.5 w-full h-full text-[10px] leading-none"
+                      >
+                        <span>加载失败</span>
+                        <span>点击重试</span>
+                      </span>
+                    </button>
+                    <NButton
+                      quaternary
+                      circle
+                      size="medium"
+                      class="shrink-0"
+                      :loading="captchaLoading"
+                      :aria-label="captchaLoading ? '图形验证码加载中' : '刷新图形验证码'"
+                      :title="captchaLoading ? '图形验证码加载中' : '刷新图形验证码'"
+                      data-testid="captcha-refresh"
+                      @click="handleRefreshCaptcha"
+                    >
+                      <template #icon>
+                        <NIcon :class="isLight ? 'text-slate-400' : 'text-cyan-400/70'">
+                          <RefreshOutline />
+                        </NIcon>
+                      </template>
+                    </NButton>
+                  </div>
+                </div>
+                <Transition name="gis-disclosure">
+                  <div
+                    v-if="captchaError"
+                    id="captcha-error-tip"
+                    class="mt-1.5 text-xs leading-relaxed text-amber-300"
+                    role="alert"
+                    data-testid="captcha-error"
+                  >
+                    {{ captchaError }}
+                  </div>
+                </Transition>
+              </div>
+            </NFormItem>
+
+            <NButton
+              type="primary"
+              block
+              size="large"
+              class="mt-2 h-11 font-semibold kinetic-sheen"
+              :loading="submitting"
+              :disabled="submitDisabled"
+              data-testid="login-submit"
+              @click="handleSubmit"
+            >
+              {{ submitLabel }}
+            </NButton>
+          </NForm>
+
+          <div
+            class="mt-6 pt-5 border-t flex items-center justify-between text-xs"
+            :class="isLight ? 'border-slate-200 text-slate-500' : 'border-cyan-500/15 text-slate-400'"
+          >
+            <span class="font-mono-code">Bearer Auth · TTL 7200s</span>
+            <router-link
+              to="/explore"
+              class="font-medium no-underline transition-colors"
+              :class="isLight ? 'text-[#2563EB] hover:text-[#1D4ED8]' : 'text-cyan-400 hover:text-cyan-300'"
+            >
+              以访客身份浏览公开地图 →
+            </router-link>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧动态地理空间雷达与能力展示区（桌面端） -->
+    <div
+      class="hidden lg:flex flex-1 relative overflow-hidden flex-col justify-center px-16 xl:px-20"
+      :class="isLight ? 'bg-[#F8FAFC]' : 'bg-[#040711]'"
+    >
+      <!-- 交互式地理空间粒子星网与轨道雷达画布 -->
+      <TechAmbientCanvas mode="login" />
+
+      <!-- 精致矢量等高线背景 -->
+      <svg
+        class="pointer-events-none absolute inset-0 w-full h-full z-[1]"
+        viewBox="0 0 880 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <pattern id="login-topo-grid" width="36" height="36" patternUnits="userSpaceOnUse">
+            <path
+              d="M 36 0 L 0 0 0 36"
+              fill="none"
+              :stroke="isLight ? '#E2E8F0' : 'rgba(56,189,248,0.06)'"
+              stroke-width="0.7"
+            />
+          </pattern>
+        </defs>
+        <rect width="880" height="900" fill="url(#login-topo-grid)" opacity="0.65" />
+        <path
+          d="M-40 620 C140 500, 320 680, 520 560 C700 450, 780 510, 920 390"
+          :stroke="isLight ? '#93C5FD' : 'rgba(0,229,255,0.28)'"
+          stroke-width="1.6"
+          opacity="0.7"
+        />
+        <path
+          d="M-40 680 C150 560, 340 730, 540 610 C710 505, 800 560, 920 460"
+          :stroke="isLight ? '#CBD5E1' : 'rgba(99,102,241,0.2)'"
+          stroke-width="1.3"
+          opacity="0.75"
+        />
+        <path
+          d="M-40 560 C160 440, 330 620, 510 500 C690 380, 790 440, 920 320"
+          :stroke="isLight ? '#CBD5E1' : 'rgba(56,189,248,0.16)'"
+          stroke-width="1.2"
+          opacity="0.65"
+        />
+        <circle cx="520" cy="560" r="6" :fill="isLight ? '#2563EB' : '#00E5FF'" />
+        <circle
+          cx="520"
+          cy="560"
+          r="18"
+          :stroke="isLight ? '#2563EB' : '#00E5FF'"
+          stroke-width="1.2"
+          opacity="0.35"
+        />
+        <circle cx="290" cy="595" r="5" fill="#10B981" />
+        <circle cx="690" cy="480" r="5" fill="#818CF8" />
+      </svg>
+
+      <div class="relative z-10 max-w-[600px]">
+        <span
+          class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full text-[11px] font-mono-code font-semibold tracking-[0.14em] mb-5 gis-stagger-item"
+          style="--stagger-index: 0"
+          :class="
+            isLight
+              ? 'bg-[#EFF6FF] text-[#2563EB]'
+              : 'bg-cyan-500/10 text-cyan-300 border border-cyan-400/35 shadow-[0_0_20px_rgba(0,229,255,0.12)]'
+          "
+        >
+          <span class="sonar-dot" style="width: 6px; height: 6px" aria-hidden="true" />
+          ENTERPRISE GIS PLATFORM
+        </span>
+        <h2
+          class="m-0 text-[38px] font-bold font-display leading-[1.28] tracking-tight gis-stagger-item"
+          style="--stagger-index: 1"
+          :class="isLight ? 'text-slate-900' : 'gis-gradient-title'"
+        >
+          统一管理六类空间资产<br />一键发布标准地图与三维服务
+        </h2>
+        <p
+          class="m-0 mt-4 text-sm leading-relaxed gis-stagger-item"
+          style="--stagger-index: 2"
+          :class="isLight ? 'text-slate-600' : 'text-slate-400'"
+        >
+          面向矢量、栅格影像、地形、三维模型、重力场与地质钻孔数据，<br class="hidden xl:inline" />
+          提供从上传入库、异步加工、配色发布到多引擎预览的全链路体验。
+        </p>
+
+        <!-- 漂浮聚光能力卡片 -->
+        <div class="mt-11 grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-[560px]">
+          <SpotlightCard
+            beam
+            class="hud-card gis-float-slow gis-stagger-item"
+            style="--stagger-index: 3"
+          >
+            <div class="flex items-center gap-3 px-4 py-3.5">
+              <span class="sonar-dot text-cyan-400 shrink-0" aria-hidden="true" />
+              <div>
+                <div
+                  class="text-[13px] font-bold font-display"
+                  :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+                >
+                  WMS / WMTS / MVT
+                </div>
+                <div class="text-[11px]" :class="isLight ? 'text-slate-500' : 'text-slate-400'">
+                  OpenLayers 2D · 矢量瓦片秒级响应
                 </div>
               </div>
-              <Transition name="gis-disclosure">
-                <div
-                  v-if="captchaError"
-                  id="captcha-error-tip"
-                  class="mt-1.5 text-xs leading-relaxed text-amber-300"
-                  role="alert"
-                  data-testid="captcha-error"
-                >
-                  {{ captchaError }}
-                </div>
-              </Transition>
             </div>
-          </NFormItem>
-
-          <NButton
-            type="primary"
-            block
-            size="large"
-            class="mt-2 shadow-[0_0_20px_rgba(34,211,238,0.22)]"
-            :loading="submitting"
-            :disabled="submitDisabled"
-            data-testid="login-submit"
-            @click="handleSubmit"
+          </SpotlightCard>
+          <SpotlightCard
+            accent="rgba(244, 63, 94, 0.16)"
+            class="hud-card hud-card-hover gis-float-delayed gis-stagger-item"
+            style="--stagger-index: 4"
           >
-            {{ submitLabel }}
-          </NButton>
-        </NForm>
-
-        <div
-          class="mt-5 pt-4 border-t border-cyan-500/15 flex items-center justify-between text-xs text-slate-400"
-        >
-          <span class="font-mono-code">TTL 7200s · Bearer Auth</span>
-          <router-link
-            to="/explore"
-            class="text-cyan-400 hover:text-cyan-300 no-underline transition-colors"
+            <div class="flex items-center gap-3 px-4 py-3.5">
+              <span class="sonar-dot text-rose-400 shrink-0" aria-hidden="true" />
+              <div>
+                <div
+                  class="text-[13px] font-bold font-display"
+                  :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+                >
+                  三维地质钻孔建模
+                </div>
+                <div class="text-[11px]" :class="isLight ? 'text-slate-500' : 'text-slate-400'">
+                  Three.js · Cesium 双端交互预览
+                </div>
+              </div>
+            </div>
+          </SpotlightCard>
+          <SpotlightCard
+            accent="rgba(16, 185, 129, 0.16)"
+            class="hud-card hud-card-hover gis-float-slow sm:col-span-2 sm:max-w-[310px] sm:ml-10 gis-stagger-item"
+            style="--stagger-index: 5"
           >
-            浏览公开图层 →
-          </router-link>
+            <div class="flex items-center gap-3 px-4 py-3.5">
+              <span class="sonar-dot text-emerald-400 shrink-0" aria-hidden="true" />
+              <div>
+                <div
+                  class="text-[13px] font-bold font-display"
+                  :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+                >
+                  DEM 地形 &amp; 3D Tiles
+                </div>
+                <div class="text-[11px]" :class="isLight ? 'text-slate-500' : 'text-slate-400'">
+                  自动切片与白模拉伸派生
+                </div>
+              </div>
+            </div>
+          </SpotlightCard>
         </div>
-        </NCard>
       </div>
     </div>
   </div>

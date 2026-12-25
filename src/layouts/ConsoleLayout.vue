@@ -37,6 +37,7 @@ import {
   SunnyOutline,
 } from '@vicons/ionicons5'
 import PageGuideTour from '@/components/PageGuideTour.vue'
+import TechAmbientCanvas from '@/components/kinetic/TechAmbientCanvas.vue'
 import { serviceStateLabel, useServiceHealth } from '@/composables/useServiceHealth'
 import { useTheme } from '@/composables/useTheme'
 import { usePageGuide } from '@/composables/usePageGuide'
@@ -329,33 +330,52 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <NLayout has-sider class="h-full bg-[#070b14]">
+  <NLayout has-sider class="h-full" :class="isLight ? 'bg-[#f8fafc]' : 'bg-[#040711]'">
     <NLayoutSider
       bordered
       collapse-mode="width"
       :collapsed-width="64"
-      :width="236"
+      :width="240"
       :collapsed="collapsed"
       show-trigger="bar"
-      class="!bg-[#0a1020] select-none"
+      class="select-none relative"
+      :class="isLight ? '!bg-white' : '!bg-[#070d1c]/95 backdrop-blur-xl'"
       @collapse="collapsed = true"
       @expand="collapsed = false"
     >
       <div
-        class="flex items-center gap-3 px-4 h-16 border-b border-cyan-500/15 cursor-pointer group"
+        class="flex items-center gap-3 px-4 h-[62px] border-b cursor-pointer group relative"
+        :class="isLight ? 'border-slate-200' : 'border-cyan-500/15'"
         @click="router.push('/')"
       >
         <div
-          class="flex items-center justify-center w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-300 shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.2)] transition-[box-shadow,transform] duration-200 group-hover:scale-[1.03] group-hover:shadow-[0_0_22px_rgba(34,211,238,0.4)]"
+          v-if="isLight"
+          class="flex items-center justify-center w-8 h-8 rounded-lg bg-[#2563EB] text-white shrink-0 shadow-[0_2px_8px_-2px_rgba(37,99,235,0.45)] transition-transform duration-200 group-hover:scale-[1.04]"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L3 7L12 12L21 7L12 2Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" />
+            <path d="M3 12L12 17L21 12" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M3 17L12 22L21 17" stroke="#BFDBFE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div
+          v-else
+          class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-lg bg-cyan-500/12 border border-cyan-400/50 text-cyan-300 shrink-0 shadow-[0_0_20px_rgba(0,229,255,0.22)] transition-[box-shadow,transform] duration-200 group-hover:scale-[1.05] group-hover:shadow-[0_0_28px_rgba(0,229,255,0.45)]"
         >
           <NIcon size="20"><GlobeOutline /></NIcon>
         </div>
         <div v-if="!collapsed" class="overflow-hidden">
-          <div class="text-sm font-semibold text-slate-100 tracking-wide truncate flex items-center gap-1.5">
-            <span>GIS CONSOLE</span>
+          <div
+            class="text-[15px] font-bold font-display tracking-tight truncate flex items-center gap-1.5"
+            :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+          >
+            <span>GIS Console</span>
           </div>
-          <div class="text-[10px] font-mono-code text-cyan-400/80 tracking-widest uppercase truncate">
-            Spatial Ops v1.0
+          <div
+            class="truncate"
+            :class="isLight ? 'text-[11px] text-slate-500' : 'font-mono-code text-cyan-400/85 tracking-[0.16em] uppercase text-[9.5px]'"
+          >
+            {{ isLight ? 'Spatial Data Platform' : 'Spatial Ops · Live' }}
           </div>
         </div>
       </div>
@@ -372,14 +392,21 @@ onBeforeUnmount(() => {
       />
     </NLayoutSider>
 
-    <NLayout class="h-full flex flex-col">
+    <NLayout class="h-full flex flex-col relative">
       <NLayoutHeader
         bordered
-        class="h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 backdrop-blur-md shrink-0"
+        class="h-[62px] px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 backdrop-blur-xl shrink-0 relative z-20"
+        :class="isLight ? '!bg-white/95' : '!bg-[#070d1c]/80'"
       >
-        <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-          <span class="w-1 h-5 rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.7)] shrink-0" />
-          <h1 class="m-0 min-w-0 text-base font-semibold text-slate-100 tracking-wide truncate">
+        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <span
+            v-if="!isLight"
+            class="w-1 h-5 rounded-full bg-gradient-to-b from-cyan-300 via-cyan-400 to-indigo-400 shadow-[0_0_12px_rgba(0,229,255,0.75)] shrink-0"
+          />
+          <h1
+            class="m-0 min-w-0 text-base font-semibold font-display tracking-tight truncate"
+            :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+          >
             {{ pageTitle }}
           </h1>
         </div>
@@ -489,7 +516,11 @@ onBeforeUnmount(() => {
                   title="点击查看 API / GDAL / Mapnik 明细并重新探测 /api/v1/ping"
                   @click="refreshServiceHealth()"
                 >
-                  <span class="health-pill__dot" aria-hidden="true" />
+                  <span
+                    class="health-pill__dot"
+                    :class="{ 'sonar-dot': aggregateHealth === 'healthy' }"
+                    aria-hidden="true"
+                  />
                   <span>{{ badgeText }}</span>
                   <span class="health-pill__caret" aria-hidden="true">▾</span>
                 </button>
@@ -567,10 +598,11 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            class="hidden lg:flex items-center gap-2 text-sm text-slate-200 pl-3 border-l border-cyan-500/20"
+            class="hidden lg:flex items-center gap-2 text-sm pl-3 border-l"
+            :class="isLight ? 'text-slate-700 border-slate-200' : 'text-slate-200 border-cyan-500/20'"
             data-tour="topbar-user"
           >
-            <NIcon size="19" class="text-cyan-400/80"><PersonCircleOutline /></NIcon>
+            <NIcon size="19" :class="isLight ? 'text-slate-400' : 'text-cyan-400/80'"><PersonCircleOutline /></NIcon>
             <span class="font-medium">{{ authStore.user?.username || '管理员' }}</span>
             <NTag v-if="authStore.user?.role" size="tiny" :bordered="false" type="info" class="font-mono-code">
               {{ authStore.user.role }}
@@ -592,20 +624,24 @@ onBeforeUnmount(() => {
             <span class="hidden sm:inline">退出</span>
           </NButton>
         </div>
+        <div class="gis-energy-line shrink-0 relative z-20" aria-hidden="true" />
       </NLayoutHeader>
 
       <NLayoutContent
-        class="flex-1 tech-canvas"
+        class="flex-1 tech-canvas relative"
         :content-style="contentStyle"
         data-tour="page-content"
       >
-        <RouterView v-slot="{ Component, route: currentRoute }">
-          <Transition name="gis-page" mode="out-in">
-            <div :key="currentRoute.path" class="gis-route-stage">
-              <component :is="Component" />
-            </div>
-          </Transition>
-        </RouterView>
+        <TechAmbientCanvas mode="console" />
+        <div class="relative z-10 min-h-full">
+          <RouterView v-slot="{ Component, route: currentRoute }">
+            <Transition name="gis-page" mode="out-in">
+              <div :key="currentRoute.path" class="gis-route-stage">
+                <component :is="Component" />
+              </div>
+            </Transition>
+          </RouterView>
+        </div>
       </NLayoutContent>
     </NLayout>
   </NLayout>

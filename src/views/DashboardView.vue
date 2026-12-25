@@ -32,6 +32,8 @@ import {
 } from '@/api/overview'
 import EmptyState from '@/components/EmptyState.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import KineticNumber from '@/components/kinetic/KineticNumber.vue'
+import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
 import { serviceStateLabel, useServiceHealth } from '@/composables/useServiceHealth'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
@@ -132,15 +134,33 @@ const layerStats = computed(() => overview.value.layers)
 const recentJobs = computed<OverviewRecentJob[]>(() => overview.value.recentJobs ?? [])
 const categoryStats = computed(() => overview.value.datasets?.byCategory ?? null)
 
-/** 六类资产展示顺序与配色（three_model 已并入 model_3d，不再单独展示 Three.js 分类）。 */
-const CATEGORY_META: { key: OverviewCategory; label: string; tone: string; hint?: string }[] = [
-  { key: 'vector', label: '矢量', tone: 'text-cyan-300' },
-  { key: 'imagery', label: '影像', tone: 'text-amber-300' },
-  { key: 'terrain', label: '地形', tone: 'text-emerald-300' },
-  { key: 'model_3d', label: '3D 模型', tone: 'text-sky-300', hint: '3D Tiles 与单体模型' },
-  { key: 'gravity_field', label: '重力数据', tone: 'text-rose-300' },
-  { key: 'geology', label: '地质模型', tone: 'text-orange-300', hint: '钻孔插值 · 地层 GLB' },
+/** 六类资产展示顺序与语义色标（与深空科技风色板对齐）。 */
+const CATEGORY_META: {
+  key: OverviewCategory
+  label: string
+  tone: string
+  barClass: string
+  hint?: string
+}[] = [
+  { key: 'vector', label: '矢量', tone: 'text-blue-600 dark:text-cyan-300', barClass: 'bg-cyan-400' },
+  { key: 'imagery', label: '影像', tone: 'text-cyan-600 dark:text-amber-300', barClass: 'bg-amber-400' },
+  { key: 'terrain', label: '地形', tone: 'text-emerald-600 dark:text-emerald-300', barClass: 'bg-emerald-400' },
+  { key: 'model_3d', label: '3D 模型', tone: 'text-violet-600 dark:text-sky-300', barClass: 'bg-sky-400', hint: '3D Tiles 与单体模型' },
+  { key: 'gravity_field', label: '重力数据', tone: 'text-amber-600 dark:text-rose-300', barClass: 'bg-rose-400' },
+  { key: 'geology', label: '地质模型', tone: 'text-rose-600 dark:text-indigo-300', barClass: 'bg-indigo-400', hint: '钻孔插值 · 地层 GLB' },
 ]
+
+function categorySharePercent(key: OverviewCategory): number {
+  const stats = categoryStats.value
+  if (!stats) return 0
+  const val = stats[key]
+  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return 0
+  const sum = OVERVIEW_CATEGORIES.reduce((acc, k) => {
+    const item = stats[k]
+    return acc + (typeof item === 'number' && Number.isFinite(item) && item > 0 ? item : 0)
+  }, 0)
+  return sum > 0 ? (val / sum) * 100 : 0
+}
 
 const showInitialSkeleton = computed(() => loading.value && !loaded.value)
 
@@ -338,12 +358,30 @@ onMounted(() => {
 <template>
   <div class="dash-page space-y-4">
     <!-- 欢迎语 + 全局操作 -->
-    <header class="dash-hero" data-tour="dashboard-hero">
+    <header class="dash-hero gis-stagger-item" style="--stagger-index: 0" data-tour="dashboard-hero">
       <div class="min-w-0">
-        <div class="font-mono-code text-[11px] uppercase tracking-[0.2em] text-cyan-400/80 mb-0.5">
-          Workbench · Telemetry Overview
+        <div class="flex flex-wrap items-center gap-2 mb-1">
+          <span class="dash-kicker font-mono-code">
+            <span
+              class="sonar-dot"
+              :class="
+                serviceSummary.tone === 'ok'
+                  ? 'text-emerald-400'
+                  : serviceSummary.tone === 'warn'
+                    ? 'text-amber-400'
+                    : serviceSummary.tone === 'bad'
+                      ? 'text-rose-400'
+                      : 'text-cyan-400'
+              "
+              style="width: 6px; height: 6px"
+              aria-hidden="true"
+            />
+            Workbench · Telemetry Overview
+          </span>
         </div>
-        <h2 class="m-0 text-xl font-semibold text-slate-100">欢迎回来，{{ userName }}</h2>
+        <h2 class="m-0 text-2xl font-bold font-display tracking-tight gis-gradient-title">
+          欢迎回来，{{ userName }}
+        </h2>
         <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
           从上传数据到地图预览，四步完成一次空间数据上线；下方同步汇总资产、任务与服务状态。
         </p>
@@ -353,7 +391,7 @@ onMounted(() => {
           <template #icon><NIcon><RefreshOutline /></NIcon></template>
           刷新数据
         </NButton>
-        <NButton type="primary" @click="router.push('/datasets/vector')">
+        <NButton type="primary" class="kinetic-sheen" @click="router.push('/datasets/vector')">
           <template #icon><NIcon><AddOutline /></NIcon></template>
           上传数据集
         </NButton>
@@ -387,32 +425,46 @@ onMounted(() => {
           class="dash-steps__item gis-stagger-item"
           :style="{ '--stagger-index': idx }"
         >
-          <component
-            :is="step.external ? 'a' : RouterLink"
-            v-bind="stepLinkAttrs(step)"
-            class="dash-step"
-            :class="[`dash-step--${step.key}`, { 'is-next': nextStepKey === step.key }]"
-            :data-quick-step="step.key"
-            :title="step.external ? `${step.title}（新窗口打开）` : `${step.title}：${step.meta}`"
+          <SpotlightCard
+            :beam="nextStepKey === step.key"
+            class="w-full"
+            :accent="
+              step.key === 'processing'
+                ? 'rgba(251, 191, 36, 0.16)'
+                : step.key === 'publish'
+                  ? 'rgba(129, 140, 248, 0.18)'
+                  : step.key === 'explore'
+                    ? 'rgba(52, 211, 153, 0.16)'
+                    : 'rgba(0, 229, 255, 0.18)'
+            "
           >
-            <span class="dash-step__top">
-              <span class="dash-step__index font-mono-code" aria-hidden="true">{{ step.index }}</span>
-              <span v-if="nextStepKey === step.key" class="dash-step__next">建议下一步</span>
-              <span class="dash-step__icon" aria-hidden="true">
-                <NIcon size="20"><component :is="step.icon" /></NIcon>
+            <component
+              :is="step.external ? 'a' : RouterLink"
+              v-bind="stepLinkAttrs(step)"
+              class="dash-step"
+              :class="[`dash-step--${step.key}`, { 'is-next': nextStepKey === step.key }]"
+              :data-quick-step="step.key"
+              :title="step.external ? `${step.title}（新窗口打开）` : `${step.title}：${step.meta}`"
+            >
+              <span class="dash-step__top">
+                <span class="dash-step__index font-mono-code" aria-hidden="true">{{ step.index }}</span>
+                <span v-if="nextStepKey === step.key" class="dash-step__next">建议下一步</span>
+                <span class="dash-step__icon" aria-hidden="true">
+                  <NIcon size="20"><component :is="step.icon" /></NIcon>
+                </span>
               </span>
-            </span>
-            <span class="dash-step__title">{{ step.title }}</span>
-            <span class="dash-step__desc">{{ step.desc }}</span>
-            <span class="dash-step__foot">
-              <span class="dash-step__meta font-mono-code">{{ step.meta }}</span>
-              <span class="dash-step__go" aria-hidden="true">
-                <NIcon size="15">
-                  <component :is="step.external ? OpenOutline : ArrowForwardOutline" />
-                </NIcon>
+              <span class="dash-step__title font-display">{{ step.title }}</span>
+              <span class="dash-step__desc">{{ step.desc }}</span>
+              <span class="dash-step__foot">
+                <span class="dash-step__meta font-mono-code">{{ step.meta }}</span>
+                <span class="dash-step__go" aria-hidden="true">
+                  <NIcon size="15">
+                    <component :is="step.external ? OpenOutline : ArrowForwardOutline" />
+                  </NIcon>
+                </span>
               </span>
-            </span>
-          </component>
+            </component>
+          </SpotlightCard>
         </li>
       </ol>
     </section>
@@ -457,7 +509,13 @@ onMounted(() => {
       </div>
 
       <div class="dash-metrics">
-        <article class="dash-metric gis-stagger-item" style="--stagger-index: 0" data-metric="datasets">
+        <SpotlightCard
+          as="article"
+          class="dash-metric gis-stagger-item"
+          style="--stagger-index: 0"
+          data-metric="datasets"
+          accent="rgba(0, 229, 255, 0.16)"
+        >
           <div class="dash-metric__head">
             <span class="dash-metric__label">
               数据集
@@ -467,17 +525,17 @@ onMounted(() => {
               <NIcon size="16"><CloudUploadOutline /></NIcon>
             </span>
           </div>
-          <div class="dash-metric__value font-mono-code tabular-nums">
+          <div class="dash-metric__value font-display tabular-nums">
             <span v-if="showInitialSkeleton" class="dash-metric__skeleton">
               <NSkeleton :width="88" :height="28" />
             </span>
             <template v-else>
               <span :class="datasetStats?.total == null ? 'text-slate-500' : 'text-slate-50'">
-                {{ displayCount(datasetStats?.total) }}
+                <KineticNumber :value="datasetStats?.total" />
               </span>
               <span class="dash-metric__slash">/</span>
               <span :class="datasetStats?.ready == null ? 'text-slate-500' : 'text-emerald-400'">
-                {{ displayCount(datasetStats?.ready) }}
+                <KineticNumber :value="datasetStats?.ready" />
               </span>
             </template>
           </div>
@@ -485,6 +543,20 @@ onMounted(() => {
             <NSkeleton :width="168" :height="12" />
           </div>
           <template v-else>
+            <div
+              v-if="categoryStats !== null"
+              class="dash-asset-bar"
+              role="presentation"
+              aria-hidden="true"
+            >
+              <span
+                v-for="cat in CATEGORY_META"
+                :key="cat.key"
+                class="dash-asset-bar__seg"
+                :class="cat.barClass"
+                :style="{ width: `${categorySharePercent(cat.key)}%` }"
+              />
+            </div>
             <div
               v-if="categoryStats === null"
               class="dash-metric__extra text-rose-300"
@@ -526,9 +598,15 @@ onMounted(() => {
           <div class="dash-metric__foot">
             <RouterLink to="/datasets/vector" class="dash-metric__link">管理数据集 →</RouterLink>
           </div>
-        </article>
+        </SpotlightCard>
 
-        <article class="dash-metric gis-stagger-item" style="--stagger-index: 1" data-metric="jobs">
+        <SpotlightCard
+          as="article"
+          class="dash-metric gis-stagger-item"
+          style="--stagger-index: 1"
+          data-metric="jobs"
+          accent="rgba(251, 191, 36, 0.14)"
+        >
           <div class="dash-metric__head">
             <span class="dash-metric__label">
               异步任务
@@ -538,13 +616,13 @@ onMounted(() => {
               <NIcon size="16"><PulseOutline /></NIcon>
             </span>
           </div>
-          <div class="dash-metric__value font-mono-code tabular-nums">
+          <div class="dash-metric__value font-display tabular-nums">
             <span v-if="showInitialSkeleton" class="dash-metric__skeleton">
               <NSkeleton :width="88" :height="28" />
             </span>
             <template v-else>
               <span :class="jobStats?.active == null ? 'text-slate-500' : 'text-sky-400'">
-                {{ displayCount(jobStats?.active) }}
+                <KineticNumber :value="jobStats?.active" />
               </span>
               <span class="dash-metric__slash">/</span>
               <span
@@ -556,7 +634,7 @@ onMounted(() => {
                       : 'text-slate-400'
                 "
               >
-                {{ displayCount(jobStats?.failed) }}
+                <KineticNumber :value="jobStats?.failed" />
               </span>
             </template>
           </div>
@@ -572,21 +650,27 @@ onMounted(() => {
           <div class="dash-metric__foot">
             <RouterLink to="/jobs" class="dash-metric__link">任务中心 →</RouterLink>
           </div>
-        </article>
+        </SpotlightCard>
 
-        <article class="dash-metric gis-stagger-item" style="--stagger-index: 2" data-metric="layers">
+        <SpotlightCard
+          as="article"
+          class="dash-metric gis-stagger-item"
+          style="--stagger-index: 2"
+          data-metric="layers"
+          accent="rgba(129, 140, 248, 0.16)"
+        >
           <div class="dash-metric__head">
             <span class="dash-metric__label">已发布图层</span>
             <span class="dash-metric__icon is-indigo" aria-hidden="true">
               <NIcon size="16"><LayersOutline /></NIcon>
             </span>
           </div>
-          <div class="dash-metric__value font-mono-code tabular-nums">
+          <div class="dash-metric__value font-display tabular-nums">
             <span v-if="showInitialSkeleton" class="dash-metric__skeleton">
               <NSkeleton :width="64" :height="28" />
             </span>
             <span v-else :class="layerStats?.total == null ? 'text-slate-500' : 'text-indigo-300'">
-              {{ displayCount(layerStats?.total) }}
+              <KineticNumber :value="layerStats?.total" />
             </span>
           </div>
           <div v-if="showInitialSkeleton" class="dash-metric__extra">
@@ -605,7 +689,7 @@ onMounted(() => {
           <div class="dash-metric__foot">
             <RouterLink to="/layers" class="dash-metric__link">图层管理 →</RouterLink>
           </div>
-        </article>
+        </SpotlightCard>
       </div>
 
       <div class="dash-services" data-section="service-health" aria-label="服务连通性">
@@ -649,7 +733,11 @@ onMounted(() => {
               <span class="dash-service__role">{{ item.role }}</span>
             </span>
             <span class="health-state shrink-0" :class="`is-${item.state}`">
-              <span class="health-state__dot" aria-hidden="true" />
+              <span
+                class="health-state__dot"
+                :class="{ 'sonar-dot': item.state === 'online' }"
+                aria-hidden="true"
+              />
               {{ serviceStateLabel(item.state) }}
               <span class="dash-service__latency font-mono-code">
                 {{ item.state === 'offline' ? '—' : item.latencyLabel }}
@@ -721,6 +809,40 @@ onMounted(() => {
   gap: 12px 16px;
 }
 
+.dash-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(0, 229, 255, 0.88);
+}
+
+html.light .dash-kicker {
+  color: #2563eb;
+}
+
+.dash-asset-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 4px;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.dash-asset-bar__seg {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  transition: width 520ms var(--gis-ease-spring);
+}
+
 .dash-panel {
   border-radius: 12px;
   padding: 18px 20px 16px;
@@ -753,8 +875,8 @@ onMounted(() => {
 }
 
 html.light .dash-section-bar {
-  background: #0891b2;
-  box-shadow: 0 0 10px rgba(8, 145, 178, 0.25);
+  background: #2563eb;
+  box-shadow: none;
 }
 
 /* ---------- 4 步快速引导 ---------- */
@@ -954,30 +1076,30 @@ html.light .dash-section-bar {
 }
 
 html.light .dash-step--upload {
-  --step-accent: #0e7490;
-  --step-soft: rgba(8, 145, 178, 0.09);
-  --step-border: rgba(8, 145, 178, 0.42);
+  --step-accent: #2563eb;
+  --step-soft: #eff6ff;
+  --step-border: #bfdbfe;
   --step-on-accent: #ffffff;
 }
 
 html.light .dash-step--processing {
-  --step-accent: #b45309;
-  --step-soft: rgba(217, 119, 6, 0.1);
-  --step-border: rgba(180, 83, 9, 0.42);
+  --step-accent: #d97706;
+  --step-soft: #fffbeb;
+  --step-border: #fde68a;
   --step-on-accent: #ffffff;
 }
 
 html.light .dash-step--publish {
-  --step-accent: #4338ca;
-  --step-soft: rgba(79, 70, 229, 0.09);
-  --step-border: rgba(67, 56, 202, 0.4);
+  --step-accent: #7c3aed;
+  --step-soft: #f5f3ff;
+  --step-border: #ddd6fe;
   --step-on-accent: #ffffff;
 }
 
 html.light .dash-step--explore {
-  --step-accent: #047857;
-  --step-soft: rgba(5, 150, 105, 0.09);
-  --step-border: rgba(4, 120, 87, 0.4);
+  --step-accent: #059669;
+  --step-soft: #ecfdf5;
+  --step-border: #a7f3d0;
   --step-on-accent: #ffffff;
 }
 
@@ -1072,21 +1194,21 @@ html.light .dash-step--explore {
 }
 
 html.light .dash-metric__icon.is-cyan {
-  color: #0e7490;
-  background: rgba(8, 145, 178, 0.08);
-  border-color: rgba(8, 145, 178, 0.28);
+  color: #2563eb;
+  background: #eff6ff;
+  border-color: #bfdbfe;
 }
 
 html.light .dash-metric__icon.is-amber {
-  color: #b45309;
-  background: rgba(217, 119, 6, 0.09);
-  border-color: rgba(180, 83, 9, 0.28);
+  color: #d97706;
+  background: #fffbeb;
+  border-color: #fde68a;
 }
 
 html.light .dash-metric__icon.is-indigo {
-  color: #4338ca;
-  background: rgba(79, 70, 229, 0.08);
-  border-color: rgba(67, 56, 202, 0.28);
+  color: #7c3aed;
+  background: #f5f3ff;
+  border-color: #ddd6fe;
 }
 
 .dash-metric__value {
@@ -1176,11 +1298,11 @@ html.light .dash-metric__warn {
 }
 
 html.light .dash-metric__link {
-  color: #0e7490;
+  color: #2563eb;
 }
 
 html.light .dash-metric__link:hover {
-  color: #155e75;
+  color: #1d4ed8;
 }
 
 /* ---------- 服务连通性（核心指标卡底部紧凑条） ---------- */

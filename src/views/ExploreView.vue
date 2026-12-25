@@ -319,15 +319,15 @@ function layerCardClass(layer: OpenGisLayer): string {
       return 'bg-slate-100/80 border-slate-200/80 opacity-70'
     }
     return visible
-      ? 'bg-cyan-50/50 border-cyan-500/45'
-      : 'bg-white border-slate-200 opacity-75 hover:opacity-100'
+      ? 'bg-blue-50/75 border-blue-500/45 shadow-[inset_3px_0_0_#2563eb]'
+      : 'bg-white border-slate-200 opacity-80 hover:opacity-100 hover:border-blue-300/70'
   }
   if (!supported) {
-    return 'bg-[#0d1526]/60 border-slate-800/80 opacity-70'
+    return 'bg-[#070d1c]/60 border-slate-800/80 opacity-65'
   }
   return visible
-    ? 'bg-cyan-950/30 border-cyan-400/40'
-    : 'bg-[#10192c]/80 border-slate-700/60 opacity-75 hover:opacity-100'
+    ? 'bg-cyan-500/12 border-cyan-400/55 shadow-[inset_3px_0_0_#00e5ff,0_0_18px_-8px_rgba(0,229,255,0.45)]'
+    : 'bg-[#0b1426]/80 border-slate-700/55 opacity-80 hover:opacity-100 hover:border-cyan-400/40'
 }
 
 function supportsOpacityInEngine(layer: OpenGisLayer): boolean {
@@ -640,21 +640,34 @@ onMounted(() => {
   <div class="h-screen w-screen flex flex-col tech-canvas overflow-hidden">
     <!-- Top Bar -->
     <header
-      class="min-h-16 px-3 sm:px-5 py-2 bg-[#0a1020]/90 backdrop-blur-md border-b border-cyan-500/20 flex items-center justify-between gap-2 sm:gap-4 shrink-0"
+      class="min-h-16 px-3 sm:px-5 py-2 backdrop-blur-xl border-b flex items-center justify-between gap-2 sm:gap-4 shrink-0 relative z-20"
+      :class="
+        isLight
+          ? 'bg-white/95 border-slate-200'
+          : 'bg-[#070d1c]/82 border-cyan-500/18'
+      "
     >
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
         <div
-          class="w-9 h-9 shrink-0 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-300 flex items-center justify-center shadow-[0_0_16px_rgba(34,211,238,0.2)]"
+          class="w-9 h-9 shrink-0 rounded-lg flex items-center justify-center"
+          :class="
+            isLight
+              ? 'bg-[#2563EB] text-white shadow-[0_2px_8px_-2px_rgba(37,99,235,0.4)]'
+              : 'gis-orbit-ring bg-cyan-500/12 border border-cyan-400/50 text-cyan-300 shadow-[0_0_20px_rgba(0,229,255,0.24)]'
+          "
         >
           <NIcon size="20"><GlobeOutline /></NIcon>
         </div>
         <div class="min-w-0 flex-1">
-          <div class="text-sm font-semibold text-slate-100 tracking-wide truncate">
+          <div
+            class="text-sm font-semibold font-display tracking-wide truncate"
+            :class="isLight ? 'text-slate-900' : 'text-slate-50'"
+          >
             公开图层与 3D 服务浏览
           </div>
           <div
             class="hidden md:block text-xs truncate"
-            :class="isLight ? 'text-slate-500' : 'text-cyan-300/80'"
+            :class="isLight ? 'text-slate-500' : 'text-cyan-300/75'"
           >
             支持 OGC 图层叠加、点击属性查询与 OpenLayers / Cesium / Three.js 三引擎预览
           </div>
@@ -702,6 +715,7 @@ onMounted(() => {
         <NButton
           size="small"
           type="primary"
+          class="kinetic-sheen"
           title="进入控制台"
           aria-label="进入控制台"
           @click="router.push('/')"
@@ -710,6 +724,7 @@ onMounted(() => {
           <span class="hidden sm:inline">进入控制台</span>
         </NButton>
       </div>
+      <div class="gis-energy-line absolute bottom-0 left-0 right-0" aria-hidden="true" />
     </header>
 
     <!-- Main Split -->
@@ -717,11 +732,11 @@ onMounted(() => {
       <!-- Left Layer Tree -->
       <aside
         data-tour="explore-layer-panel"
-        class="w-full md:w-[300px] lg:w-[320px] md:shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-72 md:max-h-none"
+        class="w-full md:w-[300px] lg:w-[320px] md:shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0 max-h-72 md:max-h-none backdrop-blur-xl"
         :class="
           isLight
             ? 'bg-slate-50/95 border-slate-200'
-            : 'bg-[#0b1222]/95 border-cyan-500/20'
+            : 'bg-[#070d1c]/88 border-cyan-500/18'
         "
       >
         <div
@@ -820,13 +835,13 @@ onMounted(() => {
               :title="`${group.label} (${group.layers.length})`"
             >
               <div class="space-y-1.5">
-                <div
-                  v-for="layer in group.layers"
-                  :key="layer.id"
-                  data-tour="explore-layer-item"
-                  class="rounded-md border px-2.5 py-2 transition-colors"
-                  :class="layerCardClass(layer)"
-                >
+                  <div
+                    v-for="layer in group.layers"
+                    :key="layer.id"
+                    data-tour="explore-layer-item"
+                    class="rounded-lg border px-2.5 py-2 transition-all duration-200"
+                    :class="layerCardClass(layer)"
+                  >
                   <div class="flex items-center justify-between gap-1.5 min-w-0">
                     <NCheckbox
                       :checked="isLayerVisible(layer.id, activeEngine)"
@@ -985,14 +1000,29 @@ onMounted(() => {
           :data-active-engine="activeEngine"
           :data-recommended-engine="recommendedEngine"
         >
-          <div class="flex shrink-0 flex-nowrap items-center gap-1" role="group" aria-label="三引擎预览切换">
+          <div
+            class="inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-full p-1 border backdrop-blur-md"
+            :class="
+              isLight
+                ? 'bg-white/95 border-slate-200 shadow-sm'
+                : 'bg-[#070d1c]/88 border-cyan-500/22 shadow-[0_6px_22px_-10px_rgba(0,229,255,0.28)]'
+            "
+            role="group"
+            aria-label="三引擎预览切换"
+          >
             <NButton
               v-for="option in engineOptions"
               :key="option.value"
               size="small"
-              class="whitespace-nowrap"
+              round
+              class="whitespace-nowrap transition-all duration-200"
+              :class="
+                activeEngine === option.value && !isLight
+                  ? 'shadow-[0_0_16px_-2px_rgba(0,229,255,0.55)]'
+                  : ''
+              "
               :type="activeEngine === option.value ? 'primary' : 'default'"
-              :secondary="activeEngine !== option.value"
+              :quaternary="activeEngine !== option.value"
               :title="option.hint"
               :aria-pressed="activeEngine === option.value"
               :data-preview-engine="option.value"
@@ -1002,13 +1032,6 @@ onMounted(() => {
               {{ option.label }} ({{ option.count }})
             </NButton>
           </div>
-          <span
-            class="gis-engine-recommend shrink-0 font-mono-code"
-            data-engine-recommendation
-            :title="`当前公开图层默认推荐 ${previewEngineLabel(recommendedEngine)} 引擎`"
-          >
-            智能推荐：{{ previewEngineLabel(recommendedEngine) }}
-          </span>
         </div>
         <!-- 空选提示：仅当前引擎可见数为 0 时出现；位于画布上方独立一行，不遮挡画布、不拦截三引擎切换 -->
         <div

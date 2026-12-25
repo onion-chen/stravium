@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 
 export type ThemeMode = 'dark' | 'light'
 
-export const THEME_STORAGE_KEY = 'gis_console_theme'
+export const THEME_STORAGE_KEY = 'gis_console_theme_v3'
 
 function readStoredTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark'
@@ -10,7 +10,7 @@ function readStoredTheme(): ThemeMode {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
     if (saved === 'light' || saved === 'dark') return saved
   } catch {
-    // localStorage 不可用时回退默认深色主题
+    // localStorage 不可用时回退默认深色精密科技风主题
   }
   return 'dark'
 }
@@ -36,8 +36,8 @@ if (typeof window !== 'undefined') {
 }
 
 /**
- * 全局主题：深色（默认，HUD 科技风）与白色主题。
- * 状态保存在 localStorage（gis_console_theme），同步切换 html.light / html.dark 与 color-scheme。
+ * 全局主题：深色精密科技风指挥台（默认）与浅色极简工作台。
+ * 状态保存在 localStorage（gis_console_theme_v3），同步切换 html.dark / html.light 与 color-scheme。
  */
 export function useTheme() {
   const isLight = computed(() => themeMode.value === 'light')

@@ -8,8 +8,17 @@ export default {
   theme: {
     extend: {
       fontFamily: {
+        display: [
+          '"Space Grotesk"',
+          '"Inter"',
+          '"Noto Sans SC"',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'sans-serif',
+        ],
         sans: [
-          '"Fira Sans"',
+          '"Inter"',
+          '"Noto Sans SC"',
           '-apple-system',
           'BlinkMacSystemFont',
           '"Segoe UI"',
@@ -19,6 +28,7 @@ export default {
           'sans-serif',
         ],
         mono: [
+          '"JetBrains Mono"',
           '"Fira Code"',
           'ui-monospace',
           'SFMono-Regular',
@@ -30,14 +40,16 @@ export default {
       },
       colors: {
         cyber: {
-          bg: '#070b14',
-          surface: '#0b1120',
-          card: '#10192c',
-          elevated: '#142036',
-          border: '#1e2f4a',
+          obsidian: '#040711',
+          bg: '#040711',
+          surface: '#070d1c',
+          card: '#0b1426',
+          elevated: '#101d35',
+          border: '#192a46',
+          electric: '#00e5ff',
           cyan: '#22d3ee',
           sky: '#38bdf8',
-          indigo: '#818cf8',
+          indigo: '#6366f1',
         },
       },
     },
