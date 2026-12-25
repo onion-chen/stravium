@@ -484,13 +484,23 @@ function drawFrame() {
     ctx.restore()
   }
 
+  // 计算居中 1200px 舞台边界，确保悬停联动要素落在无遮挡的开阔区
+  const stageLeft = Math.max(40, (width - 1200) / 2)
+  const stageRight = width - stageLeft
+  const hasWings = width >= 1480
+  const wingW = width - stageRight
+
   // 5. 悬停联动：双极布格重力异常场（Bouguer Gravity Anomaly Field）
   if (active === 'gravity' && emph > 0.02) {
     const breath = reducedMotion ? 1 : 1 + Math.sin(pulseClock * 2.2) * 0.035
     const baseScale = Math.min(width, height) / 900
-    const posMain = { x: width * 0.44, y: height * 0.34, rx: 44 * baseScale, ry: 32 * baseScale, angle: -0.32 }
-    const posSub = { x: PEAKS[0].nx * width, y: PEAKS[0].ny * height, rx: 30 * baseScale, ry: 22 * baseScale, angle: 0.25 }
-    const negMain = { x: width * 0.36, y: height * 0.74, rx: 40 * baseScale, ry: 29 * baseScale, angle: 0.28 }
+    const posMain = hasWings
+      ? { x: stageRight + wingW * 0.52, y: height * 0.44, rx: 42 * baseScale, ry: 30 * baseScale, angle: -0.32 }
+      : { x: width * 0.5, y: height * 0.24, rx: 36 * baseScale, ry: 25 * baseScale, angle: -0.32 }
+    const posSub = { x: PEAKS[0].nx * width, y: PEAKS[0].ny * height, rx: 28 * baseScale, ry: 20 * baseScale, angle: 0.25 }
+    const negMain = hasWings
+      ? { x: stageLeft * 0.52, y: height * 0.74, rx: 38 * baseScale, ry: 27 * baseScale, angle: 0.28 }
+      : { x: width * 0.16, y: height * 0.8, rx: 32 * baseScale, ry: 23 * baseScale, angle: 0.28 }
 
     ctx.save()
 
@@ -735,18 +745,17 @@ function drawFrame() {
           { fill: 'rgba(190, 74, 96, 0.18)', stroke: 'rgba(244, 63, 94, 0.44)', hatch: 'rgba(244, 63, 94, 0.14)' },
         ]
 
-    const bandStart = width * 0.03
-    const bandEnd = width * 0.62
-    const bandSamples = 36
-    const bandThickness = Math.max(26, height * 0.052)
+    const bandStart = 0
+    const bandEnd = width
+    const bandSamples = 44
+    const bandThickness = Math.max(18, height * 0.032)
 
     const foldY = (x: number, layerIdx: number) => {
       const f = (x - bandStart) / (bandEnd - bandStart)
       const wave =
-        Math.sin(f * Math.PI * 2.15 + 0.4) * height * 0.042 +
-        Math.cos(f * Math.PI * 3.8 - 0.6) * height * 0.014
-      const slope = -f * height * 0.18
-      return height * 0.72 + slope + wave + layerIdx * bandThickness
+        Math.sin(f * Math.PI * 2.6 + 0.4) * height * 0.026 +
+        Math.cos(f * Math.PI * 4.4 - 0.5) * height * 0.009
+      return height * 0.82 + wave + layerIdx * bandThickness
     }
 
     ctx.globalAlpha = emph
@@ -797,10 +806,10 @@ function drawFrame() {
     }
 
     // 6.2 区域斜交断层线（F1 断层 + 倾向短齿 + 错动方向箭头）
-    const fx1 = width * 0.36
-    const fy1 = height * 0.88
-    const fx2 = width * 0.55
-    const fy2 = height * 0.16
+    const fx1 = hasWings ? stageRight + wingW * 0.22 : width * 0.49
+    const fy1 = hasWings ? height * 0.78 : height * 0.86
+    const fx2 = hasWings ? stageRight + wingW * 0.78 : width * 0.53
+    const fy2 = hasWings ? height * 0.2 : height * 0.18
     const faultColor = light ? 'rgba(190, 18, 60, 0.86)' : 'rgba(251, 113, 133, 0.9)'
     const fdx = fx2 - fx1
     const fdy = fy2 - fy1
@@ -857,14 +866,27 @@ function drawFrame() {
     const geoFg = light ? 'rgba(136, 19, 55, 0.96)' : 'rgba(255, 228, 230, 0.96)'
     const geoBg = light ? 'rgba(255, 241, 242, 0.92)' : 'rgba(46, 12, 22, 0.88)'
     const geoBd = light ? 'rgba(190, 18, 60, 0.55)' : 'rgba(251, 113, 133, 0.65)'
-    drawGeoBadge(fx1 + fdx * 0.72 + 34, fy1 + fdy * 0.72, 'F1 断层', geoFg, geoBg, geoBd)
+    drawGeoBadge(
+      hasWings ? fx1 + fdx * 0.68 - 42 : fx1 + fdx * 0.72 + 40,
+      hasWings ? fy1 + fdy * 0.68 : fy1 + fdy * 0.72,
+      'F1 断层',
+      geoFg,
+      geoBg,
+      geoBd,
+    )
 
-    // 6.3 三处竖向地质钻孔柱状图（带分层色柱与游走测井脉冲光点）
-    const boreholes = [
-      { x: width * 0.34, topY: height * 0.63, depth: Math.min(180, height * 0.22), label: 'ZK-01 · -240m', phase: 0.0 },
-      { x: width * 0.45, topY: height * 0.17, depth: Math.min(210, height * 0.25), label: 'ZK-02 · -310m', phase: 0.36 },
-      { x: width * 0.51, topY: height * 0.64, depth: Math.min(155, height * 0.19), label: 'ZK-03 · -185m', phase: 0.68 },
-    ]
+    // 6.3 三处竖向地质钻孔柱状图（带分层色柱与游走测井脉冲光点，避开主内容区）
+    const boreholes = hasWings
+      ? [
+          { x: stageLeft * 0.52, topY: height * 0.48, depth: Math.min(180, height * 0.22), label: 'ZK-01 · -240m', phase: 0.0 },
+          { x: width * 0.5, topY: height * 0.16, depth: Math.min(115, height * 0.14), label: 'ZK-02 · -310m', phase: 0.36 },
+          { x: stageRight + wingW * 0.64, topY: height * 0.52, depth: Math.min(175, height * 0.21), label: 'ZK-03 · -185m', phase: 0.68 },
+        ]
+      : [
+          { x: width * 0.2, topY: height * 0.81, depth: Math.min(96, height * 0.11), label: 'ZK-01 · -240m', phase: 0.0 },
+          { x: width * 0.5, topY: height * 0.81, depth: Math.min(96, height * 0.11), label: 'ZK-02 · -310m', phase: 0.36 },
+          { x: width * 0.8, topY: height * 0.81, depth: Math.min(96, height * 0.11), label: 'ZK-03 · -185m', phase: 0.68 },
+        ]
     const segRatios = [0.22, 0.28, 0.24, 0.26]
     const colW = 10
 
@@ -1140,10 +1162,10 @@ function drawFrame() {
       }
     }
 
-    // 中上方主建筑群（视觉开阔区）
+    // 中上方主建筑群（视觉开阔区，避免贴近右侧登录卡）
     drawCluster(
-      width * 0.48,
-      height * 0.36,
+      width * 0.5,
+      height * 0.29,
       [
         { dx: -44, dy: -16, w: 22, h: 64 },
         { dx: 38, dy: -20, w: 24, h: 52 },
@@ -1156,24 +1178,40 @@ function drawFrame() {
       146,
       [
         { dx: 0, dy: -162 * extrude, text: 'H 148m' },
-        { dx: 64, dy: 52, text: 'LOD 2 · 3D Tiles' },
+        { dx: -24, dy: 58, text: 'LOD 2 · 3D Tiles' },
       ],
     )
 
-    // 中下方辅助建筑群
-    drawCluster(
-      width * 0.41,
-      height * 0.79,
-      [
-        { dx: -36, dy: -12, w: 20, h: 44 },
-        { dx: 30, dy: -10, w: 24, h: 74, hero: true },
-        { dx: -4, dy: 16, w: 26, h: 54 },
-      ],
-      76,
-      42,
-      96,
-      [{ dx: 34, dy: -108 * extrude, text: 'H 86m' }],
-    )
+    // 次建筑群：宽屏置于右侧开阔翼区，窄屏置于底部中央空隙，零遮挡
+    if (hasWings) {
+      drawCluster(
+        stageRight + wingW * 0.52,
+        height * 0.62,
+        [
+          { dx: -36, dy: -12, w: 20, h: 44 },
+          { dx: 30, dy: -10, w: 24, h: 74, hero: true },
+          { dx: -4, dy: 16, w: 26, h: 54 },
+        ],
+        76,
+        42,
+        96,
+        [{ dx: 30, dy: -108 * extrude, text: 'H 86m' }],
+      )
+    } else {
+      drawCluster(
+        width * 0.52,
+        height * 0.89,
+        [
+          { dx: -28, dy: -8, w: 16, h: 30 },
+          { dx: 24, dy: -6, w: 18, h: 48, hero: true },
+          { dx: -2, dy: 10, w: 20, h: 36 },
+        ],
+        60,
+        32,
+        66,
+        [{ dx: 24, dy: -74 * extrude, text: 'H 86m' }],
+      )
+    }
 
     ctx.textAlign = 'left'
     ctx.restore()
