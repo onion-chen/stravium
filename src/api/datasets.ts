@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import { http } from '@/utils/http'
 import type { PageQuery, PageResult } from '@/types/api'
 import type {
@@ -19,8 +20,14 @@ export interface DatasetListQuery extends PageQuery {
   includeSubfolders?: boolean
 }
 
-export function listDatasets(params: DatasetListQuery = {}): Promise<PageResult<GisDataset>> {
-  return http.get<PageResult<GisDataset>>('/api/v1/admin/datasets', { params })
+export function listDatasets(
+  params: DatasetListQuery = {},
+  config?: AxiosRequestConfig,
+): Promise<PageResult<GisDataset>> {
+  return http.get<PageResult<GisDataset>>('/api/v1/admin/datasets', {
+    ...config,
+    params: { ...config?.params, ...params },
+  })
 }
 
 /** 语义化别名，与契约文档中的 `fetchDatasets` 命名保持一致。 */

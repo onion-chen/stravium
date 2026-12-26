@@ -91,7 +91,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'explore',
     index: '04',
     title: '地图预览',
-    desc: '在图层浏览中叠加查看，支持要素查询与 OpenLayers / Cesium / Three.js 三引擎预览。',
+    desc: '在图层浏览中按数据集目录筛选并叠加查看，支持要素查询与 OpenLayers / Cesium / Three.js 三引擎预览。',
     meta: '新窗口打开',
     to: '/explore',
     external: true,

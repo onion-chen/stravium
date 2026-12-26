@@ -25,7 +25,11 @@ import {
   SearchOutline,
   SettingsOutline,
 } from '@vicons/ionicons5'
+import { listDatasets } from '@/api/datasets'
+import { fetchFolderTree } from '@/api/folders'
+import { listLayers } from '@/api/layers'
 import { listOpenLayers } from '@/api/openGis'
+import DatasetDirectoryTree from '@/components/DatasetDirectoryTree.vue'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import PageGuideTour from '@/components/PageGuideTour.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -34,8 +38,21 @@ import TechAmbientCanvas from '@/components/kinetic/TechAmbientCanvas.vue'
 import { EXPLORE_GUIDE_STEPS } from '@/config/pageGuides'
 import { usePageGuide } from '@/composables/usePageGuide'
 import { useAuthStore } from '@/stores/auth'
-import type { AssetCategory, BboxTuple, OpenGisLayer } from '@/types/domain'
+import type {
+  AssetCategory,
+  BboxTuple,
+  GisDataset,
+  GisLayer,
+  GisFolderTreeNodeView,
+  GisFolderTreeResponse,
+  OpenGisLayer,
+} from '@/types/domain'
 import { useTheme } from '@/composables/useTheme'
+import {
+  collectFolderSubtreeIds,
+  findFolderById,
+  flattenFolderTree,
+} from '@/utils/folders'
 import { copyText, parseBbox, toAbsoluteUrl } from '@/utils/format'
 import { CATEGORY_LABELS, normalizeServiceVersion } from '@/utils/gisMeta'
 import {
@@ -84,6 +101,17 @@ const catalogLoaded = ref(false)
 /** 仅当已登录且用户身份（user）就绪时为 true；匿名访问恒为 false */
 const guideAuthReady = ref(false)
 const openLayers = ref<OpenGisLayer[]>([])
+/** 数据集逻辑目录树（scope=dataset），供左侧「数据集目录」按目录筛选图层。 */
+const datasetTree = ref<GisFolderTreeResponse | null>(null)
+const directoryLoading = ref(false)
+const directoryError = ref('')
+/** 当前数据集目录：null=全部，0=未分类，正整数=具体文件夹（含子目录）。 */
+const selectedDirectoryId = ref<number | null>(null)
+/** 数据集 → 所属数据集文件夹；图层 → 所属数据集（均来自管理端接口，仅用于目录映射）。 */
+const datasetFolderByDataset = ref<Map<number, number | null>>(new Map())
+const layerDatasetId = ref<Map<number, number>>(new Map())
+const directoryReady = ref(false)
+let directoryRequestSeq = 0
 const mapRef = ref<InstanceType<typeof MapWorkbench> | null>(null)
 const focusBbox = ref<BboxTuple | null>(null)
 /** v1.6 三引擎预览：null 表示采用按图层类型自动推荐的引擎；用户手动切换后固定为用户所选。 */
@@ -123,9 +151,73 @@ const hasUnsupportedLayers = computed(() =>
   openLayers.value.some((layer) => !isLayerSupportedByEngine(layer, activeEngine.value)),
 )
 
+const validDatasetFolderIds = computed(
+  () => new Set(flattenFolderTree(datasetTree.value?.tree).map(({ node }) => node.id)),
+)
+
+/** 当前图层所属的数据集文件夹；数据集缺失或文件夹已不存在时归入「未分类」。 */
+const layerDirectoryFolderIds = computed(() => {
+  const result = new Map<number, number | null>()
+  for (const layer of openLayers.value) {
+    const datasetId = layerDatasetId.value.get(layer.id)
+    let folderId =
+      datasetId === undefined ? null : (datasetFolderByDataset.value.get(datasetId) ?? null)
+    if (folderId !== null && !validDatasetFolderIds.value.has(folderId)) folderId = null
+    result.set(layer.id, folderId)
+  }
+  return result
+})
+
+const selectedDirectorySubtreeIds = computed<Set<number> | null>(() => {
+  const selected = selectedDirectoryId.value
+  if (selected === null || selected === 0) return null
+  return collectFolderSubtreeIds(datasetTree.value?.tree, selected)
+})
+
+function matchesSelectedDirectory(layer: OpenGisLayer): boolean {
+  const selected = selectedDirectoryId.value
+  if (selected === null || !directoryReady.value) return true
+  const folderId = layerDirectoryFolderIds.value.get(layer.id) ?? null
+  if (selected === 0) return folderId === null
+  if (folderId === null) return false
+  return folderId === selected || Boolean(selectedDirectorySubtreeIds.value?.has(folderId))
+}
+
+const layersInSelectedDirectory = computed(() =>
+  openLayers.value.filter((layer) => matchesSelectedDirectory(layer)),
+)
+
+/** 数据集目录角标：各文件夹（含子目录）内可浏览的图层数；未分类含数据集缺失的图层。 */
+const directoryLayerCounts = computed(() => {
+  const directByFolder = new Map<number, number>()
+  let uncategorizedCount = 0
+  for (const layer of openLayers.value) {
+    const folderId = layerDirectoryFolderIds.value.get(layer.id) ?? null
+    if (folderId === null) {
+      uncategorizedCount += 1
+    } else {
+      directByFolder.set(folderId, (directByFolder.get(folderId) ?? 0) + 1)
+    }
+  }
+  const folderCounts: Record<number, number> = {}
+  const sumSubtree = (node: GisFolderTreeNodeView): number => {
+    let total = directByFolder.get(node.id) ?? 0
+    for (const child of node.children ?? []) total += sumSubtree(child)
+    folderCounts[node.id] = total
+    return total
+  }
+  for (const node of datasetTree.value?.tree ?? []) sumSubtree(node)
+  return {
+    totalCount: openLayers.value.length,
+    uncategorizedCount,
+    folderCounts,
+  }
+})
+
 const filteredLayers = computed(() => {
   const kw = searchQuery.value.trim().toLowerCase()
   return openLayers.value.filter((l) => {
+    if (!matchesSelectedDirectory(l)) return false
     if (onlyCurrentEngine.value && !isLayerSupportedByEngine(l, activeEngine.value)) {
       return false
     }
@@ -151,6 +243,18 @@ const groupedLayers = computed(() => {
     }
   }
   return groups
+})
+
+const filteredEmptyDescription = computed(() => {
+  if (
+    directoryReady.value &&
+    selectedDirectoryId.value !== null &&
+    layersInSelectedDirectory.value.length === 0
+  ) {
+    return '当前目录下暂无可浏览图层'
+  }
+  if (onlyCurrentEngine.value && !searchQuery.value) return '当前引擎暂无兼容图层'
+  return '未找到匹配的图层'
 })
 
 const defaultExpandedGroups = computed(() => groupedLayers.value.map((g) => g.category))
@@ -539,6 +643,99 @@ async function fetchOpenLayers() {
   }
 }
 
+/** 分页拉取全部数据集（单页上限 100），仅用于把图层映射到其所属的数据集目录。 */
+async function fetchAllDatasets(): Promise<GisDataset[]> {
+  const all: GisDataset[] = []
+  let page = 1
+  let total = 0
+  do {
+    const result = await listDatasets({ page, size: 100 }, { silentError: true })
+    const list = Array.isArray(result?.list) ? result.list : []
+    all.push(...list)
+    total = Number.isFinite(result?.total) ? result.total : all.length
+    if (list.length === 0) break
+    page += 1
+  } while (all.length < total && page <= 100)
+  return all
+}
+
+/** 分页拉取全部已启用图层（管理端视图），用于把当前目录图层映射回所属数据集。 */
+async function fetchAllAdminLayers(): Promise<GisLayer[]> {
+  const all: GisLayer[] = []
+  let page = 1
+  let total = 0
+  do {
+    const result = await listLayers(
+      { page, size: 100, enabled: true },
+      { silentError: true },
+    )
+    const list = Array.isArray(result?.list) ? result.list : []
+    all.push(...list)
+    total = Number.isFinite(result?.total) ? result.total : all.length
+    if (list.length === 0) break
+    page += 1
+  } while (all.length < total && page <= 100)
+  return all
+}
+
+/**
+ * 加载左侧「数据集目录」及图层归属映射：
+ * - 目录树取数据集作用域（scope=dataset）；
+ * - 数据集列表提供 datasetId → folderId；
+ * - 管理端已启用图层列表提供 layerId → datasetId，仅用于映射，不改变当前公开图层数据源。
+ * 三者任一失败则保留已有目录映射并提示重试，不影响图层列表与地图预览。
+ */
+async function fetchDatasetDirectory() {
+  if (!authStore.isAuthenticated) return
+  const seq = ++directoryRequestSeq
+  directoryLoading.value = true
+  directoryError.value = ''
+  try {
+    const [tree, datasets, adminLayers] = await Promise.all([
+      fetchFolderTree('dataset', { silentError: true }),
+      fetchAllDatasets(),
+      fetchAllAdminLayers(),
+    ])
+    if (seq !== directoryRequestSeq) return
+    datasetTree.value = {
+      scope: tree?.scope ?? 'dataset',
+      totalCount: Math.max(0, Number(tree?.totalCount) || 0),
+      uncategorizedCount: Math.max(0, Number(tree?.uncategorizedCount) || 0),
+      tree: Array.isArray(tree?.tree) ? tree.tree : [],
+    }
+    const nextFolderByDataset = new Map<number, number | null>()
+    for (const dataset of datasets) {
+      nextFolderByDataset.set(dataset.id, dataset.folderId ?? null)
+    }
+    const nextLayerDataset = new Map<number, number>()
+    for (const layer of adminLayers) {
+      nextLayerDataset.set(layer.id, layer.datasetId)
+    }
+    datasetFolderByDataset.value = nextFolderByDataset
+    layerDatasetId.value = nextLayerDataset
+    directoryReady.value = true
+    const selected = selectedDirectoryId.value
+    if (selected !== null && selected > 0 && !findFolderById(datasetTree.value.tree, selected)) {
+      selectedDirectoryId.value = null
+    }
+  } catch {
+    if (seq !== directoryRequestSeq) return
+    directoryError.value = '数据集目录加载失败，请稍后重试'
+  } finally {
+    if (seq === directoryRequestSeq) directoryLoading.value = false
+  }
+}
+
+function handleRefreshCatalog() {
+  void fetchOpenLayers()
+  if (guideAuthReady.value) void fetchDatasetDirectory()
+}
+
+function handleDirectorySelect(value: number | null) {
+  if (selectedDirectoryId.value === value) return
+  selectedDirectoryId.value = value
+}
+
 function locateLayer(layer: OpenGisLayer) {
   const bbox = resolveLayerBbox(layer)
   if (!bbox) return
@@ -605,6 +802,7 @@ async function initGuideAuth(): Promise<void> {
     }
   }
   guideAuthReady.value = authStore.isAuthenticated === true && Boolean(authStore.user)
+  if (guideAuthReady.value) void fetchDatasetDirectory()
 }
 
 let guideAutoOpenScheduled = false
@@ -667,7 +865,7 @@ onMounted(() => {
             class="hidden md:block text-xs truncate"
             :class="isLight ? 'text-slate-500' : 'text-cyan-300/75'"
           >
-            支持 OGC 图层叠加、点击属性查询与 OpenLayers / Cesium / Three.js 三引擎预览
+            支持按数据集目录筛选、OGC 图层叠加、点击属性查询与 OpenLayers / Cesium / Three.js 三引擎预览
           </div>
         </div>
       </div>
@@ -691,10 +889,10 @@ onMounted(() => {
         <NButton
           size="small"
           secondary
-          :loading="loading"
+          :loading="loading || directoryLoading"
           title="刷新目录"
           aria-label="刷新目录"
-          @click="fetchOpenLayers"
+          @click="handleRefreshCatalog"
         >
           <template #icon><NIcon><RefreshOutline /></NIcon></template>
           <span class="hidden sm:inline">刷新目录</span>
@@ -727,6 +925,19 @@ onMounted(() => {
             : 'bg-[#070d1c]/88 border-cyan-500/18'
         "
       >
+        <DatasetDirectoryTree
+          v-if="guideAuthReady"
+          :tree="datasetTree"
+          :total-count="directoryLayerCounts.totalCount"
+          :uncategorized-count="directoryLayerCounts.uncategorizedCount"
+          :folder-counts="directoryLayerCounts.folderCounts"
+          :selected-folder-id="selectedDirectoryId"
+          :loading="directoryLoading"
+          :error="directoryError"
+          @select="handleDirectorySelect"
+          @retry="fetchDatasetDirectory"
+        />
+
         <div
           class="px-3.5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
           :class="isLight ? 'border-slate-200' : 'border-cyan-500/15'"
@@ -736,7 +947,7 @@ onMounted(() => {
               class="text-xs font-semibold tracking-wide"
               :class="isLight ? 'text-slate-700' : 'text-cyan-300'"
             >
-              图层目录
+              图层列表
             </span>
             <span
               class="px-1.5 py-0.5 rounded text-[10px] font-mono-code leading-none"
@@ -811,7 +1022,7 @@ onMounted(() => {
 
           <NEmpty
             v-else-if="filteredLayers.length === 0"
-            :description="onlyCurrentEngine && !searchQuery ? '当前引擎暂无兼容图层' : '未找到匹配的图层'"
+            :description="filteredEmptyDescription"
             class="py-8"
           />
 

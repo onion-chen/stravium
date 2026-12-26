@@ -1,7 +1,12 @@
 import { http } from '@/utils/http'
 import type { AxiosRequestConfig } from 'axios'
 import type { PageQuery, PageResult } from '@/types/api'
-import type { GisLayer, LayerVisibility, SaveLayerRequest, ServiceType } from '@/types/domain'
+import type {
+  GisLayer,
+  LayerVisibility,
+  SaveLayerRequest,
+  ServiceType,
+} from '@/types/domain'
 
 export interface LayerListQuery extends PageQuery {
   serviceType?: ServiceType
@@ -13,8 +18,14 @@ export interface LayerListQuery extends PageQuery {
   includeSubfolders?: boolean
 }
 
-export function listLayers(params: LayerListQuery = {}): Promise<PageResult<GisLayer>> {
-  return http.get<PageResult<GisLayer>>('/api/v1/admin/layers', { params })
+export function listLayers(
+  params: LayerListQuery = {},
+  config?: AxiosRequestConfig,
+): Promise<PageResult<GisLayer>> {
+  return http.get<PageResult<GisLayer>>('/api/v1/admin/layers', {
+    ...config,
+    params: { ...config?.params, ...params },
+  })
 }
 
 /** 语义化别名，与契约文档中的 `fetchLayers` 命名保持一致。 */

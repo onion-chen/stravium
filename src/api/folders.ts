@@ -23,8 +23,14 @@ export interface UpdateFolderRequest {
 }
 
 /** 获取指定作用域（数据集 / 图层）的完整逻辑文件夹树。 */
-export function fetchFolderTree(scope: FolderScope): Promise<GisFolderTreeResponse> {
-  return http.get<GisFolderTreeResponse>('/api/v1/admin/folders/tree', { params: { scope } })
+export function fetchFolderTree(
+  scope: FolderScope,
+  config?: AxiosRequestConfig,
+): Promise<GisFolderTreeResponse> {
+  return http.get<GisFolderTreeResponse>('/api/v1/admin/folders/tree', {
+    ...config,
+    params: { ...config?.params, scope },
+  })
 }
 
 export function createFolder(payload: CreateFolderRequest): Promise<GisFolderView> {

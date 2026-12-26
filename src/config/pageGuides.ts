@@ -85,7 +85,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-explore',
     title: '图层浏览',
     description:
-      '「图层浏览」会在新标签页打开 /explore：公开且启用的图层支持按需勾选预览，可切换 OpenLayers / Cesium / Three.js 三引擎，并定位到图层范围或复制服务地址。',
+      '「图层浏览」会在新标签页打开 /explore：可先按左侧「数据集目录」筛选图层，再按需勾选公开且启用的图层预览，切换 OpenLayers / Cesium / Three.js 三引擎，并可定位到图层范围或复制服务地址。',
     target: '[data-tour="menu-explore"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
@@ -403,7 +403,7 @@ export function resolveConsolePageGuide(path: string): ConsolePageGuide | null {
 /**
  * Explore（图层浏览）轻量指引：左侧按需勾选图层 → 三引擎切换 → 定位 → 复制服务地址。
  * ExploreView 需补充的 data-tour：
- * - aside 图层目录：`explore-layer-panel`
+ * - aside 数据集目录与图层列表：`explore-layer-panel`
  * - 引擎切换条容器：`explore-engine-bar`（已有 `data-explore-engine-bar` 作为后备）
  * - 图层卡片的定位按钮：`explore-locate`（v-for 内可重复，querySelector 取首个）
  * - 图层卡片的复制服务地址按钮：`explore-copy-service`（v-for 内可重复）
@@ -412,9 +412,9 @@ export function resolveConsolePageGuide(path: string): ConsolePageGuide | null {
 export const EXPLORE_GUIDE_STEPS: GuideStep[] = [
   {
     id: 'explore-layer-panel',
-    title: '左侧按需勾选图层',
+    title: '左侧选择目录并勾选图层',
     description:
-      '公开图层默认不自动叠加，避免首次打开就加载大量数据。展开左侧目录的分类，勾选需要的图层即可在当前引擎画布上加载；也可用搜索或「全部显示/全部隐藏」批量操作。',
+      '可先在左侧「数据集目录」选择数据所在目录，再在「图层列表」里勾选需要的图层；图层默认不自动叠加，避免首次打开就加载大量数据。也可以用搜索、仅看当前引擎或「全部显示/全部隐藏」快速定位。',
     target: '[data-tour="explore-layer-panel"]',
     fallbackTargets: ['[data-tour="explore-layer-list"]', '[data-explore-layer-panel]'],
   },
