@@ -7,7 +7,7 @@
  *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}`。
  * - 控制台侧栏菜单的 `data-tour`：`menu-overview`、`menu-datasets`、`menu-dataset-{category}`（六类）、
  *   `menu-processing`、`menu-jobs`、
- *   `menu-layers-group`（图层服务父级）、`menu-layers`（图层与样式）、`menu-layer-preview`（图层预览）、
+ *   `menu-layers`（图层服务）、`menu-layer-preview`（图层预览）、
  *   `menu-api-keys`。
  * - 顶栏/内容区：`topbar-guide`、`topbar-theme`、`topbar-health`、`topbar-user`、`topbar-actions`、`page-content`。
  * - 图层预览（/layers/preview）：`preview-layer-panel`、`preview-engine-bar`、`preview-stack-tab`、
@@ -87,10 +87,10 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-preview',
     title: '图层预览',
     description:
-      '「图层服务 → 图层预览」在控制台内打开：可切换「图层目录 / 已叠加」，按类型或目录查找图层，勾选叠加当前引擎可用图层；点击行内「定位 / 复制地址 / 更多」，并在「已叠加」中调整顺序、透明度和显隐。',
+      '侧栏「工作台 → 图层预览」在控制台内打开：可切换「图层目录 / 已叠加」，按类型或目录查找图层，勾选叠加当前引擎可用图层；点击行内「定位 / 复制地址 / 更多」，并在「已叠加」中调整顺序、透明度和显隐。',
     target: '[data-tour="menu-layer-preview"]',
     highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true, expandedKeys: ['/layers-group'] },
+    reveal: { sidebar: true },
     hint: '直接在当前控制台内切换，不会打断手头工作。',
   },
   {
@@ -124,12 +124,13 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
   },
   {
     id: 'console-layers',
-    title: '图层服务：图层与样式 / 图层预览',
+    title: '图层服务与图层预览',
     description:
-      '「图层服务」下分两个入口：「图层与样式」把就绪的数据集发布为 WMS/WMTS、WFS、MVT、地形、3D Tiles 等服务并管理样式版本、可见性与启停；「图层预览」在控制台内把已启用图层叠加到 OpenLayers / Cesium / Three.js 画布。',
+      '「图层服务」直接展示已发布的地图与模型服务，可新建、筛选，并在服务行内点击「编辑」修改样式、版本与访问范围；「图层预览」在控制台内把已启用图层叠加到 OpenLayers / Cesium / Three.js 画布。',
     target: '[data-tour="menu-layers"]',
+    extraTargets: ['[data-tour="menu-layer-preview"]'],
     highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true, expandedKeys: ['/layers-group'] },
+    reveal: { sidebar: true },
   },
   {
     id: 'console-health',
@@ -323,18 +324,18 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
   },
   layers: {
     key: 'layers',
-    title: '图层与样式',
+    title: '图层服务',
     steps: [
       {
         id: 'layers-toolbar',
         title: '筛选与发布入口',
         description:
-          '按服务类型、可见性与启停状态筛选已发布图层，并刷新列表；右上角「图层预览」进入控制台内置预览页（列表行内「预览」会带上当前图层自动选中定位），「新建图层」进入发布编辑器。',
+          '按服务类型、可见性与启停状态筛选已发布服务，并刷新列表；右上角「图层预览」进入控制台内置预览页（列表行内「预览」会带上当前图层自动选中定位），「新建图层」进入发布编辑器。已发布服务直接点击行内「编辑」即可修改。',
         target: '[data-tour="layers-toolbar"]',
       },
       {
         id: 'layers-create',
-        title: '新建图层与样式',
+        title: '新建图层',
         description:
           '「新建图层」选择数据集与目标服务类型（WMS/WMTS、WFS、MVT、地形、3D Tiles 等），配置样式、版本与访问范围后发布上线。',
         target: '[data-tour="layers-create"]',
@@ -342,9 +343,9 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
       },
       {
         id: 'layers-list',
-        title: '图层列表与服务状态',
+        title: '已发布服务列表与修改入口',
         description:
-          '列表展示图层名称、slug、服务类型、关联数据集、样式版本、缩放层级、可见性与启停状态；行内可预览（仅启用图层）、3D 预览、编辑、复制服务地址、启停或删除图层。',
+          '列表展示服务名称、slug、服务类型、关联数据集、样式版本、缩放层级、可见性与启停状态；直接点击行内「编辑」（或服务名称）即可修改样式与配置，另可预览（仅启用图层）、3D 预览、复制服务地址、启停或删除。',
         target: '[data-tour="layers-list"]',
       },
     ],

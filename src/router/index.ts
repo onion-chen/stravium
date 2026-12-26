@@ -139,7 +139,7 @@ const routes: RouteRecordRaw[] = [
         path: 'layers',
         name: 'layers',
         component: () => import('@/views/LayersView.vue'),
-        meta: { title: '图层发布管理' },
+        meta: { title: '图层服务' },
       },
       {
         // 必须放在 layers/new 与 layers/:id 之前，避免 /layers/preview 被动态段吞掉
@@ -158,7 +158,7 @@ const routes: RouteRecordRaw[] = [
         path: 'layers/:id',
         name: 'layer-edit',
         component: () => import('@/views/LayerEditorView.vue'),
-        meta: { title: '编辑图层与样式' },
+        meta: { title: '编辑图层' },
       },
       {
         path: 'api-keys',

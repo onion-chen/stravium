@@ -290,7 +290,14 @@ const columns: DataTableColumns<GisLayer> = [
           : null,
         h(
           NButton,
-          { size: 'tiny', secondary: true, type: 'primary', onClick: () => router.push(`/layers/${row.id}`) },
+          {
+            size: 'tiny',
+            secondary: true,
+            type: 'primary',
+            title: '修改已发布服务的样式与配置',
+            'data-layer-edit': String(row.id),
+            onClick: () => router.push(`/layers/${row.id}`),
+          },
           {
             icon: () => h(NIcon, null, { default: () => h(CreateOutline) }),
             default: () => '编辑',
@@ -508,6 +515,15 @@ onMounted(async () => {
 <template>
   <div class="space-y-4">
     <NCard size="small" class="hud-card gis-stagger-item" style="--stagger-index: 0" data-tour="layers-toolbar">
+      <div class="layers-page-head">
+        <div class="min-w-0">
+          <h2 class="m-0 text-base font-semibold text-slate-100">图层服务</h2>
+          <p class="layers-page-head__desc">
+            已发布的地图与模型服务都在这里；点击行内「编辑」或服务名称，即可修改样式、版本与访问范围。
+          </p>
+        </div>
+      </div>
+
       <div class="flex flex-wrap items-center justify-between gap-3">
         <NSpace wrap>
           <NSelect
@@ -706,6 +722,24 @@ onMounted(async () => {
 .layers-layout__tree,
 .layers-layout__list {
   min-width: 0;
+}
+
+.layers-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--gis-border);
+}
+
+.layers-page-head__desc {
+  margin: 4px 0 0;
+  color: var(--gis-text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
 }
 
 .layers-list-head {

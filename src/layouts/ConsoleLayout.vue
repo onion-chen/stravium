@@ -70,8 +70,8 @@ const narrowViewport =
 const isNarrow = ref(narrowViewport?.matches ?? false)
 /** 侧边栏折叠状态：窄屏默认折叠；用户仍可手动展开 / 收起 */
 const collapsed = ref(isNarrow.value)
-/** 侧边栏子菜单展开状态：数据集管理 / 图层服务默认展开，点击父项可收起/展开 */
-const expandedKeys = ref<string[]>(['/datasets', '/layers-group'])
+/** 侧边栏子菜单展开状态：数据集管理默认展开，点击父项可收起/展开 */
+const expandedKeys = ref<string[]>(['/datasets'])
 
 function renderIcon(icon: typeof SpeedometerOutline) {
   return () => h(NIcon, null, { default: () => h(icon) })
@@ -110,6 +110,17 @@ const menuOptions: MenuOption[] = [
     icon: renderIcon(SpeedometerOutline),
   },
   {
+    // 图层服务直接进入已发布服务列表，可在行内点击「编辑」修改；不再单列「图层与样式」。
+    label: renderMenuLabel('图层服务', 'menu-layers'),
+    key: '/layers',
+    icon: renderIcon(LayersOutline),
+  },
+  {
+    label: renderMenuLabel('图层预览', 'menu-layer-preview'),
+    key: '/layers/preview',
+    icon: renderIcon(CompassOutline),
+  },
+  {
     label: renderMenuLabel('数据集管理', 'menu-datasets'),
     key: '/datasets',
     icon: renderIcon(CloudUploadOutline),
@@ -128,23 +139,6 @@ const menuOptions: MenuOption[] = [
     label: renderMenuLabel('任务中心', 'menu-jobs'),
     key: '/jobs',
     icon: renderIcon(PulseOutline),
-  },
-  {
-    label: renderMenuLabel('图层服务', 'menu-layers-group'),
-    key: '/layers-group',
-    icon: renderIcon(LayersOutline),
-    children: [
-      {
-        label: renderMenuLabel('图层与样式', 'menu-layers'),
-        key: '/layers',
-        icon: renderIcon(LayersOutline),
-      },
-      {
-        label: renderMenuLabel('图层预览', 'menu-layer-preview'),
-        key: '/layers/preview',
-        icon: renderIcon(CompassOutline),
-      },
-    ],
   },
   {
     label: renderMenuLabel('API Key 管理', 'menu-api-keys'),
@@ -202,14 +196,10 @@ watch(
     if (path.startsWith('/datasets') && !expandedKeys.value.includes('/datasets')) {
       expandedKeys.value = [...expandedKeys.value, '/datasets']
     }
-    if (path.startsWith('/layers') && !expandedKeys.value.includes('/layers-group')) {
-      expandedKeys.value = [...expandedKeys.value, '/layers-group']
-    }
   },
 )
 
 function handleMenuSelect(key: string) {
-  if (key === '/layers-group') return
   router.push(key)
 }
 

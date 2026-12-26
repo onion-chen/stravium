@@ -1230,10 +1230,10 @@ onBeforeUnmount(() => {
                 </span>
                 <div class="empty-state__title">暂无可预览的图层</div>
                 <div class="empty-state__desc">
-                  请先在「图层与样式」中发布并启用图层，再回到这里预览。
+                  请先在「图层服务」中发布并启用图层，再回到这里预览。
                 </div>
                 <NButton size="small" secondary data-empty-goto-layers @click="goLayers">
-                  去图层与样式
+                  去图层服务
                 </NButton>
               </div>
 
