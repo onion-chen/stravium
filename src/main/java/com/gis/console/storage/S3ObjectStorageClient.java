@@ -22,6 +22,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 /** 标准 S3 协议对象存储实现（{@code app.storage.type=s3}），默认对接 RustFS。 */
@@ -106,6 +107,26 @@ public class S3ObjectStorageClient implements ObjectStorageClient {
             .putObjectRequest(putRequest.build())
             .build();
     return s3Presigner.presignPutObject(presignRequest).url().toString();
+  }
+
+  @Override
+  public boolean supportsPresign() {
+    return true;
+  }
+
+  @Override
+  public String presignGetUrl(String bucket, String key, String contentDisposition, Duration ttl) {
+    String safeKey = ObjectStorageClient.validateRelativeKey(key);
+    GetObjectRequest.Builder getRequest = GetObjectRequest.builder().bucket(bucket).key(safeKey);
+    if (contentDisposition != null && !contentDisposition.isBlank()) {
+      getRequest.responseContentDisposition(contentDisposition);
+    }
+    GetObjectPresignRequest presignRequest =
+        GetObjectPresignRequest.builder()
+            .signatureDuration(ttl)
+            .getObjectRequest(getRequest.build())
+            .build();
+    return s3Presigner.presignGetObject(presignRequest).url().toString();
   }
 
   @PreDestroy

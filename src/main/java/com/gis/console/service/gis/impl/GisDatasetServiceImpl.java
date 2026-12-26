@@ -15,6 +15,7 @@ import com.gis.console.entity.gis.dto.GisDatasetCreateRequest;
 import com.gis.console.entity.gis.dto.GisDatasetUpdateRequest;
 import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
+import com.gis.console.entity.gis.vo.GisDatasetDownloadUrlResponse;
 import com.gis.console.entity.gis.vo.GisDatasetView;
 import com.gis.console.entity.gis.vo.GisPresignUploadResponse;
 import com.gis.console.mapper.gis.GisDatasetMapper;
@@ -26,6 +27,7 @@ import com.gis.console.storage.ObjectStorageClient;
 import com.gis.console.storage.StorageProperties;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -35,6 +37,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -49,6 +52,20 @@ public class GisDatasetServiceImpl implements GisDatasetService {
       Set.of("vector", "imagery", "terrain", "model_3d", "gravity_field", "geology");
   private static final Set<String> STANDALONE_MODEL_EXTENSIONS =
       Set.of(".glb", ".gltf", ".obj", ".fbx", ".stl", ".ply");
+  private static final Set<String> SINGLE_FILE_ARTIFACT_EXTENSIONS =
+      Set.of(
+          ".tif",
+          ".tiff",
+          ".glb",
+          ".gltf",
+          ".obj",
+          ".fbx",
+          ".stl",
+          ".ply",
+          ".zip",
+          ".geojson",
+          ".gpkg",
+          ".nc");
 
   private final GisDatasetMapper datasetMapper;
   private final GisJobService jobService;
@@ -267,6 +284,87 @@ public class GisDatasetServiceImpl implements GisDatasetService {
             s3Props.getRawBucket(), rawKey, request.contentType(), PRESIGN_TTL);
     return new GisPresignUploadResponse(rawKey, url, PRESIGN_TTL.toSeconds());
   }
+
+  @Override
+  @Transactional(readOnly = true)
+  public GisDatasetDownloadUrlResponse resolveDownloadUrl(Long id, String type) {
+    DownloadTarget target = resolveDownloadTarget(id, type);
+    if (storageClient.supportsPresign()) {
+      String disposition =
+          ContentDisposition.attachment()
+              .filename(target.filename(), StandardCharsets.UTF_8)
+              .build()
+              .toString();
+      String url =
+          storageClient.presignGetUrl(target.bucket(), target.key(), disposition, PRESIGN_TTL);
+      return new GisDatasetDownloadUrlResponse(
+          url, target.filename(), PRESIGN_TTL.toSeconds(), target.fileSizeBytes(), "presigned");
+    }
+    String proxyUrl = "/api/v1/admin/datasets/" + id + "/download?type=" + target.normalizedType();
+    return new GisDatasetDownloadUrlResponse(
+        proxyUrl, target.filename(), 0L, target.fileSizeBytes(), "proxy");
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public DatasetDownloadStream openDownloadStream(Long id, String type) throws IOException {
+    DownloadTarget target = resolveDownloadTarget(id, type);
+    InputStream stream = storageClient.getObject(target.bucket(), target.key());
+    return new DatasetDownloadStream(target.filename(), target.fileSizeBytes(), stream);
+  }
+
+  private DownloadTarget resolveDownloadTarget(Long id, String type) {
+    GisDataset dataset = datasetMapper.selectById(id);
+    if (dataset == null) {
+      throw new BizException(ErrorCode.NOT_FOUND, "数据集不存在");
+    }
+    String normalizedType =
+        type == null || type.isBlank() ? "raw" : type.trim().toLowerCase(Locale.ROOT);
+    String bucket;
+    String key;
+    Long fileSizeBytes;
+    if ("raw".equals(normalizedType)) {
+      if (dataset.getRawKey() == null || dataset.getRawKey().isBlank()) {
+        throw new BizException(ErrorCode.NOT_FOUND, "该数据集暂无可下载的原始文件");
+      }
+      bucket = s3Props.getRawBucket();
+      key = ObjectStorageClient.validateRelativeKey(dataset.getRawKey());
+      fileSizeBytes = dataset.getFileSizeBytes();
+    } else if ("artifact".equals(normalizedType)) {
+      String artifactKey = dataset.getArtifactKey();
+      if (artifactKey == null || artifactKey.isBlank()) {
+        throw new BizException(ErrorCode.VALIDATION, "该数据集当前没有可直接下载的处理结果文件，请下载原始文件");
+      }
+      String safeArtifactKey = ObjectStorageClient.validateRelativeKey(artifactKey);
+      String ext = extractSafeExtension(safeArtifactKey);
+      if (!SINGLE_FILE_ARTIFACT_EXTENSIONS.contains(ext)) {
+        throw new BizException(ErrorCode.VALIDATION, "该数据集当前没有可直接下载的处理结果文件，请下载原始文件");
+      }
+      bucket = artifactBucket(dataset.getCategory());
+      key = safeArtifactKey;
+      fileSizeBytes = null;
+    } else {
+      throw new BizException(ErrorCode.VALIDATION, "下载类型仅支持原始文件或处理结果");
+    }
+    String filename = buildDownloadFilename(dataset.getId(), dataset.getName(), key);
+    return new DownloadTarget(normalizedType, bucket, key, filename, fileSizeBytes);
+  }
+
+  private static String buildDownloadFilename(Long datasetId, String datasetName, String key) {
+    String cleaned =
+        datasetName == null ? "" : datasetName.replaceAll("[\\\\/:*?\"<>|\\r\\n]", "_").trim();
+    if (cleaned.isEmpty()) {
+      cleaned = "dataset-" + datasetId;
+    }
+    String ext = extractSafeExtension(key);
+    if (!ext.isEmpty() && !cleaned.toLowerCase(Locale.ROOT).endsWith(ext)) {
+      return cleaned + ext;
+    }
+    return cleaned;
+  }
+
+  private record DownloadTarget(
+      String normalizedType, String bucket, String key, String filename, Long fileSizeBytes) {}
 
   @Override
   @Transactional

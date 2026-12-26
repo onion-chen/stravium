@@ -15,12 +15,19 @@ import com.gis.console.entity.gis.GisDataset;
 import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisDatasetCreateRequest;
 import com.gis.console.entity.gis.dto.GisJobCreateRequest;
+import com.gis.console.entity.gis.vo.GisDatasetDownloadUrlResponse;
 import com.gis.console.entity.gis.vo.GisDatasetView;
 import com.gis.console.mapper.gis.GisDatasetMapper;
+import com.gis.console.service.gis.GisDatasetService;
 import com.gis.console.service.gis.GisFolderService;
 import com.gis.console.service.gis.GisJobService;
 import com.gis.console.storage.ObjectStorageClient;
 import com.gis.console.storage.StorageProperties;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeAll;
@@ -205,5 +212,177 @@ class GisDatasetServiceImplTest {
     assertThat(moved).isEqualTo(2);
     verify(folderService).validateFolderId(5L, "dataset");
     verify(datasetMapper).update(Mockito.isNull(), any());
+  }
+
+  @Test
+  void resolveDownloadUrlReturnsPresignedUrlInS3Mode() {
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    ObjectStorageClient storageClient = mock(ObjectStorageClient.class);
+    GisDataset dataset = new GisDataset();
+    dataset.setId(7L);
+    dataset.setName("中国_市");
+    dataset.setCategory("vector");
+    dataset.setRawKey("raw/vector/abc123.geojson");
+    dataset.setFileSizeBytes(4096L);
+    when(datasetMapper.selectById(7L)).thenReturn(dataset);
+    when(storageClient.supportsPresign()).thenReturn(true);
+    when(storageClient.presignGetUrl(
+            Mockito.eq("gis-raw"),
+            Mockito.eq("raw/vector/abc123.geojson"),
+            Mockito.contains("filename*=UTF-8''"),
+            Mockito.eq(Duration.ofMinutes(15))))
+        .thenReturn("http://127.0.0.1:9000/gis-raw/raw/vector/abc123.geojson?sig=ok");
+
+    GisDatasetServiceImpl service =
+        new GisDatasetServiceImpl(
+            datasetMapper,
+            mock(GisJobService.class),
+            mock(GisFolderService.class),
+            storageClient,
+            new StorageProperties());
+
+    GisDatasetDownloadUrlResponse resp = service.resolveDownloadUrl(7L, "raw");
+    assertThat(resp.mode()).isEqualTo("presigned");
+    assertThat(resp.filename()).isEqualTo("中国_市.geojson");
+    assertThat(resp.expiresInSeconds()).isEqualTo(900L);
+    assertThat(resp.fileSizeBytes()).isEqualTo(4096L);
+    assertThat(resp.downloadUrl()).contains("sig=ok");
+  }
+
+  @Test
+  void resolveDownloadUrlDoesNotDuplicateExtensionAndReturnsProxyInLocalMode() {
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    ObjectStorageClient storageClient = mock(ObjectStorageClient.class);
+    GisDataset dataset = new GisDataset();
+    dataset.setId(8L);
+    dataset.setName("roads.geojson");
+    dataset.setCategory("vector");
+    dataset.setRawKey("raw/vector/def456.geojson");
+    dataset.setFileSizeBytes(1024L);
+    when(datasetMapper.selectById(8L)).thenReturn(dataset);
+    when(storageClient.supportsPresign()).thenReturn(false);
+
+    GisDatasetServiceImpl service =
+        new GisDatasetServiceImpl(
+            datasetMapper,
+            mock(GisJobService.class),
+            mock(GisFolderService.class),
+            storageClient,
+            new StorageProperties());
+
+    GisDatasetDownloadUrlResponse resp = service.resolveDownloadUrl(8L, null);
+    assertThat(resp.mode()).isEqualTo("proxy");
+    assertThat(resp.filename()).isEqualTo("roads.geojson");
+    assertThat(resp.expiresInSeconds()).isEqualTo(0L);
+    assertThat(resp.downloadUrl()).isEqualTo("/api/v1/admin/datasets/8/download?type=raw");
+  }
+
+  @Test
+  void resolveDownloadUrlSupportsSingleFileArtifactAndRejectsDirectoryOrTileset() {
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    ObjectStorageClient storageClient = mock(ObjectStorageClient.class);
+    when(storageClient.supportsPresign()).thenReturn(false);
+
+    GisDataset cog = new GisDataset();
+    cog.setId(9L);
+    cog.setName("影像图");
+    cog.setCategory("imagery");
+    cog.setArtifactKey("cog/9.tif");
+    when(datasetMapper.selectById(9L)).thenReturn(cog);
+
+    GisDataset tiles3d = new GisDataset();
+    tiles3d.setId(10L);
+    tiles3d.setName("城市三维");
+    tiles3d.setCategory("model_3d");
+    tiles3d.setArtifactKey("models/10/tileset.json");
+    when(datasetMapper.selectById(10L)).thenReturn(tiles3d);
+
+    GisDataset dirArtifact = new GisDataset();
+    dirArtifact.setId(11L);
+    dirArtifact.setName("地形瓦片");
+    dirArtifact.setCategory("terrain");
+    dirArtifact.setArtifactKey("terrain/11");
+    when(datasetMapper.selectById(11L)).thenReturn(dirArtifact);
+
+    GisDatasetServiceImpl service =
+        new GisDatasetServiceImpl(
+            datasetMapper,
+            mock(GisJobService.class),
+            mock(GisFolderService.class),
+            storageClient,
+            new StorageProperties());
+
+    GisDatasetDownloadUrlResponse cogResp = service.resolveDownloadUrl(9L, "artifact");
+    assertThat(cogResp.filename()).isEqualTo("影像图.tif");
+    assertThat(cogResp.downloadUrl()).isEqualTo("/api/v1/admin/datasets/9/download?type=artifact");
+
+    assertThatThrownBy(() -> service.resolveDownloadUrl(10L, "artifact"))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+
+    assertThatThrownBy(() -> service.resolveDownloadUrl(11L, "artifact"))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+  }
+
+  @Test
+  void resolveDownloadUrlValidatesTypeAndDatasetExistence() {
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisDataset existing = new GisDataset();
+    existing.setId(12L);
+    existing.setName("测试数据");
+    existing.setCategory("vector");
+    existing.setRawKey("raw/vector/test.gpkg");
+    when(datasetMapper.selectById(12L)).thenReturn(existing);
+    when(datasetMapper.selectById(999L)).thenReturn(null);
+
+    GisDatasetServiceImpl service =
+        new GisDatasetServiceImpl(
+            datasetMapper,
+            mock(GisJobService.class),
+            mock(GisFolderService.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties());
+
+    assertThatThrownBy(() -> service.resolveDownloadUrl(999L, "raw"))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.NOT_FOUND);
+
+    assertThatThrownBy(() -> service.resolveDownloadUrl(12L, "invalid"))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+  }
+
+  @Test
+  void openDownloadStreamReturnsObjectStreamAndMetadata() throws IOException {
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    ObjectStorageClient storageClient = mock(ObjectStorageClient.class);
+    GisDataset dataset = new GisDataset();
+    dataset.setId(13L);
+    dataset.setName("行政区");
+    dataset.setCategory("vector");
+    dataset.setRawKey("raw/vector/admin.geojson");
+    dataset.setFileSizeBytes(12L);
+    when(datasetMapper.selectById(13L)).thenReturn(dataset);
+    InputStream data = new ByteArrayInputStream("{\"a\":1}".getBytes(StandardCharsets.UTF_8));
+    when(storageClient.getObject("gis-raw", "raw/vector/admin.geojson")).thenReturn(data);
+
+    GisDatasetServiceImpl service =
+        new GisDatasetServiceImpl(
+            datasetMapper,
+            mock(GisJobService.class),
+            mock(GisFolderService.class),
+            storageClient,
+            new StorageProperties());
+
+    GisDatasetService.DatasetDownloadStream stream = service.openDownloadStream(13L, "raw");
+    assertThat(stream.filename()).isEqualTo("行政区.geojson");
+    assertThat(stream.contentLength()).isEqualTo(12L);
+    assertThat(stream.inputStream()).isSameAs(data);
+    verify(storageClient).getObject("gis-raw", "raw/vector/admin.geojson");
   }
 }

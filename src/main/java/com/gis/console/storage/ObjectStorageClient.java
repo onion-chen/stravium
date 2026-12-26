@@ -20,6 +20,14 @@ public interface ObjectStorageClient {
 
   String presignPutUrl(String bucket, String key, String contentType, Duration ttl);
 
+  /** 当前存储实现是否支持预签名直传/直链下载。 */
+  default boolean supportsPresign() {
+    return false;
+  }
+
+  /** 生成预签名 GET 下载地址（可通过 {@code contentDisposition} 指定浏览器下载文件名）。 */
+  String presignGetUrl(String bucket, String key, String contentDisposition, Duration ttl);
+
   /** 校验相对对象 Key 合法性：禁止绝对路径、路径穿越与 GDAL 虚拟文件系统前缀。 */
   static String validateRelativeKey(String key) {
     if (key == null || key.isBlank()) {

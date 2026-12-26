@@ -64,6 +64,11 @@ public class LocalObjectStorageClient implements ObjectStorageClient {
     throw new BizException(ErrorCode.VALIDATION, "本地存储模式不支持预签名上传");
   }
 
+  @Override
+  public String presignGetUrl(String bucket, String key, String contentDisposition, Duration ttl) {
+    throw new BizException(ErrorCode.VALIDATION, "当前存储模式不支持直链下载");
+  }
+
   private Path resolveTarget(String bucket, String key) {
     String safeBucket = ObjectStorageClient.validateRelativeKey(bucket);
     String safeKey = ObjectStorageClient.validateRelativeKey(key);

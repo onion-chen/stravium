@@ -6,12 +6,19 @@ import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisDatasetCreateRequest;
 import com.gis.console.entity.gis.dto.GisDatasetUpdateRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
+import com.gis.console.entity.gis.vo.GisDatasetDownloadUrlResponse;
 import com.gis.console.entity.gis.vo.GisDatasetView;
 import com.gis.console.entity.gis.vo.GisPresignUploadResponse;
 import com.gis.console.service.gis.GisDatasetService;
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -84,6 +91,32 @@ public class DatasetController {
   public ApiResponse<GisPresignUploadResponse> presign(
       @Valid @RequestBody GisPresignUploadRequest request) {
     return ApiResponse.ok(datasetService.presignUpload(request));
+  }
+
+  /** 获取数据集文件下载地址（S3 返回预签名直链，本地存储返回后端代理下载路径）。 */
+  @GetMapping("/{id}/download-url")
+  public ApiResponse<GisDatasetDownloadUrlResponse> downloadUrl(
+      @PathVariable Long id, @RequestParam(defaultValue = "raw") String type) {
+    return ApiResponse.ok(datasetService.resolveDownloadUrl(id, type));
+  }
+
+  /** 流式下载数据集文件（原始文件或单文件处理结果）。 */
+  @GetMapping("/{id}/download")
+  public ResponseEntity<InputStreamResource> download(
+      @PathVariable Long id, @RequestParam(defaultValue = "raw") String type) throws IOException {
+    GisDatasetService.DatasetDownloadStream download = datasetService.openDownloadStream(id, type);
+    ContentDisposition disposition =
+        ContentDisposition.attachment()
+            .filename(download.filename(), StandardCharsets.UTF_8)
+            .build();
+    ResponseEntity.BodyBuilder builder =
+        ResponseEntity.ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+            .contentType(MediaType.APPLICATION_OCTET_STREAM);
+    if (download.contentLength() != null && download.contentLength() > 0) {
+      builder.contentLength(download.contentLength());
+    }
+    return builder.body(new InputStreamResource(download.inputStream()));
   }
 
   @DeleteMapping("/{id}")
