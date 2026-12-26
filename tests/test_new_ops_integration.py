@@ -432,13 +432,15 @@ def test_real_postgis_clip_vector_raw_then_postgis_source(
         assert column_type is not None and column_type[0].upper() == "GEOMETRY"
 
 
-def test_default_registry_contains_all_sixteen_operators() -> None:
+def test_default_registry_contains_all_eighteen_operators() -> None:
     registry = build_default_registry()
     assert set(registry.job_types()) == {
         "probe",
         "ingest_vector",
         "build_cog",
+        "ingest_imagery_tiles",
         "build_terrain",
+        "ingest_terrain_tiles",
         "package_3dtiles",
         "extrude_3dtiles",
         "build_imagery_tiles",

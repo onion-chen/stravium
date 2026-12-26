@@ -48,6 +48,8 @@ def build_default_registry() -> HandlerRegistry:
     from gis_processor.handlers.convert_model_3d import ConvertModel3DHandler
     from gis_processor.handlers.extrude_3dtiles import Extrude3DTilesHandler
     from gis_processor.handlers.ingest_gravity_field import IngestGravityFieldHandler
+    from gis_processor.handlers.ingest_imagery_tiles import IngestImageryTilesHandler
+    from gis_processor.handlers.ingest_terrain_tiles import IngestTerrainTilesHandler
     from gis_processor.handlers.ingest_three_model import IngestThreeModelHandler
     from gis_processor.handlers.ingest_vector import IngestVectorHandler
     from gis_processor.handlers.package_3dtiles import Package3DTilesHandler
@@ -60,7 +62,9 @@ def build_default_registry() -> HandlerRegistry:
     registry.register(IngestVectorHandler())
     registry.register(BuildCogHandler())
     registry.register(BuildImageryTilesHandler())
+    registry.register(IngestImageryTilesHandler())
     registry.register(BuildTerrainHandler())
+    registry.register(IngestTerrainTilesHandler())
     registry.register(Package3DTilesHandler())
     registry.register(Extrude3DTilesHandler())
     registry.register(ConvertModel3DHandler())
