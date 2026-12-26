@@ -149,6 +149,18 @@ export const DATASET_CATEGORY_PAGE_LIST: DatasetCategoryPageMeta[] = [
 ]
 
 /**
+ * 地质模型工作区（并入数据集管理）：
+ * 数据集列表、地质建模与配色贴图共用同一入口，通过顶部页签切换。
+ */
+export const GEOLOGY_WORKSPACE_ROUTES = {
+  datasets: DATASET_CATEGORY_PAGES.geology.route,
+  modeling: `${DATASET_CATEGORY_PAGES.geology.route}/modeling`,
+  styles: `${DATASET_CATEGORY_PAGES.geology.route}/styles`,
+} as const
+
+export type GeologyWorkspaceTabKey = keyof typeof GEOLOGY_WORKSPACE_ROUTES
+
+/**
  * model_3d 上传按 rawKey / 文件名后缀自动分流（与控制面默认任务分派一致）：
  * 单体模型后缀 → ingest_three_model；其余后缀（.zip / .3ds 等）→ package_3dtiles。
  */

@@ -56,6 +56,8 @@ import type {
 } from '@/types/geology'
 import { message } from '@/utils/discrete'
 import { formatBytes, formatDateTime } from '@/utils/format'
+import { geologyWorkspaceTarget } from '@/utils/geologyWorkspace'
+import { GEOLOGY_WORKSPACE_ROUTES } from '@/utils/gisMeta'
 
 /**
  * v1.10 钻孔上传与地质建模向导（4 步）：
@@ -158,7 +160,7 @@ function parseQueryFolderId(raw: unknown): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
-/** 从数据集页「钻孔建模」入口带入的默认数据集文件夹（仅上传模式生效）。 */
+/** 从数据集页「地质建模」入口带入的默认数据集文件夹（仅上传模式生效）。 */
 const linkedFolderId = parseQueryFolderId(route.query.folderId)
 
 // ---------------- 向导与数据源状态 ----------------
@@ -386,7 +388,7 @@ const paramsFooterHint = computed(() => {
     return '配色方案加载失败：请点击上方「重试加载方案」，加载成功后才能继续。'
   }
   if (schemes.value.length === 0) {
-    return '暂无可用配色方案：请先前往「配色方案管理」创建或启用方案，再返回刷新。'
+    return '暂无可用配色方案：请先前往「配色贴图」创建或启用方案，再返回刷新。'
   }
   return '下一步将核对摘要并提交建模任务；params 仅发送 srid / interpolation / gridSize / bufferRatio / schemeId。'
 })
@@ -781,7 +783,7 @@ function validateParams(): boolean {
     paramsErrors.schemeId = '配色方案加载失败，请重试加载后再继续'
     ok = false
   } else if (schemes.value.length === 0) {
-    paramsErrors.schemeId = '暂无可用配色方案，请先前往「配色方案管理」创建或启用方案'
+    paramsErrors.schemeId = '暂无可用配色方案，请先前往「配色贴图」创建或启用方案'
     ok = false
   } else if (
     params.schemeId === null ||
@@ -1006,10 +1008,18 @@ function goJobs(): void {
   void router.push({ path: '/jobs', query: { datasetId: String(info.datasetId) } })
 }
 
+/** 在保持当前 datasetId / folderId 上下文的前提下进入工作区其他页签。 */
+function goWorkspace(path: string): void {
+  void router.push(geologyWorkspaceTarget(path, route.query))
+}
+
 function goDataset(): void {
   const info = submittedInfo.value
   if (!info) return
-  void router.push({ path: '/datasets/geology', query: { datasetId: String(info.datasetId) } })
+  void router.push({
+    path: GEOLOGY_WORKSPACE_ROUTES.datasets,
+    query: { datasetId: String(info.datasetId) },
+  })
 }
 
 // ---------------- 重置 ----------------
@@ -1190,7 +1200,7 @@ onBeforeUnmount(() => {
             <div class="flex flex-wrap items-center gap-2 font-mono-code text-[11px] tracking-[0.18em]">
               <span class="text-amber-300">Geology Studio</span>
               <span class="text-slate-600">/</span>
-              <span class="text-slate-500">/geo/modeling</span>
+              <span class="text-slate-500">/datasets/geology/modeling</span>
               <span class="geo-version-tag">v1.10</span>
             </div>
             <h2 id="geo-wizard-heading" class="geo-hero__title">钻孔上传与地质建模</h2>
@@ -1217,11 +1227,21 @@ onBeforeUnmount(() => {
           <template #icon><NIcon><DownloadOutline /></NIcon></template>
           模板下载
         </NButton>
-        <NButton size="small" secondary data-header-link="styles" @click="router.push('/geo/styles')">
+        <NButton
+          size="small"
+          secondary
+          data-header-link="styles"
+          @click="goWorkspace(GEOLOGY_WORKSPACE_ROUTES.styles)"
+        >
           <template #icon><NIcon><ColorPaletteOutline /></NIcon></template>
-          配色方案管理
+          配色贴图
         </NButton>
-        <NButton size="small" secondary data-header-link="datasets" @click="router.push('/datasets/geology')">
+        <NButton
+          size="small"
+          secondary
+          data-header-link="datasets"
+          @click="goWorkspace(GEOLOGY_WORKSPACE_ROUTES.datasets)"
+        >
           <template #icon><NIcon><FolderOpenOutline /></NIcon></template>
           地质模型数据集
         </NButton>
@@ -1542,7 +1562,7 @@ onBeforeUnmount(() => {
                   <template #icon><NIcon><CloudUploadOutline /></NIcon></template>
                   上传钻孔文件
                 </NButton>
-                <NButton size="small" secondary @click="router.push('/datasets/geology')">
+                <NButton size="small" secondary @click="goWorkspace(GEOLOGY_WORKSPACE_ROUTES.datasets)">
                   <template #icon><NIcon><FolderOpenOutline /></NIcon></template>
                   前往地质模型数据集
                 </NButton>
@@ -2032,7 +2052,7 @@ onBeforeUnmount(() => {
                   <span class="geo-req" aria-hidden="true">*</span>
                 </h4>
                 <p class="geo-subhint">
-                  绑定租户配色方案：建模产物发布为 <code>geology_model</code> 图层后按方案规则着色，未命中规则的地层使用兜底色。默认选中租户默认方案（isDefault），否则取列表首项；如无可用方案需先前往配色方案管理创建。
+                  绑定租户配色方案：建模产物发布为 <code>geology_model</code> 图层后按方案规则着色，未命中规则的地层使用兜底色。默认选中租户默认方案（isDefault），否则取列表首项；如无可用方案需先前往配色贴图创建。
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -2075,10 +2095,15 @@ onBeforeUnmount(() => {
               <NAlert type="warning" :show-icon="true">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span class="min-w-0 break-words">
-                    当前租户暂无可用配色方案，无法提交建模任务；请先前往「配色方案管理」创建或启用方案后返回刷新。
+                    当前租户暂无可用配色方案，无法提交建模任务；请先前往「配色贴图」创建或启用方案后返回刷新。
                   </span>
-                  <NButton size="tiny" secondary data-goto-styles @click="router.push('/geo/styles')">
-                    前往配色方案管理
+                  <NButton
+                    size="tiny"
+                    secondary
+                    data-goto-styles
+                    @click="goWorkspace(GEOLOGY_WORKSPACE_ROUTES.styles)"
+                  >
+                    前往配色贴图
                   </NButton>
                 </div>
               </NAlert>
@@ -2329,7 +2354,7 @@ onBeforeUnmount(() => {
                 <code>geology_model</code> 图层，即可在 Three.js / Cesium 中查看地层模型与钻孔柱。
               </li>
               <li v-if="resultWarnings.length > 0">
-                本次质检共 {{ resultWarnings.length }} 条告警（不阻断流程）；如涉及配色规则未命中或字段建议，可先前往「配色方案管理」调整方案后重新建模。
+                本次质检共 {{ resultWarnings.length }} 条告警（不阻断流程）；如涉及配色规则未命中或字段建议，可先前往「配色贴图」调整方案后重新建模。
               </li>
             </ul>
           </section>

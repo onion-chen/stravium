@@ -40,7 +40,14 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import type { GisDataset, GisJob, JobQueue, JobStatus, JobType } from '@/types/domain'
 import { dialog, message } from '@/utils/discrete'
 import { formatDateTime } from '@/utils/format'
-import { ALL_JOB_TYPES, CATEGORY_JOB_TYPES, CATEGORY_LABELS, JOB_TYPE_LABELS, jobQueueOf } from '@/utils/gisMeta'
+import {
+  ALL_JOB_TYPES,
+  CATEGORY_JOB_TYPES,
+  CATEGORY_LABELS,
+  GEOLOGY_WORKSPACE_ROUTES,
+  JOB_TYPE_LABELS,
+  jobQueueOf,
+} from '@/utils/gisMeta'
 
 const route = useRoute()
 const router = useRouter()
@@ -347,10 +354,10 @@ function goStudioFromModal() {
   goProcessing()
 }
 
-/** 地质建模优先入口：上传 → 质检 → 配置参数 → 提交建模（/geo/modeling） */
+/** 地质建模优先入口：数据集管理 → 地质模型 → 地质建模 */
 function goGeologyModeling() {
   createModalShow.value = false
-  void router.push('/geo/modeling')
+  void router.push(GEOLOGY_WORKSPACE_ROUTES.modeling)
 }
 
 function applyJobTypeTemplate(type: JobType) {
@@ -802,7 +809,7 @@ onMounted(async () => {
             <code class="font-mono-code">geology/{datasetId}</code>（manifest.json / boreholes.json /
             model.glb / strata/*.glb / surfaces.bin），并将数据集标记为
             <code class="font-mono-code">ready</code>，可在「地质模型数据集」查看「地质模型元数据」。
-            属于 <code class="font-mono-code">heavy</code> 队列；推荐使用「钻孔建模向导」完成上传、质检与建模。
+            属于 <code class="font-mono-code">heavy</code> 队列；推荐在「数据集管理 → 地质模型」的「地质建模」页签完成上传、质检与建模。
             <div class="mt-1.5">
               <NButton
                 size="tiny"
@@ -811,7 +818,7 @@ onMounted(async () => {
                 data-go-geology-modeling
                 @click="goGeologyModeling"
               >
-                打开钻孔建模向导（/geo/modeling）
+                进入地质建模
               </NButton>
             </div>
           </div>

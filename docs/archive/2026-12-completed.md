@@ -352,3 +352,15 @@
 - **全隐藏的非空栈**：当前显隐与入栈分离；若用户把栈内全部图层点眼睛隐藏，Cesium/Three 仍挂载（无旧左上引导条），Three 可能显示工作台自身空态；栈为空时统一显示干净占位。后续如需可再统一工作台级空态。
 - **移动端**：≤720px 侧栏以覆盖层呈现，地图宽度不再被挤为 0；首屏看到的是目录面板，可点收起按钮查看地图；无需横向滚动。
 - **工作台注释**：MapWorkbench/CesiumWorkbench/ThreeWorkbench 若干历史注释仍写 `Explore`；`DatasetDirectoryTree.vue` 为旧只读组件（新预览页不再使用），未在本轮清理。
+
+## 12. 地质模型并入数据集管理（2026-12-26）
+
+> 触发：用户要求「将地质模型合并到数据集管理里面」。本轮只调整前端信息架构与入口，不修改后端接口、数据或三维渲染链路。
+
+- [x] **统一工作区与路由**：新增 `GeologyWorkspaceView.vue` 与 `GeologyWorkspaceTabs.vue`；地质模型工作区挂在数据集管理下，顶部页签为「数据集 / 地质建模 / 配色贴图」，对应子路由 `/datasets/geology`、`/datasets/geology/modeling`、`/datasets/geology/styles`；路由常量收口在 `src/utils/gisMeta.ts` 的 `GEOLOGY_WORKSPACE_ROUTES`，三个页面按页签按需加载（各自保持独立 chunk）。
+- [x] **侧栏信息架构**：移除独立的「地质模型」一级菜单组；「数据集管理」下只保留六类资产（矢量数据 / 栅格影像 / 栅格地形 / 三维模型 / 重力数据 / 地质模型），不再把「地质建模」「配色贴图」单列为并列菜单；三个工作区子路由均归在「地质模型」下高亮，父组自动展开。
+- [x] **旧链接兼容**：`/geo`、`/geo/modeling`、`/geo/styles` 原地重定向至对应新路由并保留 query/hash；`/geo/modeling?datasetId=...` 等旧书签仍可回显对应数据集。
+- [x] **上下文透传**：工作区页签与页头快捷入口在切换时保留 `datasetId` / `folderId`；列表顶部「地质建模」按钮继续携带当前目录 `folderId`，详情入口与成功页继续携带 `datasetId`，返回数据集页可自动打开详情。
+- [x] **联动入口与文案**：`JobsView` 高级任务的「进入地质建模」、`DatasetsView` 列表 / 详情入口、地质建模页内配色贴图与数据集快捷入口均切到新工作区路由；「钻孔建模向导」「配色方案与贴图库」统一更名为「地质建模」「配色贴图」；顶栏标题与页签命名一致（地质模型数据集 / 地质建模 / 配色贴图）。
+- [x] **页面指引**：全局指引移除旧 `menu-geology` / `/geo` 展开，额外高亮只指向「数据集管理 → 地质模型」；`/datasets/geology/modeling` 使用「地质建模」重点操作指引并新增「地质模型工作区」页签步骤；`/datasets/geology/styles` 不再误命中数据集列表指引；旧路径解析保留兼容分支。
+- **验收**：`pnpm build`（`vue-tsc --noEmit && vite build`）退出码 0，`GeologyWorkspaceView` 独立 chunk 6.78 kB（gzip 3.03 kB）；最终导航与命名回归 **12/12**（侧栏仅六类资产、无并列的地质工具菜单、页签为数据集 / 地质建模 / 配色贴图、三个路由标题与菜单高亮、旧深链 query/hash、页签上下文保留、390 宽无溢出、零控制台 / 页面错误）；页面指引专项 **7/7**（地质建模页 4 步且首步定位工作区页签、配色页不误命中数据集指引）。收敛前的首轮真实浏览器验收已覆盖三页签切换、详情与目录入口、JobsView 入口、向导全链路与成功页、深浅主题 × 1440/390，12 项检查 / 263 次断言全通过且未写真实库（数据集 #140 保持 ready）。证据：`logs/lead-geology-merge/followup-check.cjs`、`logs/lead-geology-merge/guide-check.cjs`、`logs/lead-geology-merge/build-followup.log`（`logs/` 被忽略，不提交）。

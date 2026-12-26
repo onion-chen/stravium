@@ -16,7 +16,6 @@ import {
 import {
   BookOutline,
   CloudUploadOutline,
-  ColorPaletteOutline,
   CompassOutline,
   ConstructOutline,
   CubeOutline,
@@ -45,7 +44,11 @@ import {
   type GuideStep,
 } from '@/config/pageGuides'
 import { useAuthStore } from '@/stores/auth'
-import { DATASET_CATEGORY_PAGES, DATASET_CATEGORY_PAGE_LIST } from '@/utils/gisMeta'
+import {
+  DATASET_CATEGORY_PAGES,
+  DATASET_CATEGORY_PAGE_LIST,
+  GEOLOGY_WORKSPACE_ROUTES,
+} from '@/utils/gisMeta'
 
 const route = useRoute()
 const router = useRouter()
@@ -67,8 +70,8 @@ const narrowViewport =
 const isNarrow = ref(narrowViewport?.matches ?? false)
 /** 侧边栏折叠状态：窄屏默认折叠；用户仍可手动展开 / 收起 */
 const collapsed = ref(isNarrow.value)
-/** 侧边栏子菜单展开状态：数据集管理 / 地质模型 / 图层服务默认展开，点击父项可收起/展开 */
-const expandedKeys = ref<string[]>(['/datasets', '/geo', '/layers-group'])
+/** 侧边栏子菜单展开状态：数据集管理 / 图层服务默认展开，点击父项可收起/展开 */
+const expandedKeys = ref<string[]>(['/datasets', '/layers-group'])
 
 function renderIcon(icon: typeof SpeedometerOutline) {
   return () => h(NIcon, null, { default: () => h(icon) })
@@ -122,23 +125,6 @@ const menuOptions: MenuOption[] = [
     icon: renderIcon(ConstructOutline),
   },
   {
-    label: renderMenuLabel('地质模型', 'menu-geology'),
-    key: '/geo',
-    icon: renderIcon(ColorPaletteOutline),
-    children: [
-      {
-        label: renderMenuLabel('钻孔建模向导', 'menu-geology-modeling'),
-        key: '/geo/modeling',
-        icon: renderIcon(PrismOutline),
-      },
-      {
-        label: renderMenuLabel('配色方案与贴图库', 'menu-geology-styles'),
-        key: '/geo/styles',
-        icon: renderIcon(ColorPaletteOutline),
-      },
-    ],
-  },
-  {
     label: renderMenuLabel('任务中心', 'menu-jobs'),
     key: '/jobs',
     icon: renderIcon(PulseOutline),
@@ -170,9 +156,11 @@ const menuOptions: MenuOption[] = [
 const activeKey = computed(() => {
   const path = route.path
   if (DATASET_CATEGORY_PAGE_LIST.some((page) => page.route === path)) return path
+  // 地质模型工作区的数据集、地质建模、配色贴图统一归在「数据集管理 → 地质模型」下。
+  if (path.startsWith(`${GEOLOGY_WORKSPACE_ROUTES.datasets}/`)) {
+    return GEOLOGY_WORKSPACE_ROUTES.datasets
+  }
   if (path.startsWith('/datasets')) return DATASET_CATEGORY_PAGES.vector.route
-  if (path === '/geo/styles') return '/geo/styles'
-  if (path.startsWith('/geo')) return '/geo/modeling'
   if (path.startsWith('/jobs')) return '/jobs'
   if (path.startsWith('/processing')) return '/processing'
   if (path === '/layers/preview' || path.startsWith('/layers/preview/')) return '/layers/preview'
@@ -213,9 +201,6 @@ watch(
   (path) => {
     if (path.startsWith('/datasets') && !expandedKeys.value.includes('/datasets')) {
       expandedKeys.value = [...expandedKeys.value, '/datasets']
-    }
-    if (path.startsWith('/geo') && !expandedKeys.value.includes('/geo')) {
-      expandedKeys.value = [...expandedKeys.value, '/geo']
     }
     if (path.startsWith('/layers') && !expandedKeys.value.includes('/layers-group')) {
       expandedKeys.value = [...expandedKeys.value, '/layers-group']
@@ -276,7 +261,7 @@ const {
 
 /**
  * 高亮前准备（PageGuideTour beforeLocate）：
- * 步骤可通过 reveal.sidebar 要求展开折叠侧栏，通过 reveal.expandedKeys 展开数据集/地质子菜单；
+ * 步骤可通过 reveal.sidebar 要求展开折叠侧栏，通过 reveal.expandedKeys 展开数据集子菜单；
  * 窄屏（≤768px）由 PageGuideTour 回退居中卡片，无需展开侧栏干扰页面。
  */
 async function prepareGuideStep(step: GuideStep): Promise<void> {
@@ -468,7 +453,7 @@ onBeforeUnmount(() => {
                 <span class="guide-menu__item-text">
                   <span class="guide-menu__item-title">重看全局入门指引</span>
                   <span class="guide-menu__item-sub">
-                    工作台 → 图层预览 → 六类数据集 → 工坊与建模 → 任务 → 图层服务 → 三服务探针 ·
+                    工作台 → 图层预览 → 六类数据集 → 工坊与地质工具 → 任务 → 图层服务 → 三服务探针 ·
                     {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
                   </span>
                 </span>

@@ -69,7 +69,11 @@ import {
   findFolderPath,
   selectedFolderName,
 } from '@/utils/folders'
-import { CATEGORY_LABELS, DATASET_CATEGORY_PAGES } from '@/utils/gisMeta'
+import {
+  CATEGORY_LABELS,
+  DATASET_CATEGORY_PAGES,
+  GEOLOGY_WORKSPACE_ROUTES,
+} from '@/utils/gisMeta'
 import type { StudioToolKey } from '@/utils/studioTools'
 
 type StatusChipValue = 'all' | DatasetStatus
@@ -81,7 +85,7 @@ const router = useRouter()
 /**
  * ready 数据集前往「数据工坊」时按类别直达对应加工向导。
  * gravity_field 暂无对应的数据工坊工具，不配置映射（详情中隐藏「去数据工坊」入口）。
- * geology 使用独立的钻孔建模向导（/geo/modeling），不在此映射中。
+ * geology 使用地质模型工作区内的地质建模页签（/datasets/geology/modeling），不在此映射中。
  */
 const WORKSHOP_TOOL_BY_CATEGORY: Partial<Record<AssetCategory, StudioToolKey>> = {
   imagery: 'imagery',
@@ -165,8 +169,8 @@ const includeSubfolders = ref(false)
 const checkedRowKeys = ref<DataTableRowKey[]>([])
 const batchMoveModalShow = ref(false)
 const batchMoving = ref(false)
-/** 地质模型不走上传统上传弹窗，页面主入口跳转到钻孔建模向导。 */
-const GEOLOGY_WIZARD_PATH = '/geo/modeling'
+/** 地质模型不走上传统上传弹窗，页面主入口跳转到地质建模。 */
+const GEOLOGY_WIZARD_PATH = GEOLOGY_WORKSPACE_ROUTES.modeling
 
 const detailDrawerShow = ref(false)
 const detailLoading = ref(false)
@@ -318,9 +322,9 @@ const activeIconClass = computed(() =>
 
 const activeIsReady = computed(() => activeDataset.value?.status === 'ready')
 
-/** 地质模型详情抽屉的建模向导入口文案：就绪后偏向「重新建模 / 查看向导」，未就绪时直接引导去建模。 */
+/** 地质模型详情抽屉的建模入口文案：就绪后偏向「重新建模」，未就绪时直接引导去建模。 */
 const activeGeologyWizardLabel = computed(() =>
-  activeDataset.value?.status === 'ready' ? '重新建模 / 查看向导' : '前往钻孔建模向导',
+  activeDataset.value?.status === 'ready' ? '重新建模' : '前往地质建模',
 )
 
 /** 仅当类别存在对应的数据工坊工具时才展示「去数据工坊」。 */
@@ -334,8 +338,8 @@ const activeActionHint = computed(() => {
   if (!ds || ds.status === 'ready') return ''
   if (ds.category === 'geology') {
     return ds.status === 'processing'
-      ? '地质模型构建中（processing），完成后可发布图层；可打开「钻孔建模向导」查看进度或调整参数。'
-      : '地质模型构建失败（failed），请打开「钻孔建模向导」重新建模，或通过「提交处理任务」重新处理。'
+      ? '地质模型构建中（processing），完成后可发布图层；可打开「地质建模」查看进度或调整参数。'
+      : '地质模型构建失败（failed），请打开「地质建模」重新建模，或通过「提交处理任务」重新处理。'
   }
   const canWorkshop = Boolean(activeWorkshopTool.value)
   return ds.status === 'processing'
@@ -769,7 +773,7 @@ function goWorkshop(dataset: GisDataset) {
   })
 }
 
-/** 打开独立的钻孔建模向导（页面主入口，不携带数据集）。 */
+/** 打开地质模型工作区内的地质建模页签（页面主入口，不携带数据集）。 */
 function openGeologyWizard() {
   void router.push({
     path: GEOLOGY_WIZARD_PATH,
@@ -777,7 +781,7 @@ function openGeologyWizard() {
   })
 }
 
-/** 从地质模型详情进入建模向导，并携带 datasetId 以便回显数据集/质检结果。 */
+/** 从地质模型详情进入同一工作区的建模向导，并携带 datasetId 以便回显数据集/质检结果。 */
 function openGeologyWizardFor(dataset: GisDataset) {
   void router.push({ path: GEOLOGY_WIZARD_PATH, query: { datasetId: String(dataset.id) } })
 }
@@ -870,14 +874,14 @@ onMounted(async () => {
   await openDatasetFromQuery()
 })
 
-/** 空态提示：地质模型页面引导到钻孔建模向导，而非上传弹窗。 */
+/** 空态提示：地质模型页面引导到地质建模，而非上传弹窗。 */
 const emptyStateHint = computed(() => {
   if (selectedFolderId.value !== null) {
     const includeHint = selectedFolderId.value > 0 ? '、开启「包含子目录」' : ''
     return `当前文件夹暂无${pageMeta.value.title}；可切换文件夹${includeHint}或调整筛选条件后重试`
   }
   return category.value === 'geology'
-    ? '可切换状态或调整关键词，或点击右上角「钻孔建模」进入建模向导创建'
+    ? '可切换状态或调整关键词，或点击右上角「地质建模」创建地质模型'
     : `可切换状态或调整关键词，或点击右上角「上传${pageMeta.value.menuLabel}」创建`
 })
 </script>
@@ -950,11 +954,11 @@ const emptyStateHint = computed(() => {
               data-toolbar-upload
               data-toolbar-modeling
               data-tour="datasets-upload"
-              title="进入钻孔建模向导：上传或选择地质数据集，显式选择 SRID 并校验后建模"
+              title="进入地质建模：上传或选择地质数据集，显式选择 SRID 并校验后建模"
               @click="openGeologyWizard"
             >
               <template #icon><NIcon><PrismOutline /></NIcon></template>
-              钻孔建模
+              地质建模
             </NButton>
             <NButton
               v-else
@@ -1259,8 +1263,8 @@ const emptyStateHint = computed(() => {
                 type="primary"
                 :title="
                   activeIsReady
-                    ? '打开钻孔建模向导，可调整插值参数重新建模或查看质检结果'
-                    : '打开钻孔建模向导，完成 SRID 选择、质检与建模'
+                    ? '打开地质建模，可调整插值参数重新建模或查看质检结果'
+                    : '打开地质建模，完成 SRID 选择、质检与建模'
                 "
                 data-detail-action="geology-wizard"
                 @click="openGeologyWizardFor(activeDataset)"

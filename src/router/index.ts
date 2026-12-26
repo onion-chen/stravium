@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { registerUnauthorizedHandler } from '@/utils/http'
-import { DATASET_CATEGORY_PAGES } from '@/utils/gisMeta'
+import { DATASET_CATEGORY_PAGES, GEOLOGY_WORKSPACE_ROUTES } from '@/utils/gisMeta'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -78,20 +78,50 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'datasets/geology',
         name: DATASET_CATEGORY_PAGES.geology.routeName,
-        component: () => import('@/views/DatasetsView.vue'),
-        meta: { title: DATASET_CATEGORY_PAGES.geology.title, category: 'geology' },
+        component: () => import('@/views/GeologyWorkspaceView.vue'),
+        meta: {
+          title: DATASET_CATEGORY_PAGES.geology.title,
+          category: 'geology',
+          geologyTab: 'datasets',
+        },
+      },
+      {
+        // 地质模型工作区：数据集、地质建模、配色贴图作为同一分类下的页签子路由。
+        path: 'datasets/geology/modeling',
+        name: 'geology-modeling',
+        component: () => import('@/views/GeologyWorkspaceView.vue'),
+        meta: { title: '地质建模', category: 'geology', geologyTab: 'modeling' },
+      },
+      {
+        path: 'datasets/geology/styles',
+        name: 'geology-styles',
+        component: () => import('@/views/GeologyWorkspaceView.vue'),
+        meta: { title: '配色贴图', category: 'geology', geologyTab: 'styles' },
+      },
+      {
+        // 旧书签兼容：原地重定向到数据集管理内的地质模型工作区，保留 query / hash。
+        path: 'geo',
+        redirect: (to) => ({
+          path: GEOLOGY_WORKSPACE_ROUTES.datasets,
+          query: to.query,
+          hash: to.hash,
+        }),
       },
       {
         path: 'geo/modeling',
-        name: 'geology-modeling',
-        component: () => import('@/views/GeologyWizardView.vue'),
-        meta: { title: '钻孔建模向导' },
+        redirect: (to) => ({
+          path: GEOLOGY_WORKSPACE_ROUTES.modeling,
+          query: to.query,
+          hash: to.hash,
+        }),
       },
       {
         path: 'geo/styles',
-        name: 'geology-styles',
-        component: () => import('@/views/GeologyStylesView.vue'),
-        meta: { title: '地质配色与贴图库' },
+        redirect: (to) => ({
+          path: GEOLOGY_WORKSPACE_ROUTES.styles,
+          query: to.query,
+          hash: to.hash,
+        }),
       },
       {
         path: 'jobs',

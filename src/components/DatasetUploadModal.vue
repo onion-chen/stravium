@@ -373,7 +373,7 @@ async function handleSubmit() {
           <template v-else-if="isGeology">
             支持 ZIP（collar + strata 双表）、XLSX（双 Sheet）或 CSV（单表）钻孔数据；上传登记成功后自动投递
             <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
-            进行元数据探测。SRID 需在「钻孔建模向导」中显式选择并完成数据校验（质检 / Warning）后再建模。
+            进行元数据探测。SRID 需在「地质建模」中显式选择并完成数据校验（质检 / Warning）后再建模。
           </template>
           <template v-else>
             上传登记成功后自动投递处理任务

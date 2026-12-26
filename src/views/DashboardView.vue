@@ -62,7 +62,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'upload',
     index: '01',
     title: '上传数据',
-    desc: '上传矢量、影像、地形、3D 模型（含 3D Tiles 与单体模型）、重力数据，或通过钻孔建模向导创建地质模型。',
+    desc: '上传矢量、影像、地形、3D 模型（含 3D Tiles 与单体模型）、重力数据，或在地质模型工作区中完成地质建模。',
     meta: '进入数据集管理',
     to: '/datasets/vector',
     icon: CloudUploadOutline,

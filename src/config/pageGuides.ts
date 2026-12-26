@@ -6,13 +6,14 @@
  * - `guideId` 仅有 `console` 一类（控制台全局入门与各页重点操作，含「图层预览」重点操作），
  *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}`。
  * - 控制台侧栏菜单的 `data-tour`：`menu-overview`、`menu-datasets`、`menu-dataset-{category}`（六类）、
- *   `menu-processing`、`menu-geology`、`menu-geology-modeling`、`menu-geology-styles`、`menu-jobs`、
+ *   `menu-processing`、`menu-jobs`、
  *   `menu-layers-group`（图层服务父级）、`menu-layers`（图层与样式）、`menu-layer-preview`（图层预览）、
  *   `menu-api-keys`。
  * - 顶栏/内容区：`topbar-guide`、`topbar-theme`、`topbar-health`、`topbar-user`、`topbar-actions`、`page-content`。
  * - 图层预览（/layers/preview）：`preview-layer-panel`、`preview-engine-bar`、`preview-stack-tab`、
  *   `preview-layer-item`；同时保留 `data-preview-*` 作为兼容后备选择器。
  */
+import { GEOLOGY_WORKSPACE_ROUTES } from '@/utils/gisMeta'
 
 /** 指引家族：决定持久化 key 前缀与门控。 */
 export type GuideId = 'console'
@@ -24,7 +25,7 @@ export type GuideCloseReason = 'button' | 'esc' | 'skip'
 export interface GuideRevealOptions {
   /** 高亮侧栏目标前展开折叠的侧栏 */
   sidebar?: boolean
-  /** 高亮前确保展开的菜单 key（如 /datasets、/geo） */
+  /** 高亮前确保展开的菜单 key（如 /datasets） */
   expandedKeys?: string[]
 }
 
@@ -96,21 +97,21 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-datasets',
     title: '六类数据集管理',
     description:
-      '「数据集管理」按资产类型分为矢量、栅格数据、地形数据、三维模型、重力数据、地质模型六个独立页面，各自支持上传、检索、元数据查看与后续处理入口。',
+      '「数据集管理」按资产类型分为矢量、栅格数据、地形数据、三维模型、重力数据、地质模型六个分类；地质模型把数据集、地质建模与配色贴图合并在同一工作区，通过顶部页签切换。',
     target: '[data-tour="menu-datasets"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true, expandedKeys: ['/datasets'] },
-    hint: '展开后可在左侧直接切换六个分类页面。',
+    hint: '进入地质模型后，可在工作区顶部切换数据集、地质建模与配色贴图。',
   },
   {
     id: 'console-processing-geology',
     title: '数据工坊与地质建模',
     description:
-      '「数据工坊」把重投影、简化、裁剪、等高线、格式转换等加工算子收进 3 步向导；「地质模型」下提供钻孔建模向导与配色方案/贴图库，把原始数据加工成可发布成果。',
+      '「数据工坊」把重投影、简化、裁剪、等高线、格式转换等加工算子收进 3 步向导；地质模型的地质建模与配色贴图已并入「数据集管理 → 地质模型」，可在同一工作区的页签间切换。',
     target: '[data-tour="menu-processing"]',
-    extraTargets: ['[data-tour="menu-geology"]'],
+    extraTargets: ['[data-tour="menu-dataset-geology"]'],
     highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true, expandedKeys: ['/geo'] },
+    reveal: { sidebar: true, expandedKeys: ['/datasets'] },
   },
   {
     id: 'console-jobs',
@@ -206,10 +207,10 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'datasets-upload',
         title: '上传 / 新建当前类别资产',
         description:
-          '当前页面对应一种数据集类别：矢量、影像、地形、模型、重力数据可点击右上角「上传…」，地质模型则进入「钻孔建模」向导。上传后控制面按文件后缀自动投递处理任务。',
+          '当前页面对应一种数据集类别：矢量、影像、地形、模型、重力数据可点击右上角「上传…」，地质模型则点击右上角「地质建模」。进入地质模型后，可在工作区顶部的页签切换数据集、地质建模与配色贴图。',
         target: '[data-tour="datasets-upload"]',
         fallbackTargets: ['[data-tour="datasets-hero"]'],
-        hint: '可在左侧「数据集管理」切换其余五类。',
+        hint: '左侧「数据集管理」只保留六类资产，地质模型内部再通过页签切换。',
       },
       {
         id: 'datasets-filters',
@@ -257,13 +258,21 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
   },
   geology: {
     key: 'geology',
-    title: '钻孔建模向导',
+    title: '地质建模',
     steps: [
+      {
+        id: 'geo-workspace-tabs',
+        title: '地质模型工作区',
+        description:
+          '地质模型已并入「数据集管理」：侧栏只需进入「数据集管理 → 地质模型」，顶部页签可在「数据集」「地质建模」「配色贴图」之间切换。',
+        target: '[data-tour="geology-workspace-tabs"]',
+        fallbackTargets: ['[data-tour="geo-hero"]'],
+      },
       {
         id: 'geo-hero',
         title: '建模向导概览',
         description:
-          '钻孔建模分 4 步：数据源与坐标系 → 质检 → 建模参数 → 确认提交；页头同时提供模板下载、配色方案管理与地质模型数据集入口。',
+          '地质建模分 4 步：数据源与坐标系 → 质检 → 建模参数 → 确认提交；页头同时提供模板下载、配色贴图与数据集快捷入口。',
         target: '[data-tour="geo-hero"]',
       },
       {
@@ -422,7 +431,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
 
 /**
  * 根据控制台路由解析当前页面的上下文指引 key。
- * 仅覆盖有稳定 data-tour 锚点的重点页面；/geo/styles、/layers/new、/layers/:id 等返回 null（仅提供全局指引）。
+ * 仅覆盖有稳定 data-tour 锚点的重点页面；/datasets/geology/styles、/layers/new、/layers/:id 等返回 null（仅提供全局指引）。
  * 注意：/layers/preview 必须先于 /layers 判断，且不能被 /layers* 通配吞掉。
  */
 export function resolveConsolePageGuideKey(path: string): ConsolePageGuideKey | null {
@@ -430,7 +439,23 @@ export function resolveConsolePageGuideKey(path: string): ConsolePageGuideKey | 
   const cleanPath = path.split(/[?#]/)[0]
   if (cleanPath === '/' || cleanPath === '') return 'dashboard'
   if (cleanPath === '/processing' || cleanPath.startsWith('/processing/')) return 'processing'
-  if (cleanPath === '/geo/modeling' || cleanPath.startsWith('/geo/modeling/')) return 'geology'
+  if (cleanPath === '/geo') return 'datasets'
+  if (
+    cleanPath === GEOLOGY_WORKSPACE_ROUTES.modeling ||
+    cleanPath.startsWith(`${GEOLOGY_WORKSPACE_ROUTES.modeling}/`) ||
+    cleanPath === '/geo/modeling' ||
+    cleanPath.startsWith('/geo/modeling/')
+  ) {
+    return 'geology'
+  }
+  if (
+    cleanPath === GEOLOGY_WORKSPACE_ROUTES.styles ||
+    cleanPath.startsWith(`${GEOLOGY_WORKSPACE_ROUTES.styles}/`) ||
+    cleanPath === '/geo/styles' ||
+    cleanPath.startsWith('/geo/styles/')
+  ) {
+    return null
+  }
   if (cleanPath === '/jobs' || cleanPath.startsWith('/jobs/')) return 'jobs'
   if (cleanPath === '/layers/preview' || cleanPath === '/layers/preview/') return 'layer-preview'
   if (cleanPath === '/layers' || cleanPath === '/layers/') return 'layers'
