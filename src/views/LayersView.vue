@@ -21,7 +21,6 @@ import {
   CompassOutline,
   CopyOutline,
   CreateOutline,
-  CubeOutline,
   EyeOutline,
   FolderOpenOutline,
   RefreshOutline,
@@ -45,7 +44,6 @@ import { dialog, message } from '@/utils/discrete'
 import { buildFolderBreadcrumbs, findFolderById } from '@/utils/folders'
 import { copyText, toAbsoluteUrl } from '@/utils/format'
 import { buildServiceUrl, SERVICE_TYPE_LABELS } from '@/utils/gisMeta'
-import { layerSupportedEngines } from '@/utils/previewEngine'
 
 const router = useRouter()
 
@@ -144,30 +142,6 @@ function handleCopyServiceUrl(row: GisLayer) {
   void copyText(url, '服务地址已复制')
 }
 
-/** 控制面未下发 supportedEngines 时的 3D 预览服务类型回退矩阵。 */
-const PREVIEW_3D_SERVICE_TYPES: ServiceType[] = [
-  'terrain',
-  '3dtiles',
-  'gravity_field',
-  'three_model',
-  'geology_model',
-]
-
-/**
- * 是否展示「3D 预览」入口：
- * 优先读取控制面下发的 supportedEngines（含 cesium / three 即展示）；
- * 缺省时回退到 3D 服务类型矩阵，避免旧数据缺少字段时丢失入口。
- */
-function supports3dPreview(row: GisLayer): boolean {
-  // 仅 3D 服务类型展示 3D 预览入口；supportedEngines 用于确认该服务确有 three/cesium 能力。
-  // WMS/WFS 虽在兼容矩阵中可由 Cesium 承载，但当前 Cesium 预览尚未接入 OGC 叠加，避免误导入口。
-  if (!PREVIEW_3D_SERVICE_TYPES.includes(row.serviceType)) return false
-  if (Array.isArray(row.supportedEngines) && row.supportedEngines.length > 0) {
-    return layerSupportedEngines(row).some((engine) => engine === 'three' || engine === 'cesium')
-  }
-  return true
-}
-
 const columns: DataTableColumns<GisLayer> = [
   {
     type: 'selection',
@@ -253,8 +227,8 @@ const columns: DataTableColumns<GisLayer> = [
   {
     title: '操作',
     key: 'actions',
-    // 5 个操作（预览 / 3D 预览 / 编辑 / 复制服务地址 / 删除）在 tiny 尺寸下约需 365px，留出少量余量避免换行
-    width: 380,
+    // 4 个操作（预览 / 编辑 / 复制服务地址 / 删除）在 tiny 尺寸下留出余量避免换行
+    width: 310,
     fixed: 'right',
     render: (row) =>
       h(NSpace, { size: 'small' }, () => [
@@ -273,21 +247,6 @@ const columns: DataTableColumns<GisLayer> = [
               {
                 icon: () => h(NIcon, null, { default: () => h(EyeOutline) }),
                 default: () => '预览',
-              },
-            )
-          : null,
-        supports3dPreview(row)
-          ? h(
-              NButton,
-              {
-                size: 'tiny',
-                secondary: true,
-                type: 'success',
-                onClick: () => router.push({ path: `/layers/${row.id}`, query: { view: '3d' } }),
-              },
-              {
-                icon: () => h(NIcon, null, { default: () => h(CubeOutline) }),
-                default: () => '3D 预览',
               },
             )
           : null,
