@@ -107,6 +107,11 @@ const menuOptions: MenuOption[] = [
     icon: renderIcon(SpeedometerOutline),
   },
   {
+    label: renderMenuLabel('图层浏览', 'menu-explore'),
+    key: '/explore',
+    icon: renderIcon(CompassOutline),
+  },
+  {
     label: renderMenuLabel('数据集管理', 'menu-datasets'),
     key: '/datasets',
     icon: renderIcon(CloudUploadOutline),
@@ -152,15 +157,6 @@ const menuOptions: MenuOption[] = [
     label: renderMenuLabel('API Key 管理', 'menu-api-keys'),
     key: '/api-keys',
     icon: renderIcon(KeyOutline),
-  },
-  {
-    type: 'divider',
-    key: 'divider-1',
-  },
-  {
-    label: renderMenuLabel('公开图层浏览', 'menu-explore'),
-    key: '/explore',
-    icon: renderIcon(CompassOutline),
   },
 ]
 
@@ -455,7 +451,7 @@ onBeforeUnmount(() => {
                 <span class="guide-menu__item-text">
                   <span class="guide-menu__item-title">重看全局入门指引</span>
                   <span class="guide-menu__item-sub">
-                    工作台 → 六类数据集 → 工坊与建模 → 任务 → 图层 → 公开浏览 → 三服务探针 ·
+                    工作台 → 图层浏览 → 六类数据集 → 工坊与建模 → 任务 → 图层与样式 → 三服务探针 ·
                     {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
                   </span>
                 </span>

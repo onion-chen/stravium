@@ -3,7 +3,7 @@
  *
  * 约定：
  * - 目标优先使用稳定的 `data-tour="..."` 属性定位；缺失/不可见时 PageGuideTour 自动回退居中卡片。
- * - `guideId` 仅有两类：`console`（控制台全局入门与各页重点操作）与 `explore`（公开图层浏览轻量指引），
+ * - `guideId` 仅有两类：`console`（控制台全局入门与各页重点操作）与 `explore`（图层浏览轻量指引），
  *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}` / `gis_console_explore_tour_done_v1_${userKey}`。
  * - 控制台侧栏菜单的 `data-tour`：`menu-overview`、`menu-datasets`、`menu-dataset-{category}`（六类）、
  *   `menu-processing`、`menu-geology`、`menu-geology-modeling`、`menu-geology-styles`、`menu-jobs`、
@@ -82,6 +82,16 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     reveal: { sidebar: true },
   },
   {
+    id: 'console-explore',
+    title: '图层浏览',
+    description:
+      '「图层浏览」会在新标签页打开 /explore：公开且启用的图层支持按需勾选预览，可切换 OpenLayers / Cesium / Three.js 三引擎，并定位到图层范围或复制服务地址。',
+    target: '[data-tour="menu-explore"]',
+    highlightFrom: '.n-menu-item-content',
+    reveal: { sidebar: true },
+    hint: '从菜单点击会在新标签页打开，不影响当前控制台。',
+  },
+  {
     id: 'console-datasets',
     title: '六类数据集管理',
     description:
@@ -118,16 +128,6 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     target: '[data-tour="menu-layers"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
-  },
-  {
-    id: 'console-explore',
-    title: '公开图层浏览',
-    description:
-      '「公开图层浏览」会在新标签页打开 /explore：公开且启用的图层支持按需勾选预览，可切换 OpenLayers / Cesium / Three.js 三引擎，并定位到图层范围或复制服务地址。',
-    target: '[data-tour="menu-explore"]',
-    highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true },
-    hint: '从菜单点击会在新标签页打开，不影响当前控制台。',
   },
   {
     id: 'console-health',
@@ -401,7 +401,7 @@ export function resolveConsolePageGuide(path: string): ConsolePageGuide | null {
 }
 
 /**
- * Explore（公开图层浏览）轻量指引：左侧按需勾选图层 → 三引擎切换 → 定位 → 复制服务地址。
+ * Explore（图层浏览）轻量指引：左侧按需勾选图层 → 三引擎切换 → 定位 → 复制服务地址。
  * ExploreView 需补充的 data-tour：
  * - aside 图层目录：`explore-layer-panel`
  * - 引擎切换条容器：`explore-engine-bar`（已有 `data-explore-engine-bar` 作为后备）

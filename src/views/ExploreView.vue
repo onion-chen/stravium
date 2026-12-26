@@ -531,7 +531,7 @@ async function fetchOpenLayers() {
     await nextTick()
     mapRef.value?.refreshViewport()
   } catch {
-    loadError.value = '暂无法获取公开图层目录，请确认 gis-console-server 服务是否正常运行。'
+    loadError.value = '暂无法获取图层目录，请确认 gis-console-server 服务是否正常运行。'
     openLayers.value = []
   } finally {
     loading.value = false
@@ -661,7 +661,7 @@ onMounted(() => {
             class="text-sm font-semibold font-display tracking-wide truncate"
             :class="isLight ? 'text-slate-900' : 'text-slate-50'"
           >
-            公开图层与 3D 服务浏览
+            图层浏览
           </div>
           <div
             class="hidden md:block text-xs truncate"
@@ -1044,7 +1044,7 @@ onMounted(() => {
               <InformationCircleOutline />
             </NIcon>
             <span class="min-w-0">
-              当前共 {{ openLayers.length }} 个公开图层，默认不自动叠加以免卡顿，请在左侧目录按需勾选。
+              当前共 {{ openLayers.length }} 个可浏览图层，默认不自动叠加以免卡顿，请在左侧目录按需勾选。
               <span v-if="engineSupportedLayers.length === 0">当前引擎暂无兼容图层，可切换其他引擎。</span>
             </span>
           </div>

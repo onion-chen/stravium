@@ -14,7 +14,7 @@ const routes: RouteRecordRaw[] = [
     path: '/explore',
     name: 'explore',
     component: () => import('@/views/ExploreView.vue'),
-    meta: { public: true, title: '公开图层浏览' },
+    meta: { public: true, title: '图层浏览' },
   },
   {
     path: '/',
