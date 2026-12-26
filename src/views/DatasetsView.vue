@@ -11,6 +11,7 @@ import {
   NDescriptionsItem,
   NDrawer,
   NDrawerContent,
+  NDropdown,
   NIcon,
   NInput,
   NPagination,
@@ -18,12 +19,15 @@ import {
   NSwitch,
   type DataTableRowKey,
   type DataTableColumns,
+  type DropdownOption,
 } from 'naive-ui'
 import {
+  ChevronDownOutline,
   ChevronForwardOutline,
   CloudUploadOutline,
   ConstructOutline,
   CubeOutline,
+  DownloadOutline,
   EarthOutline,
   EyeOutline,
   FolderOpenOutline,
@@ -40,7 +44,9 @@ import {
 } from '@vicons/ionicons5'
 import {
   deleteDataset,
+  downloadDatasetBlob,
   getDataset,
+  getDatasetDownloadUrl,
   listDatasets,
   moveDatasets,
 } from '@/api/datasets'
@@ -56,12 +62,25 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import KineticNumber from '@/components/kinetic/KineticNumber.vue'
 import type {
   AssetCategory,
+  DatasetDownloadType,
   DatasetStatus,
   GisDataset,
   GisFolderTreeResponse,
   GisJob,
 } from '@/types/domain'
+import { ApiError } from '@/types/api'
 import { dialog, message } from '@/utils/discrete'
+import {
+  datasetCanDownload,
+  datasetCanDownloadRaw,
+  datasetHasSingleFileArtifact,
+  detectDownloadBlobError,
+  inferDatasetDownloadFilename,
+  isDirectDownloadUrl,
+  probeDirectDownload,
+  triggerBlobDownload,
+  triggerDirectDownload,
+} from '@/utils/datasetDownload'
 import { parseModel3dMeta } from '@/utils/datasetMeta'
 import { formatBbox, formatBytes, formatDateTime } from '@/utils/format'
 import {
@@ -390,6 +409,188 @@ const activeMetaViewerTitle = computed(() => {
 /** 窄屏（如 390px）下抽屉占满视口，避免固定 540px 造成横向溢出。 */
 const drawerWidth = 'min(540px, 100vw)'
 
+/* ---------------- 数据集文件下载（v1.15） ---------------- */
+
+/** 正在下载的任务键：`${datasetId}:${raw|artifact}`；同数据集同类型防重复点击。 */
+const downloading = reactive<Record<string, boolean>>({})
+
+function downloadKey(id: number, type: DatasetDownloadType): string {
+  return `${id}:${type}`
+}
+
+function isDownloading(id: number, type: DatasetDownloadType): boolean {
+  return Boolean(downloading[downloadKey(id, type)])
+}
+
+function isAnyDownloading(id: number): boolean {
+  return isDownloading(id, 'raw') || isDownloading(id, 'artifact')
+}
+
+function downloadErrorText(err: unknown, fallback = '下载失败，请稍后重试'): string {
+  if (err instanceof ApiError && err.message) return err.message
+  if (err instanceof Error && err.message) return err.message
+  return fallback
+}
+
+const downloadOptionIcon = () => h(NIcon, null, { default: () => h(DownloadOutline) })
+
+/** 单文件处理结果可选「原始文件 / 处理结果」，普通数据集只有原始文件。 */
+function downloadMenuOptions(dataset: GisDataset): DropdownOption[] {
+  const busy = isAnyDownloading(dataset.id)
+  return [
+    {
+      key: 'raw',
+      label: '下载原始文件',
+      icon: downloadOptionIcon,
+      disabled: busy || !datasetCanDownloadRaw(dataset),
+    },
+    {
+      key: 'artifact',
+      label: '下载处理结果',
+      icon: downloadOptionIcon,
+      disabled: busy || !datasetHasSingleFileArtifact(dataset),
+    },
+  ]
+}
+
+function downloadButtonTitle(dataset: GisDataset): string {
+  if (!datasetCanDownload(dataset)) return '该数据集暂无可下载的文件'
+  if (datasetHasSingleFileArtifact(dataset)) return '下载原始文件或处理结果'
+  return datasetCanDownloadRaw(dataset) ? '下载原始文件' : '下载处理结果'
+}
+
+/** download-url 返回 4xx 时不再回退（错误已明确）；网络异常、5xx 或限流可回退代理下载。 */
+function shouldFallbackToBlob(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    const status = err.httpStatus
+    return status === undefined || status === null || status >= 500 || status === 408 || status === 429
+  }
+  return true
+}
+
+function handleDownloadSelect(dataset: GisDataset, key: string | number): void {
+  if (key === 'raw' || key === 'artifact') void handleDownload(dataset, key)
+}
+
+function handleDetailDownloadSelect(key: string | number): void {
+  if (activeDataset.value) handleDownloadSelect(activeDataset.value, key)
+}
+
+/**
+ * 下载数据集文件：
+ * 1) 先取 download-url：presigned 且为合法 http(s) 直链时，先 Range 探活；可访问则锚点直链下载；
+ * 2) proxy、直链无效/不可达、download-url 网络或 5xx/408/429 异常时，回退 `/download` 流式 Blob 保存；
+ *    download-url 明确返回 4xx 时直接提示后端错误，不再回退。
+ * 两条路径共享 loading，失败时给出一次明确提示，成功后提示已开始下载。
+ */
+async function handleDownload(dataset: GisDataset, type: DatasetDownloadType): Promise<void> {
+  const key = downloadKey(dataset.id, type)
+  if (isAnyDownloading(dataset.id)) return
+  if (type === 'raw' && !datasetCanDownloadRaw(dataset)) return
+  if (type === 'artifact' && !datasetHasSingleFileArtifact(dataset)) return
+
+  downloading[key] = true
+  let firstError: unknown = null
+  let fallbackAllowed = true
+  let filename = inferDatasetDownloadFilename(dataset, type)
+  try {
+    try {
+      const info = await getDatasetDownloadUrl(dataset.id, type)
+      const serverFilename = typeof info?.filename === 'string' ? info.filename.trim() : ''
+      if (serverFilename) filename = serverFilename
+      if (info?.mode === 'presigned' && isDirectDownloadUrl(info.downloadUrl)) {
+        // 直链可用性先探活（Range 0-0）；对象缺失 / 过期 / 无 CORS 时回退代理 Blob，
+        // 避免浏览器直接跳到对象存储错误页而丢失控制台。
+        if (await probeDirectDownload(info.downloadUrl)) {
+          triggerDirectDownload(info.downloadUrl, filename)
+          message.success('已开始下载')
+          return
+        }
+      }
+    } catch (err) {
+      // 保留首次（download-url）错误：它通常比代理下载的状态码错误更具体
+      firstError = err instanceof ApiError ? err : null
+      fallbackAllowed = shouldFallbackToBlob(err)
+    }
+
+    if (!fallbackAllowed) {
+      message.error(downloadErrorText(firstError))
+      return
+    }
+
+    try {
+      const blob = await downloadDatasetBlob(dataset.id, type)
+      if (!(blob instanceof Blob) || blob.size === 0) {
+        throw new Error('下载文件为空，请稍后重试')
+      }
+      const blobErrorMessage = await detectDownloadBlobError(blob)
+      if (blobErrorMessage) throw new Error(blobErrorMessage)
+      triggerBlobDownload(blob, filename)
+      message.success('已开始下载')
+    } catch (fallbackError) {
+      message.error(downloadErrorText(firstError ?? fallbackError))
+    }
+  } finally {
+    delete downloading[key]
+  }
+}
+
+const activeHasSingleFileArtifact = computed(() =>
+  activeDataset.value ? datasetHasSingleFileArtifact(activeDataset.value) : false,
+)
+const activeCanDownload = computed(() =>
+  activeDataset.value ? datasetCanDownload(activeDataset.value) : false,
+)
+const activeIsDownloading = computed(() =>
+  activeDataset.value ? isAnyDownloading(activeDataset.value.id) : false,
+)
+const activeDownloadTitle = computed(() =>
+  activeDataset.value ? downloadButtonTitle(activeDataset.value) : '下载数据集文件',
+)
+const detailDownloadOptions = computed<DropdownOption[]>(() =>
+  activeDataset.value ? downloadMenuOptions(activeDataset.value) : [],
+)
+
+function renderDatasetDownloadAction(row: GisDataset) {
+  const hasArtifact = datasetHasSingleFileArtifact(row)
+  const canDownload = datasetCanDownload(row)
+  const loading = isAnyDownloading(row.id)
+  const button = h(
+    NButton,
+    {
+      size: 'tiny',
+      secondary: true,
+      loading,
+      disabled: !canDownload || loading,
+      title: downloadButtonTitle(row),
+      'data-dataset-download': String(row.id),
+      'data-download-has-artifact': hasArtifact ? 'true' : 'false',
+      onClick: hasArtifact ? undefined : () => void handleDownload(row, 'raw'),
+    },
+    {
+      icon: () => h(NIcon, null, { default: () => h(DownloadOutline) }),
+      default: () =>
+        hasArtifact
+          ? h('span', { class: 'inline-flex items-center gap-0.5' }, [
+              '下载',
+              h(NIcon, { size: 11 }, { default: () => h(ChevronDownOutline) }),
+            ])
+          : '下载',
+    },
+  )
+  if (!hasArtifact) return button
+  return h(
+    NDropdown,
+    {
+      trigger: 'click',
+      placement: 'bottom-end',
+      options: downloadMenuOptions(row),
+      onSelect: (key: string | number) => handleDownloadSelect(row, key),
+    },
+    { default: () => button },
+  )
+}
+
 const columns: DataTableColumns<GisDataset> = [
   {
     type: 'selection',
@@ -465,7 +666,7 @@ const columns: DataTableColumns<GisDataset> = [
   {
     title: '操作',
     key: 'actions',
-    width: 336,
+    width: 432,
     fixed: 'right',
     render: (row) =>
       h(NSpace, { size: 'small' }, () => [
@@ -497,6 +698,7 @@ const columns: DataTableColumns<GisDataset> = [
             default: () => '详情',
           },
         ),
+        renderDatasetDownloadAction(row),
         h(
           NButton,
           {
@@ -1139,7 +1341,7 @@ const emptyStateHint = computed(() => {
             :data="items"
             :loading="loading"
             :bordered="false"
-            :scroll-x="1120"
+            :scroll-x="1244"
             :row-key="datasetRowKey"
             :checked-row-keys="checkedRowKeys"
             size="small"
@@ -1309,6 +1511,39 @@ const emptyStateHint = computed(() => {
               >
                 <template #icon><NIcon><CubeOutline /></NIcon></template>
                 生成白模
+              </NButton>
+              <NDropdown
+                v-if="activeHasSingleFileArtifact"
+                trigger="click"
+                placement="bottom-start"
+                :options="detailDownloadOptions"
+                @select="handleDetailDownloadSelect"
+              >
+                <NButton
+                  secondary
+                  :loading="activeIsDownloading"
+                  :disabled="!activeCanDownload || activeIsDownloading"
+                  :title="activeDownloadTitle"
+                  data-detail-action="download"
+                  data-download-has-artifact="true"
+                >
+                  <template #icon><NIcon><DownloadOutline /></NIcon></template>
+                  下载
+                  <NIcon size="12" class="ml-0.5"><ChevronDownOutline /></NIcon>
+                </NButton>
+              </NDropdown>
+              <NButton
+                v-else
+                secondary
+                :loading="activeIsDownloading"
+                :disabled="!activeCanDownload || activeIsDownloading"
+                :title="activeDownloadTitle"
+                data-detail-action="download"
+                data-download-has-artifact="false"
+                @click="handleDownload(activeDataset, 'raw')"
+              >
+                <template #icon><NIcon><DownloadOutline /></NIcon></template>
+                下载
               </NButton>
             </div>
 

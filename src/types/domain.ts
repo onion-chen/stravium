@@ -124,6 +124,22 @@ export interface GisDataset {
   updatedAt: string
 }
 
+/** 数据集下载文件类型：raw=原始上传文件；artifact=单文件处理结果。 */
+export type DatasetDownloadType = 'raw' | 'artifact'
+
+/** 数据集下载地址响应（GET /api/v1/admin/datasets/{id}/download-url）。 */
+export interface GisDatasetDownloadUrlResponse {
+  /** 对象存储预签名直链，或后端代理下载地址。 */
+  downloadUrl: string
+  /** 清洗后的友好下载文件名（保留原扩展名）。 */
+  filename: string
+  /** presigned 为预签名有效期（秒），proxy 为 0。 */
+  expiresInSeconds: number
+  /** 仅 raw 且已知大小时返回。 */
+  fileSizeBytes: number | null
+  mode: 'presigned' | 'proxy'
+}
+
 export interface PresignRequest {
   filename: string
   contentType?: string

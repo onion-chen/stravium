@@ -4,8 +4,10 @@ import type { PageQuery, PageResult } from '@/types/api'
 import type {
   AssetCategory,
   CreateDatasetRequest,
+  DatasetDownloadType,
   DatasetStatus,
   GisDataset,
+  GisDatasetDownloadUrlResponse,
   PresignRequest,
   PresignResponse,
 } from '@/types/domain'
@@ -64,6 +66,36 @@ export function presignDataset(payload: PresignRequest): Promise<PresignResponse
 
 export function createDataset(payload: CreateDatasetRequest): Promise<GisDataset> {
   return http.post<GisDataset>('/api/v1/admin/datasets', payload)
+}
+
+/**
+ * 获取数据集文件下载地址（原始文件或单文件处理结果）。
+ * 失败时静默，由调用方按「直链 → 代理 Blob」的顺序统一兜底并提示。
+ */
+export function getDatasetDownloadUrl(
+  id: number,
+  type: DatasetDownloadType = 'raw',
+): Promise<GisDatasetDownloadUrlResponse> {
+  return http.get<GisDatasetDownloadUrlResponse>(`/api/v1/admin/datasets/${id}/download-url`, {
+    params: { type },
+    silentError: true,
+  })
+}
+
+/**
+ * 以二进制流下载数据集文件（后端代理 / 本地存储模式，或预签名直链失败时的兜底）。
+ * 返回 Blob，由调用方按 filename 触发浏览器保存。
+ */
+export function downloadDatasetBlob(
+  id: number,
+  type: DatasetDownloadType = 'raw',
+): Promise<Blob> {
+  return http.get<Blob>(`/api/v1/admin/datasets/${id}/download`, {
+    params: { type },
+    responseType: 'blob',
+    timeout: 0,
+    silentError: true,
+  })
 }
 
 export interface UpdateDatasetRequest {

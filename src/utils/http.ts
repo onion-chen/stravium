@@ -93,6 +93,33 @@ function handleBusinessError(
   return err
 }
 
+/**
+ * 读取错误响应中的业务信封：
+ * - 普通 JSON：直接判断是否含数字 code；
+ * - `responseType: 'blob'` 的下载失败：先读 Blob 文本再按 JSON 解析，保留后端中文 message。
+ * 解析失败返回 null，由调用方按 HTTP 状态给出中文默认文案。
+ */
+async function extractErrorEnvelope(data: unknown): Promise<ApiResponse<unknown> | null> {
+  let candidate: unknown = data
+  if (typeof Blob !== 'undefined' && data instanceof Blob) {
+    try {
+      const text = await data.text()
+      candidate = text ? JSON.parse(text) : null
+    } catch {
+      return null
+    }
+  }
+  if (
+    candidate &&
+    typeof candidate === 'object' &&
+    'code' in candidate &&
+    typeof (candidate as { code?: unknown }).code === 'number'
+  ) {
+    return candidate as ApiResponse<unknown>
+  }
+  return null
+}
+
 instance.interceptors.request.use((config) => {
   config.headers = config.headers || {}
   if (!config.headers['X-Trace-Id']) {
@@ -125,16 +152,16 @@ instance.interceptors.response.use(
     }
     return response.data as never
   },
-  (error: AxiosError<ApiResponse<unknown>>) => {
+  async (error: AxiosError<ApiResponse<unknown> | Blob>) => {
     // 请求被取消（切换页面 / 主动 abort）属于正常控制流，不弹红色错误提示
     if (isCancel(error) || error.code === 'ERR_CANCELED') {
       return Promise.reject(new ApiError('请求已取消', 0))
     }
     const silentError = error.config?.silentError
-    const payload = error.response?.data
     const httpStatus = error.response?.status
+    const payload = await extractErrorEnvelope(error.response?.data)
 
-    if (payload && typeof payload === 'object' && 'code' in payload && typeof payload.code === 'number') {
+    if (payload) {
       const err = handleBusinessError(
         payload.code,
         payload.message,
@@ -166,7 +193,8 @@ instance.interceptors.response.use(
                         ? 42901
                         : 50000
       const traceId = error.response?.headers?.['x-trace-id'] as string | undefined
-      const err = handleBusinessError(fallbackCode, error.message, traceId, httpStatus, silentError)
+      // 没有业务信封时走中文默认文案，不把 Axios 的英文 error.message 暴露给用户
+      const err = handleBusinessError(fallbackCode, undefined, traceId, httpStatus, silentError)
       return Promise.reject(err)
     }
 

@@ -3,7 +3,17 @@
 > 更新日期：2026-12-26｜契约真源：[前端开发任务与接口契约.md](./前端开发任务与接口契约.md)｜地质模型专题：`E:\projects\gis-console-server\docs\02-地质模型与配色贴图契约设计.md`
 > **规则**：仅保留当前未完成 `- [ ]` 任务（目标 ≤ 120 行）。任务完成后直接从本文件删除，不再堆积已完成记录。
 
-## 1. v1.9 待办：资产命名、预切片 ZIP 上传与标准坐标系选择器
+## 1. v1.16 待办：API Key 公开图层默认放行、私有图层按需勾选
+
+- [ ] **`ApiKeysView.vue` 允许仅公开图层保存**
+  - 移除 `allLayers = false` 时前端「请至少勾选一个要发布的数据服务或文件夹」的阻断校验，允许 `layerIds` 与 `folderIds` 均为空直接保存（代表仅访问公开图层）。
+  - 更新弹窗说明与接入指引文案：用简洁大白话说明「公开图层默认放行，私有图层按需勾选授权」。
+- [ ] **`ApiKeyScopeTree.vue` 区分公开与私有图层**
+  - 依据 `layer.visibility`：公开图层展示为默认已勾选且禁用（附「公开 · 默认放行」标签，不写入 `layerIds`）；私有图层与文件夹支持按需勾选。
+- [ ] **`src/utils/apiKeyScope.ts` 更新有效服务计数**
+  - `countEffectiveScopeLayers` 在 `allLayers = false` 时始终计入全部公开图层，并与勾选的私有图层/文件夹子树去重。
+
+## 2. v1.9 待办：资产命名、预切片 ZIP 上传与标准坐标系选择器
 
 - [ ] **全站资产文案规范化**
   - 将前端面向用户的「栅格影像」统一改为「**栅格数据**」、「栅格地形」统一改为「**地形数据**」（`category` 枚举保持 `imagery` / `terrain` 不变）。
@@ -20,7 +30,7 @@
   - 重投影主交互改为按 `groupLabel` 分组的**可搜索下拉框**（展示 `name` + `code` + `areaOfUse`/分带提示，推荐项高亮），默认 `EPSG:4490`；保留「高级自定义 SRID」兜底入口（范围 `2000–100000`）。
   - 数据集列表、详情抽屉与重投影源/目标信息优先展示 `crsName`（缺省兜底 `EPSG:${srid}`）。
 
-## 2. v1.8 待办：三引擎兼容矩阵与左侧独立勾选改造
+## 3. v1.8 待办：三引擎兼容矩阵与左侧独立勾选改造
 
 - [ ] **类型与兼容工具层（`src/types/domain.ts`、`src/utils/previewEngine.ts`）**
   - `GisLayer` / `OpenGisLayer` 增加 `supportedEngines?: PreviewEngine[]`。
@@ -42,6 +52,6 @@
 - [ ] **验收标准**
   - `pnpm build` 零错误；验证 OpenLayers / Cesium / Three.js 切换、独立勾选、计数/全选逻辑与 Cesium 叠加 OGC 图层均正常。
 
-## 3. 上游依赖
+## 4. 上游依赖
 
 - `ingest_imagery_tiles` / `ingest_terrain_tiles` 真实 Worker 执行待 `gis-processor` 完成；预切片栅格瓦片 `/tiles/` 直出分支待 `gis-map-server` 完成。

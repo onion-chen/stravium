@@ -383,3 +383,14 @@
 - [x] **图层预览目录栏**：复用并验证既有「收起侧栏」与画布左上角「图层 (N)」展开按钮；隐藏全局侧栏后图层目录栏左贴视口，内层目录栏继续可独立显隐，画布可占满 1440 宽。
 - [x] **页面指引**：在图层服务、图层预览与工作台账户步骤中补充两处显隐按钮说明；全局指引的侧栏展开逻辑与完全隐藏状态兼容。
 - **验收**：`pnpm build` 通过；真实浏览器回归 **13/13**（默认 240px 导航 → 隐藏后 0 宽且内容 1440 全宽、跨路由与刷新保持隐藏 / 显示、图层服务目录栏隐藏后列表 1096→1392、预览目录栏左贴 0 且内层独立显隐、390 窄屏隐藏后无横向溢出、零控制台 / 页面错误）。证据：`logs/lead-panel-hide/check.cjs` 与截图（`logs/` 被忽略，不提交）。
+
+## 15. v1.15 数据集文件下载（2026-12-26）
+
+> 触发：下发 `docs/TASKS.md` v1.15「数据集文件下载」待办；完成后已从活跃任务移除。
+
+- [x] **类型与 API**：`src/types/domain.ts` 新增 `DatasetDownloadType` 与 `GisDatasetDownloadUrlResponse`；`src/api/datasets.ts` 新增 `getDatasetDownloadUrl(id, type='raw')`（静默失败）与 `downloadDatasetBlob(id, type='raw')`（`responseType: 'blob'`、`timeout: 0`、静默失败）。
+- [x] **单文件产物判定与下载工具**：新增 `src/utils/datasetDownload.ts`，`SINGLE_FILE_ARTIFACT_EXTENSIONS` 与后端 `SINGLE_FILE_ARTIFACT_EXTENSIONS` 12 项完全一致（tif/tiff/glb/gltf/obj/fbx/stl/ply/zip/geojson/gpkg/nc）；提供 `isSingleFileArtifactKey`、`datasetCanDownloadRaw` / `datasetHasSingleFileArtifact`、与后端规则一致的文件名推断清洗、直链/Blob 保存、直链 Range 探活及 200 JSON/HTML 错误页识别。
+- [x] **列表与详情入口**：`DatasetsView.vue` 列表操作列与详情抽屉新增「下载」按钮（`data-dataset-download` / `data-detail-action="download"`）；默认下载原始文件，仅 `artifactKey` 为单文件产物的行显示下拉「下载原始文件 / 下载处理结果」。操作列宽 336→432、`scroll-x` 1120→1244，实测 6 个按钮不溢出；详情抽屉在 390 宽下拉菜单仍在视口内。
+- [x] **直链优先 + 真实回退**：取 `/download-url` 后，`mode='presigned'` 先以 `GET Range: bytes=0-0` 探活（5s 超时、无 Authorization）；可访问则锚点直链下载且不请求 `/download`；`proxy`、非法/不可达直链（403/404/超时/CORS 失败）或地址接口网络/5xx/408/429 异常时，回退 `/download` 流式 Blob 并按 `filename` 保存（缺失时按数据集名+扩展名推断）。`download-url` 明确 4xx 时不再回退，直接提示后端文案。
+- [x] **错误文案与拦截器**：`src/utils/http.ts` 错误拦截器改为异步解析 `responseType: 'blob'` 的 JSON 业务信封，保留后端中文 `message`；无信封的 HTTP 状态错误使用中文默认文案，不再暴露 Axios 英文 `Request failed with status code`；普通 JSON 信封与 401 处理逻辑保持不变。下载 API 均静默，由调用方只提示一次；同数据集任一下载进行中时按钮 loading 并阻止重复下载，失败/成功后 `finally` 复位。
+- **验收**：`pnpm build`（`vue-tsc --noEmit && vite build`）退出码 0。真实后端 + 浏览器 QA（`logs/qa-dataset-download/run-qa.cjs`）**44/44 检查、1047/1047 断言通过**，27/27 下载产物字节与 SHA-256 核验、18 张截图；正常预签名 raw / cog artifact 下载（中文文件名 `中国_市.geojson`、`测试影像-北京RGB.tif`）、Range 探活无 Authorization、锚点 `href` 与直链一致且不请求 `/download`；proxy Blob、download-url 500→Blob、非法直链/探活 404/锚点异常→Blob 且页面不跳对象存储、download-url 4xx 不回退、Blob 400/500 中文信封与 200 JSON/HTML 错误页识别、失败提示与 loading 复位、深浅主题 × 1440/390 无横向溢出；未预期 pageerror/console/http/request 错误均为 0，写入防护 0 次非 GET 请求，验收前后 15 条真实数据集快照一致。另：单文件产物资格与后端一致（实际下拉行 63/65/135/137，138/136/140/80 等无下拉）。证据：`logs/qa-dataset-download/report/report.md`、`logs/lead-download/`（`logs/` 被忽略，不提交）。
