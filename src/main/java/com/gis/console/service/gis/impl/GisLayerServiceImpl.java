@@ -157,21 +157,18 @@ public class GisLayerServiceImpl implements GisLayerService {
         Set<Long> expandedFolderIds = apiKeyService.resolveAuthorizedFolderIds(resolvedKey);
         Set<Long> authorizedLayerIds = resolvedKey.layerIds();
         if (authorizedLayerIds.isEmpty() && expandedFolderIds.isEmpty()) {
-          return List.of();
-        }
-        wrapper.and(w -> {
-          boolean hasLayerCondition = false;
-          if (!authorizedLayerIds.isEmpty()) {
-            w.in(GisLayer::getId, authorizedLayerIds);
-            hasLayerCondition = true;
-          }
-          if (!expandedFolderIds.isEmpty()) {
-            if (hasLayerCondition) {
-              w.or();
+          wrapper.eq(GisLayer::getVisibility, "public");
+        } else {
+          wrapper.and(w -> {
+            w.eq(GisLayer::getVisibility, "public");
+            if (!authorizedLayerIds.isEmpty()) {
+              w.or().in(GisLayer::getId, authorizedLayerIds);
             }
-            w.in(GisLayer::getFolderId, expandedFolderIds);
-          }
-        });
+            if (!expandedFolderIds.isEmpty()) {
+              w.or().in(GisLayer::getFolderId, expandedFolderIds);
+            }
+          });
+        }
       }
     } else {
       wrapper.eq(GisLayer::getVisibility, "public");

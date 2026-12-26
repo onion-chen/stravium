@@ -144,25 +144,50 @@ class InternalLayerAuthControllerTest {
   }
 
   @Test
-  void publicLayerEnforcesApiKeyWhitelistWhenApiKeyIsSupplied() throws Exception {
+  void allowsPublicLayerWithValidApiKeyAndRejectsInvalidOrCrossTenantApiKey() throws Exception {
     GisLayer publicLayer = buildLayer("public-layer", "public", 0L, true);
     publicLayer.setId(60L);
-    ResolvedApiKey deniedKey = new ResolvedApiKey(3L, 0L, false, Set.of(61L), Set.of());
+    ResolvedApiKey validSameTenantKey = new ResolvedApiKey(3L, 0L, false, Set.of(), Set.of());
+    ResolvedApiKey crossTenantKey = new ResolvedApiKey(4L, 9L, false, Set.of(), Set.of());
 
     when(layerMapper.selectOne(any())).thenReturn(publicLayer);
-    when(apiKeyService.verify("denied-key")).thenReturn(Optional.of(deniedKey));
-    when(apiKeyService.isLayerAuthorized(deniedKey, publicLayer)).thenReturn(false);
+    when(apiKeyService.verify("valid-key")).thenReturn(Optional.of(validSameTenantKey));
+    when(apiKeyService.isLayerAuthorized(validSameTenantKey, publicLayer)).thenReturn(true);
+    when(apiKeyService.verify("cross-tenant-key")).thenReturn(Optional.of(crossTenantKey));
+    when(apiKeyService.verify("bad-key")).thenReturn(Optional.empty());
 
     mvc.perform(
             get("/internal/auth/check-layer")
                 .param("layer", "public-layer")
-                .header("X-API-Key", "denied-key")
+                .header("X-API-Key", "valid-key")
+                .with(req -> {
+                  req.setRemoteAddr("127.0.0.1");
+                  return req;
+                }))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Tenant-Id", "0"));
+
+    mvc.perform(
+            get("/internal/auth/check-layer")
+                .param("layer", "public-layer")
+                .header("X-API-Key", "cross-tenant-key")
                 .with(req -> {
                   req.setRemoteAddr("127.0.0.1");
                   return req;
                 }))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value(40301));
+
+    mvc.perform(
+            get("/internal/auth/check-layer")
+                .param("layer", "public-layer")
+                .header("X-API-Key", "bad-key")
+                .with(req -> {
+                  req.setRemoteAddr("127.0.0.1");
+                  return req;
+                }))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.code").value(40101));
   }
 
   @Test

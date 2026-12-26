@@ -493,10 +493,27 @@ class GisLayerServiceImplTest {
     assertThat(views.getFirst().folderId()).isEqualTo(11L);
     assertThat(views.getFirst().folderName()).isEqualTo("影像专题");
 
+    GisLayer publicLayer = new GisLayer();
+    publicLayer.setId(502L);
+    publicLayer.setTenantId(0L);
+    publicLayer.setFolderId(null);
+    publicLayer.setDatasetId(52L);
+    publicLayer.setSlug("pub-default");
+    publicLayer.setName("默认公开图层");
+    publicLayer.setServiceType("wms_wmts");
+    publicLayer.setStyleVersion(1);
+    publicLayer.setVisibility("public");
+    publicLayer.setEnabled(true);
+
     ResolvedApiKey emptyKey = new ResolvedApiKey(2L, 0L, false, Set.of(), Set.of(99L));
     when(apiKeyService.verify("empty-key")).thenReturn(java.util.Optional.of(emptyKey));
     when(apiKeyService.resolveAuthorizedFolderIds(emptyKey)).thenReturn(Set.of());
-    assertThat(service.listPublicLayers("empty-key", null, true)).isEmpty();
+    when(layerMapper.selectList(any())).thenReturn(List.of(publicLayer));
+    when(datasetMapper.selectByIds(Set.of(52L)))
+        .thenReturn(List.of(readyDataset(52L, "vector", null)));
+    List<GisLayerPublicView> emptyKeyViews = service.listPublicLayers("empty-key", null, true);
+    assertThat(emptyKeyViews).hasSize(1);
+    assertThat(emptyKeyViews.getFirst().slug()).isEqualTo("pub-default");
 
     assertThatThrownBy(() -> service.listPublicLayers("invalid-key", null, true))
         .isInstanceOf(BizException.class)

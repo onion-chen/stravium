@@ -13,7 +13,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 内部网关 auth_request 图层鉴权实现：管理员 JWT 放行，API Key 按服务与逻辑文件夹白名单校验，匿名仅放行公开图层。 */
+/** 内部网关 auth_request 图层鉴权实现：管理员 JWT 放行，API Key 默认放行公开图层并按白名单校验私有图层，匿名仅放行公开图层。 */
 @Service
 public class InternalLayerAuthServiceImpl implements InternalLayerAuthService {
 

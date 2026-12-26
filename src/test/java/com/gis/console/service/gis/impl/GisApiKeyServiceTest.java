@@ -152,22 +152,37 @@ class GisApiKeyServiceTest {
   }
 
   @Test
-  void rejectsCreateWhenNeitherAllLayersNorAnySelectionProvided() {
+  void allowsCreateWithEmptySelectionForPublicOnlyAccess() {
+    GisApiKeyMapper keyMapper = mock(GisApiKeyMapper.class);
+    GisApiKeyLayerMapper keyLayerMapper = mock(GisApiKeyLayerMapper.class);
+    GisApiKeyFolderMapper keyFolderMapper = mock(GisApiKeyFolderMapper.class);
+
+    when(keyMapper.insert(any(GisApiKey.class)))
+        .thenAnswer(inv -> {
+          GisApiKey entity = inv.getArgument(0);
+          entity.setId(88L);
+          return 1;
+        });
+
     GisApiKeyServiceImpl service =
         new GisApiKeyServiceImpl(
-            mock(GisApiKeyMapper.class),
-            mock(GisApiKeyLayerMapper.class),
-            mock(GisApiKeyFolderMapper.class),
+            keyMapper,
+            keyLayerMapper,
+            keyFolderMapper,
             mock(GisLayerMapper.class),
             mock(GisFolderMapper.class),
             mock(GisFolderService.class));
 
-    assertThatThrownBy(() ->
-            service.create(
-                new GisApiKeyCreateRequest("空权限密钥", "ogc:read", null, false, List.of(), null)))
-        .isInstanceOf(BizException.class)
-        .extracting(e -> ((BizException) e).getErrorCode())
-        .isEqualTo(ErrorCode.VALIDATION);
+    GisApiKeyCreatedView created =
+        service.create(
+            new GisApiKeyCreateRequest("仅公开密钥", "ogc:read", null, false, List.of(), null));
+
+    assertThat(created.id()).isEqualTo(88L);
+    assertThat(created.allLayers()).isFalse();
+    assertThat(created.layerIds()).isEmpty();
+    assertThat(created.folderIds()).isEmpty();
+    verify(keyLayerMapper, org.mockito.Mockito.never()).insert(any(GisApiKeyLayer.class));
+    verify(keyFolderMapper, org.mockito.Mockito.never()).insert(any(GisApiKeyFolder.class));
   }
 
   @Test
@@ -199,6 +214,19 @@ class GisApiKeyServiceTest {
     assertThat(service.isLayerAuthorized(scopedKey, layer(100L, 9L, null, "l100x", "跨租户")))
         .isFalse();
 
+    GisLayer publicOther = layer(104L, 0L, 20L, "l104-pub", "公开图层");
+    publicOther.setVisibility("public");
+    GisLayer publicCrossTenant = layer(105L, 9L, 20L, "l105-pub", "跨租户公开图层");
+    publicCrossTenant.setVisibility("public");
+    assertThat(service.isLayerAuthorized(scopedKey, publicOther)).isTrue();
+    assertThat(service.isLayerAuthorized(scopedKey, publicCrossTenant)).isFalse();
+
+    ResolvedApiKey emptyScopedKey = new ResolvedApiKey(3L, 0L, false, Set.of(), Set.of());
+    assertThat(service.isLayerAuthorized(emptyScopedKey, publicOther)).isTrue();
+    assertThat(service.isLayerAuthorized(emptyScopedKey, publicCrossTenant)).isFalse();
+    assertThat(service.isLayerAuthorized(emptyScopedKey, layer(103L, 0L, 20L, "l103", "私有图层")))
+        .isFalse();
+
     ResolvedApiKey allKey = new ResolvedApiKey(2L, 0L, true, Set.of(), Set.of());
     assertThat(service.isLayerAuthorized(allKey, layer(103L, 0L, 20L, "l103", "全部授权"))).isTrue();
     assertThat(service.isLayerAuthorized(allKey, layer(103L, 9L, 20L, "l103x", "跨租户"))).isFalse();
@@ -227,12 +255,17 @@ class GisApiKeyServiceTest {
     when(folderService.validateFolderId(10L, "layer")).thenReturn(10L);
     when(layerMapper.selectByIds(List.of(100L)))
         .thenReturn(List.of(layer(100L, 0L, null, "l100", "图层100")));
+    GisLayer publicInFolder = layer(101L, 0L, 11L, "l101", "子目录公开图层");
+    publicInFolder.setVisibility("public");
+    GisLayer publicOutside = layer(103L, 0L, 20L, "l103", "目录外公开图层");
+    publicOutside.setVisibility("public");
     when(layerMapper.selectList(any()))
         .thenReturn(
             List.of(
                 layer(100L, 0L, null, "l100", "图层100"),
-                layer(101L, 0L, 11L, "l101", "子目录图层"),
-                layer(102L, 0L, 20L, "l102", "未授权图层")));
+                publicInFolder,
+                layer(102L, 0L, 20L, "l102", "未授权私有图层"),
+                publicOutside));
     when(folderMapper.selectList(any()))
         .thenReturn(
             List.of(
@@ -255,7 +288,7 @@ class GisApiKeyServiceTest {
     assertThat(updated.allLayers()).isFalse();
     assertThat(updated.layerIds()).containsExactly(100L);
     assertThat(updated.folderIds()).containsExactly(10L);
-    assertThat(updated.authorizedLayerCount()).isEqualTo(2);
+    assertThat(updated.authorizedLayerCount()).isEqualTo(3);
     verify(keyLayerMapper).delete(any());
     verify(keyFolderMapper).delete(any());
     verify(keyLayerMapper).insert(any(GisApiKeyLayer.class));

@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 公开图层与 3D 服务目录接口：匿名仅返回公开服务，携带 X-API-Key 时按密钥授权范围过滤。 */
+/** 公开图层与 3D 服务目录接口：匿名仅返回公开服务，携带 X-API-Key 时默认包含全部公开服务并叠加已授权的私有服务。 */
 @RestController
 @RequestMapping("/api/v1/open/layers")
 public class PublicLayerController {

@@ -42,12 +42,13 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** API Key 管理实现：使用 SecureRandom 签发，数据库仅存 SHA-256 哈希，并支持按服务与逻辑文件夹授权。 */
+/** API Key 管理实现：使用 SecureRandom 签发，数据库仅存 SHA-256 哈希；公开图层默认放行，私有图层按服务与逻辑文件夹授权。 */
 @Service
 public class GisApiKeyServiceImpl implements GisApiKeyService {
 
   private static final long DEFAULT_TENANT_ID = 0L;
   private static final String LAYER_FOLDER_SCOPE = "layer";
+  private static final String PUBLIC_VISIBILITY = "public";
   private static final SecureRandom RANDOM = new SecureRandom();
 
   private final GisApiKeyMapper apiKeyMapper;
@@ -313,6 +314,9 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
     if (!Objects.equals(key.tenantId(), layerTenantId)) {
       return false;
     }
+    if (PUBLIC_VISIBILITY.equals(layer.getVisibility())) {
+      return true;
+    }
     if (key.allLayers()) {
       return true;
     }
@@ -389,9 +393,6 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
       boolean allLayers, List<Long> layerIds, List<Long> folderIds, long tenantId) {
     if (allLayers) {
       return;
-    }
-    if (layerIds.isEmpty() && folderIds.isEmpty()) {
-      throw new BizException(ErrorCode.VALIDATION, "请至少勾选一个要发布的数据服务或文件夹");
     }
     for (Long folderId : folderIds) {
       folderService.validateFolderId(folderId, LAYER_FOLDER_SCOPE);
@@ -538,10 +539,11 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
       if (layer == null) {
         continue;
       }
+      boolean matchedByPublic = PUBLIC_VISIBILITY.equals(layer.getVisibility());
       boolean matchedById = layer.getId() != null && directLayerIds.contains(layer.getId());
       boolean matchedByFolder =
           layer.getFolderId() != null && expandedFolderIds.contains(layer.getFolderId());
-      if (matchedById || matchedByFolder) {
+      if (matchedByPublic || matchedById || matchedByFolder) {
         count++;
       }
     }
