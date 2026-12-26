@@ -16,6 +16,7 @@ import {
 } from 'naive-ui'
 import {
   AddOutline,
+  ChevronBackOutline,
   ChevronForwardOutline,
   CompassOutline,
   CopyOutline,
@@ -61,6 +62,8 @@ const folderTreeError = ref('')
 const selectedFolderId = ref<number | null>(null)
 /** 「包含子目录」开关：仅选中具体文件夹（>0）时可用，其余情况恒为 false。 */
 const includeSubfolders = ref(false)
+/** 左侧图层目录栏显隐：可收起给服务列表让出空间，与图层预览的目录栏保持一致。 */
+const treePanelCollapsed = ref(false)
 
 /** 表格勾选（受控）；分页/筛选/切换目录/批量移动成功后清空。 */
 const checkedRowKeys = ref<DataTableRowKey[]>([])
@@ -522,6 +525,21 @@ onMounted(async () => {
             已发布的地图与模型服务都在这里；点击行内「编辑」或服务名称，即可修改样式、版本与访问范围。
           </p>
         </div>
+        <NButton
+          size="small"
+          secondary
+          data-tree-toggle
+          :aria-expanded="treePanelCollapsed ? 'false' : 'true'"
+          :title="treePanelCollapsed ? '显示图层目录栏' : '隐藏图层目录栏'"
+          @click="treePanelCollapsed = !treePanelCollapsed"
+        >
+          <template #icon>
+            <NIcon>
+              <component :is="treePanelCollapsed ? ChevronForwardOutline : ChevronBackOutline" />
+            </NIcon>
+          </template>
+          {{ treePanelCollapsed ? '显示目录栏' : '隐藏目录栏' }}
+        </NButton>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -576,8 +594,12 @@ onMounted(async () => {
       </div>
     </NCard>
 
-    <div class="layers-layout">
-      <div class="layers-layout__tree gis-stagger-item" style="--stagger-index: 1">
+    <div class="layers-layout" :class="{ 'is-tree-collapsed': treePanelCollapsed }">
+      <div
+        v-show="!treePanelCollapsed"
+        class="layers-layout__tree gis-stagger-item"
+        style="--stagger-index: 1"
+      >
         <FolderTreePanel
           scope="layer"
           :selected-folder-id="selectedFolderId"
@@ -716,6 +738,10 @@ onMounted(async () => {
 @media (min-width: 1280px) {
   .layers-layout {
     grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .layers-layout.is-tree-collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

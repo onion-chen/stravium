@@ -193,7 +193,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'dashboard-account',
         title: '账户、主题与退出',
         description:
-          '顶栏右侧展示当前登录账号与角色，可切换跟随系统、浅色或深色主题，或退出登录；指引完成态按登录账号分别保存，退出后需重新登录。',
+          '顶栏左侧的「隐藏侧栏」可把最左侧导航完全收起，再次点击即可显示，状态会记住；顶栏右侧展示当前登录账号与角色，可切换跟随系统、浅色或深色主题，或退出登录。',
         target: '[data-tour="topbar-user"]',
         fallbackTargets: ['[data-tour="topbar-actions"]'],
         padding: 6,
@@ -330,7 +330,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'layers-toolbar',
         title: '筛选与发布入口',
         description:
-          '按服务类型、可见性与启停状态筛选已发布服务，并刷新列表；右上角「图层预览」进入控制台内置预览页（列表行内「预览」会带上当前图层自动选中定位），「新建图层」进入发布编辑器。已发布服务直接点击行内「编辑」即可修改。',
+          '按服务类型、可见性与启停状态筛选已发布服务，并刷新列表；右上角「图层预览」进入控制台内置预览页（列表行内「预览」会带上当前图层自动选中定位），「新建图层」进入发布编辑器。已发布服务直接点击行内「编辑」即可修改；页头「隐藏目录栏」可收起左侧目录，顶栏「隐藏侧栏」可收起最左侧导航。',
         target: '[data-tour="layers-toolbar"]',
       },
       {
@@ -358,7 +358,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'preview-layer-panel',
         title: '目录与筛选',
         description:
-          '左侧栏顶部可在「图层目录 / 已叠加」之间切换；「图层目录」提供搜索、按目录树下拉筛选（存在自定义目录时显示）以及「按数据类型分组 / 按目录树」视图切换，不按公开或私有筛选，私有图层只以小锁图标提示。侧栏可收起为地图左上角的「图层 (N)」按钮，也可拖拽右边缘调整宽度。',
+          '左侧栏顶部可在「图层目录 / 已叠加」之间切换；「图层目录」提供搜索、按目录树下拉筛选（存在自定义目录时显示）以及「按数据类型分组 / 按目录树」视图切换，不按公开或私有筛选，私有图层只以小锁图标提示。侧栏可收起为地图左上角的「图层 (N)」按钮，也可拖拽右边缘调整宽度；顶栏「隐藏侧栏」可进一步收起最左侧导航，让画布占满宽度。',
         target: '[data-tour="preview-layer-panel"]',
         fallbackTargets: ['[data-preview-layer-panel]'],
       },

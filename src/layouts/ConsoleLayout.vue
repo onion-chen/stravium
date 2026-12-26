@@ -15,6 +15,7 @@ import {
 } from 'naive-ui'
 import {
   BookOutline,
+  ChevronBackOutline,
   CloudUploadOutline,
   CompassOutline,
   ConstructOutline,
@@ -25,6 +26,7 @@ import {
   LayersOutline,
   LogOutOutline,
   MapOutline,
+  MenuOutline,
   PersonCircleOutline,
   PlanetOutline,
   PrismOutline,
@@ -70,6 +72,27 @@ const narrowViewport =
 const isNarrow = ref(narrowViewport?.matches ?? false)
 /** 侧边栏折叠状态：窄屏默认折叠；用户仍可手动展开 / 收起 */
 const collapsed = ref(isNarrow.value)
+/** 侧边栏完全隐藏：桌面端可收起最左侧导航以扩展内容 / 预览区域，状态本地记忆 */
+const SIDEBAR_HIDDEN_STORAGE_KEY = 'gis_console_sidebar_hidden_v1'
+function readSidebarHidden(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const sidebarHidden = ref(readSidebarHidden())
+function setSidebarHidden(next: boolean): void {
+  sidebarHidden.value = next
+  try {
+    window.localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, next ? '1' : '0')
+  } catch {
+    // localStorage 不可用时仅在当前会话生效
+  }
+}
+function toggleSidebarVisibility(): void {
+  setSidebarHidden(!sidebarHidden.value)
+}
 /** 侧边栏子菜单展开状态：数据集管理默认展开，点击父项可收起/展开 */
 const expandedKeys = ref<string[]>(['/datasets'])
 
@@ -259,6 +282,10 @@ async function prepareGuideStep(step: GuideStep): Promise<void> {
   if (!reveal) return
   if (typeof window !== 'undefined' && window.innerWidth <= 768) return
   let changed = false
+  if (reveal.sidebar && sidebarHidden.value) {
+    setSidebarHidden(false)
+    changed = true
+  }
   if (reveal.sidebar && collapsed.value) {
     collapsed.value = false
     changed = true
@@ -316,8 +343,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <NLayout has-sider class="h-full" :class="isLight ? 'bg-[#f4f7fb]' : 'bg-[#040711]'">
+  <NLayout
+    has-sider
+    class="h-full"
+    :class="isLight ? 'bg-[#f4f7fb]' : 'bg-[#040711]'"
+    :data-sidebar-hidden="sidebarHidden ? 'true' : 'false'"
+  >
     <NLayoutSider
+      v-if="!sidebarHidden"
       bordered
       collapse-mode="width"
       :collapsed-width="64"
@@ -379,6 +412,23 @@ onBeforeUnmount(() => {
         :class="isLight ? '!bg-white/80' : '!bg-[#070d1c]/80'"
       >
         <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <NButton
+            size="small"
+            secondary
+            data-sidebar-toggle
+            :data-sidebar-hidden="sidebarHidden ? 'true' : 'false'"
+            :title="sidebarHidden ? '显示左侧导航栏' : '隐藏左侧导航栏'"
+            :aria-label="sidebarHidden ? '显示左侧导航栏' : '隐藏左侧导航栏'"
+            :aria-expanded="sidebarHidden ? 'false' : 'true'"
+            @click="toggleSidebarVisibility"
+          >
+            <template #icon>
+              <NIcon>
+                <component :is="sidebarHidden ? MenuOutline : ChevronBackOutline" />
+              </NIcon>
+            </template>
+            <span class="hidden sm:inline">{{ sidebarHidden ? '显示侧栏' : '隐藏侧栏' }}</span>
+          </NButton>
           <span
             class="w-1 h-5 rounded-full shrink-0"
             :class="
