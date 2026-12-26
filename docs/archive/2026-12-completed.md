@@ -93,3 +93,16 @@
 - CORS 预检（`Origin: http://127.0.0.1:5173`、请求头 `authorization, x-api-key, x-trace-id, if-none-match`）：直连 `8082` 为 Starlette CORSMiddleware 既有 `200` + `OK`（ACAO `*`、允许 `GET, HEAD, OPTIONS`、回显请求头、Max-Age 600）；Vite `5173` 由其 dev 层返回 `204`（回显 Origin、Vite 默认方法集）。两者均在预期内，未改动。
 - 清理：图层 `74`、派生 dataset `145`、job `172`、对应 outbox 行与 `gis-models/models/145/` 两对象均已删除并复核为 0；`models/` 仅剩既有 `models/138/` 两对象；清理后 `/3dtiles/models/145/...` 直连与 Vite 均 `404`；既有 dataset 134/138/140 与 layer 61/63 未动。
 - 验证：`1164 passed`；`ruff check .`、`ruff format --check .` 通过；临时 Nginx 进程、缓存与临时数据已清理。
+
+## 2026-12-26：v1.16 API Key 公开图层默认放行与私有按需授权网关复测
+
+- 控制面基线：`gis-console-server` `201eb00`（v1.16）；`GET /internal/auth/check-layer` 对有效同租户 API Key 默认放行公开图层（无需绑定），未授权私有图层或跨租户返回 `403`；无效/过期/已吊销密钥返回 `401`；匿名公开图层与有效管理员 JWT 返回 `200`；图层不存在或未启用返回 `404`。
+- 真实联调（2026-12-26，控制面 `127.0.0.1:8081`、出图面 `127.0.0.1:8082`、Nginx `1.26.2` 按 [deploy/nginx/gis-map-server.conf](../../deploy/nginx/gis-map-server.conf) 的 `auth_request` 示例启用，仅将 upstream 指向本机端口并监听临时 `8089`；临时私有图层 `95`/`96` 克隆自 `china-river`（复用其 `style_key`），临时 API Key `29`–`34` 按控制面存储格式写入 SHA-256 哈希；测后全部删除）：
+  - 公开瓦片 `china-river`：匿名 `200`；有效「仅公开/无绑定」密钥 `200`（v1.16 默认放行，旧 v1.10 语义为 `403`）；有效绑定私有图层密钥 `200`；`allLayers` 密钥 `200`；无效/过期/已吊销密钥 `401`（即使 Nginx 缓存已 `HIT`）；跨租户密钥 `403`。
+  - 公开 `terrain/demo-terrain/layer.json` 与 `geology/63/manifest.json`：匿名 `200`；有效「仅公开/无绑定」密钥与「绑定私有」密钥均 `200`（旧 v1.10 语义为 `403`）；无效密钥 `401`；跨租户密钥 `403`。
+  - 临时私有图层 A（仅绑定临时密钥 `priv`）：匿名/无效/已吊销密钥 `401`；有效但未绑定密钥 `403`；已绑定密钥 `200` 且 `X-Tenant-Id: 0`；`allLayers` 密钥 `200`；缓存命中后匿名/无效/未绑定仍分别为 `401`/`401`/`403`，鉴权先于缓存。
+  - 临时私有图层 B（未绑定）：`priv` 密钥（只绑 A）`403`；有效但未绑定密钥 `403`；`allLayers` 密钥 `200`；跨租户密钥 `403`。
+  - 管理员 JWT：有效 JWT 访问公开瓦片与私有 A/B 均 `200`；无效 JWT 访问私有 A 为 `401`、访问公开瓦片按匿名放行 `200`；无效 JWT 同时携带无效 API Key 时 `401`（携带 API Key 不回退匿名放行）。
+  - 直连 `8082` 绕过网关时，匿名/无效密钥访问公开与私有 A 均 `200`：`gis-map-server` 不解析凭据；缺失图层经 `auth_request` 仍按既有 Nginx 语义记为 `500`；`401`/`403` 响应体为 Nginx 默认错误页且不带上游 CORS 头。
+- 仓库更新：[deploy/nginx/gis-map-server.conf](../../deploy/nginx/gis-map-server.conf) 鉴权注释切换为 v1.16 语义（公开默认放行、私有按需授权）；[tests/test_gateway_auth.py](../../tests/test_gateway_auth.py) 同步注释断言并新增 v1.16 文档契约回归；[README.md](../../README.md)、[docs/开发任务与接口契约.md](../开发任务与接口契约.md)（v1.16，2026-12-26）、[docs/TASKS.md](../TASKS.md) 同步；[tests/test_geology.py](../../tests/test_geology.py) 仅更新文档字符串版本。
+- 验证：`1165 passed`；`ruff check .`、`ruff format --check .` 通过；临时 API Key、私有图层、Nginx 进程/缓存与临时目录均已清理（复核 `gis_core.gis_layers` 14 行、`gis_api_keys` 1 行，与测试前一致）。

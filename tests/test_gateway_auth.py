@@ -1,4 +1,4 @@
-"""网关鉴权 401/403 透传契约的静态回归约束（v1.10 API Key）。
+"""网关鉴权 401/403 透传契约的静态回归约束（v1.16 API Key）。
 
 Nginx 示例默认保持注释，避免本地单机联调控制面不在线时启动失败；本模块仅校验
 配置中的鉴权示例：转发原始 Authorization / X-API-Key、捕获并透传 X-Tenant-Id，
@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-_NGINX_CONF = Path(__file__).resolve().parents[1] / "deploy" / "nginx" / "gis-map-server.conf"
+_ROOT = Path(__file__).resolve().parents[1]
+_NGINX_CONF = _ROOT / "deploy" / "nginx" / "gis-map-server.conf"
 
 
 def _nginx_text() -> str:
@@ -108,9 +109,31 @@ def test_nginx_auth_failures_are_not_rewritten_by_status_directives():
     assert "proxy_intercept_errors" not in active
     assert "recursive_error_pages" not in active
 
-    # 契约注释必须保留 v1.10 的拒绝语义与不透传 401/403 正文/CORS 的边界说明。
+    # 契约注释必须保留 v1.16 的拒绝语义（公开默认放行、私有按需授权）
+    # 与不透传 401/403 正文/CORS 的边界说明。
+    assert "v1.16 API Key 拒绝语义" in text
+    assert "v1.10" not in text
     assert "X-API-Key 无效、过期或已吊销 → 401" in text
-    assert "X-API-Key 有效但未授权目标服务（含公开图层）或跨租户 → 403" in text
+    assert "X-API-Key 有效且同租户访问公开图层默认放行 → 200（无需绑定）" in text
+    assert "X-API-Key 有效但未授权目标私有图层或跨租户 → 403" in text
+    assert "含公开图层" not in text
     assert "Nginx auth_request 对子请求返回的 401/403 原样返回（不改写为 404/500）" in text
     assert "请勿为受保护 location 配置 error_page 401/403 跳转或 proxy_intercept_errors on" in text
     assert "401/403 的响应体为 Nginx 默认错误页（非控制面 JSON）" in text
+
+
+def test_docs_follow_v1_16_public_default_and_private_scoping():
+    contract = (_ROOT / "docs" / "开发任务与接口契约.md").read_text(encoding="utf-8")
+    readme = (_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "| 文档版本 | v1.16 |" in contract
+    assert "| 更新日期 | 2026-12-26 |" in contract
+    assert "v1.16 API Key 拒绝语义" in contract
+    assert "有效同租户密钥访问公开图层默认返回 `200`" in contract
+    assert "未授权目标**私有**图层" in contract
+
+    assert "v1.16 API Key 拒绝语义" in readme
+    assert "有效同租户密钥访问公开图层默认返回 `200`" in readme
+    assert "未授权目标私有图层或跨租户返回 `403`" in readme
+    assert "含公开图层" not in readme
+    assert "v1.10 API Key" not in readme

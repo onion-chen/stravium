@@ -851,7 +851,7 @@ def test_geology_model_conditional_requests_return_304_for_matching_etag(app_fac
 
 
 def test_map_server_leaves_api_key_validation_and_401_403_to_gateway(app_factory):
-    """v1.10：凭据校验与 401/403 由网关 auth_request 负责，出图面不解析也不改写。"""
+    """v1.16：凭据校验与 401/403 由网关 auth_request 负责，出图面不解析也不改写。"""
 
     ctx = _geology_ctx(app_factory)
     ctx.put_object("geology/10/manifest.json", b'{"schemaVersion":1}')
