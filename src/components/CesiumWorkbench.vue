@@ -14,7 +14,7 @@
  *   - 逐层显隐 / 不透明度、分层剥离、Z-Scale、3D 钻孔柱、地表半透明、地下相机
  *   - 地层 / 钻孔柱点查（优先于重力与 3D Tiles），与既有行为互不干扰
  */
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { NAlert, NButton, NIcon, NRadioButton, NRadioGroup, NSpin } from 'naive-ui'
 import { CloseOutline, LocateOutline, WarningOutline } from '@vicons/ionicons5'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
@@ -36,6 +36,7 @@ import { useTheme } from '@/composables/useTheme'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
 import { buildTileUrl, copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
+import { getLayerAuthHeaderRecord, getLayerAuthToken, layerFetch } from '@/utils/layerAuth'
 import {
   BUILTIN_FALLBACK_RULES,
   DEFAULT_GEOLOGY_STYLE,
@@ -51,7 +52,6 @@ import {
 import { prepareGeologyTextureUrl } from '@/utils/geologyTexture'
 import {
   GEOLOGY_DEFAULT_GLOBE_OPACITY,
-  GEOLOGY_EXPLODE_MAX,
   GEOLOGY_FILL_MODE_LABELS,
   GEOLOGY_GLOBE_OPACITY_MAX,
   GEOLOGY_GLOBE_OPACITY_MIN,
@@ -126,7 +126,7 @@ const props = withDefaults(
     focusBbox?: BboxTuple | null
     enableFeatureInfo?: boolean
     height?: string
-    /** 空态是否显示「切回 OpenLayers」按钮：仅能处理 switch-open-layers 事件的调用方（如 Explore）开启 */
+    /** 空态是否显示「切回 OpenLayers」按钮：仅能处理 switch-open-layers 事件的调用方（如图层预览）开启 */
     showSwitchOpenLayers?: boolean
   }>(),
   {
@@ -220,6 +220,8 @@ let refreshSeq = 0
 let wfsRefreshSeq = 0
 let wfsAbort: AbortController | null = null
 let ogcInitialFitDone = false
+/** 场景就绪前收到的显式定位范围，待 viewer 可用的下一帧补做 */
+let pendingFocusBbox: BboxTuple | null = null
 let highlightedFeature: import('@/utils/sceneFeatures').TilesFeatureLike | null = null
 let highlightedOriginalColor: unknown
 let highlightedHadOriginalColor = false
@@ -431,7 +433,9 @@ const visibleGeologyLayers = computed(() =>
 )
 const wmsLayerSignature = computed(() =>
   JSON.stringify(
-    visibleWmsLayers.value.map((layer) => [
+    visibleWmsLayers.value.map((layer, index) => [
+      // 顺序参与签名，仅拖拽调整叠加顺序时也会触发同步（只重排，不重建 provider）
+      index,
       layer.id,
       layer.slug,
       layer.serviceUrl || '',
@@ -458,6 +462,10 @@ const wfsLayerSignature = computed(() =>
       layer.bbox ?? null,
     ]),
   ),
+)
+/** WFS 透明度单独触发，不进入 wfsLayerSignature，避免拖动滑块时重新拉取要素 */
+const wfsOpacitySignature = computed(() =>
+  JSON.stringify(visibleWfsLayers.value.map((layer) => [layer.id, layer.opacity ?? 0.9])),
 )
 /** 多个 gravity 图层时取第一个可见图层；隐藏/切换/出现会改变签名并触发重载 */
 const activeGravityLayer = computed<WorkbenchLayerItem | null>(
@@ -685,6 +693,25 @@ function terrainBaseUrl(layer: WorkbenchLayerItem): string {
   }
 }
 
+/**
+ * 为 Cesium 资源请求附加当前登录用户的 Bearer 令牌。
+ * 地形 layer.json、3D Tiles、WMS 瓦片模板与地层 GLB 都可能受网关鉴权保护：
+ * - 有有效登录令牌时返回带 `Authorization` 头的 Resource，Cesium 派生出的子请求会继承该请求头；
+ * - 未登录且没有额外请求头时返回绝对地址字符串，保持原有加载路径。
+ */
+function authResource(
+  url: string,
+  extraHeaders?: Record<string, string>,
+): import('cesium').Resource | string {
+  if (!Cesium) throw new Error('Cesium 尚未加载')
+  const absolute = toAbsoluteUrl(url)
+  if (!getLayerAuthToken() && !extraHeaders) return absolute
+  return new Cesium.Resource({
+    url: absolute,
+    headers: getLayerAuthHeaderRecord(extraHeaders),
+  })
+}
+
 function applySceneTheme() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
   const palette = isLight.value ? SCENE_LIGHT : SCENE_DARK
@@ -725,7 +752,8 @@ function resetCamera() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
   // 地质模型激活时，「重置视角」回到当前地质体适配视角（倾斜俯视、可看地下）
   if (geologyManifest.value && geologyOrigin) {
-    fitGeologyCamera(true)
+    // 用户主动重置视角属于明确操作，不应被 focusBbox 的自动取景保护拦住
+    fitGeologyCamera(true, true)
     return
   }
   viewer.camera.setView({
@@ -743,6 +771,55 @@ function normalizedBboxForCamera(bbox: BboxTuple | null | undefined): BboxTuple 
   if (!bbox) return null
   const normalized = normalizeGravityBbox(bbox)
   return normalized ? [normalized[0], normalized[1], normalized[2], normalized[3]] : null
+}
+
+/**
+ * 规范化显式 focusBbox：只要求四个角点均为有限数值，允许单点/零跨度范围（与 OpenLayers 侧一致），
+ * 这样哪怕是很小的定位范围也不会被误判为“没有显式定位”而触发自动取景。
+ */
+function normalizedFocusBbox(bbox: BboxTuple | null | undefined): BboxTuple | null {
+  if (!bbox || bbox.length < 4) return null
+  const [rawWest, rawSouth, rawEast, rawNorth] = bbox
+  if (![rawWest, rawSouth, rawEast, rawNorth].every((value) => Number.isFinite(value))) return null
+  let west = Math.max(-180, Math.min(180, Math.min(rawWest, rawEast)))
+  let east = Math.min(180, Math.max(-180, Math.max(rawWest, rawEast)))
+  let south = Math.max(-90, Math.min(90, Math.min(rawSouth, rawNorth)))
+  let north = Math.min(90, Math.max(-90, Math.max(rawSouth, rawNorth)))
+  // 单点/极小范围扩成最小跨度，避免 Cesium 以零面积矩形计算相机高度时落到地表
+  const minSpan = 0.001
+  if (east - west < minSpan) {
+    const center = (east + west) / 2
+    west = Math.max(-180, center - minSpan / 2)
+    east = Math.min(180, center + minSpan / 2)
+  }
+  if (north - south < minSpan) {
+    const center = (north + south) / 2
+    south = Math.max(-90, center - minSpan / 2)
+    north = Math.min(90, center + minSpan / 2)
+  }
+  return [west, south, east, north]
+}
+
+/** 显式 focusBbox（规范化后）；存在时优先于各种首次自动取景 */
+function explicitFocusBbox(): BboxTuple | null {
+  return normalizedFocusBbox(props.focusBbox)
+}
+
+function hasExplicitFocus(): boolean {
+  return explicitFocusBbox() !== null
+}
+
+/**
+ * 应用场景就绪前挂起的显式定位。一旦显式定位生效，就视为首屏取景已完成，
+ * 后续 WMS/WFS/地形/重力/地质的自动适配都不会再把镜头拉走。
+ */
+function applyPendingFocus(): void {
+  if (!Cesium || !viewer || viewer.isDestroyed() || !ready.value) return
+  const target = pendingFocusBbox ?? explicitFocusBbox()
+  if (!target) return
+  pendingFocusBbox = null
+  ogcInitialFitDone = true
+  flyToBbox(target)
 }
 
 function flyToBbox(bbox: BboxTuple | null | undefined) {
@@ -828,8 +905,10 @@ function gravityFitTarget(manifest: GravityManifest): BboxTuple {
   return [manifest.bbox[0], manifest.bbox[1], manifest.bbox[2], manifest.bbox[3]]
 }
 
-function fitGravityCamera(force = false) {
+function fitGravityCamera(force = false, ignoreFocus = false) {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
+  // 显式定位优先：重力首帧自动适配不覆盖 focusBbox
+  if (!ignoreFocus && hasExplicitFocus()) return
   const manifest = gravityManifest.value
   if (!manifest) return
   const key = `${gravityLayerSignature.value}|${gravityMode.value}`
@@ -851,6 +930,7 @@ function maybeFitGravityCamera(force = false) {
 
 function applySceneCameraFallback() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
+  if (hasExplicitFocus()) return
   if (tilesetMap.size > 0) return
   if (geologyManifest.value && geologyOrigin) {
     fitGeologyCamera(true)
@@ -1095,7 +1175,8 @@ async function refreshSceneLayers() {
     const url = terrainBaseUrl(terrainLayer)
     try {
       if (!url) throw new Error('缺少 terrain layer.json 地址')
-      const provider = await Cesium.CesiumTerrainProvider.fromUrl(url)
+      // 地形 layer.json 及后续 .terrain 瓦片都需要携带登录 Bearer（Cesium 会从 Resource 继承请求头）
+      const provider = await Cesium.CesiumTerrainProvider.fromUrl(authResource(url))
       if (seq !== refreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
       viewer.terrainProvider = provider
       activeTerrainLabel.value = terrainLayer.name
@@ -1123,7 +1204,8 @@ async function refreshSceneLayers() {
       continue
     }
     try {
-      const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
+      // tileset.json 与瓦片内容请求共用一个带鉴权头的 Resource
+      const tileset = await Cesium.Cesium3DTileset.fromUrl(authResource(url), {
         maximumScreenSpaceError: 16,
       })
       if (seq !== refreshSeq || unmounted || !viewer || viewer.isDestroyed()) {
@@ -1138,8 +1220,10 @@ async function refreshSceneLayers() {
       tilesetMap.set(String(layer.id), { tileset, layer })
       loadedTilesetCount.value = tilesetMap.size
       if (!firstLoadedTileset) firstLoadedTileset = tileset
-      // 自动缩放至 3D Tiles 范围；不阻塞其余图层加载
-      void viewer.zoomTo(tileset).catch(() => undefined)
+      // 自动缩放至 3D Tiles 范围；显式 focusBbox 存在时让位给 focusBbox，不阻塞其余图层加载
+      if (!hasExplicitFocus()) {
+        void viewer.zoomTo(tileset).catch(() => undefined)
+      }
     } catch (err) {
       if (seq !== refreshSeq || unmounted) return
       loadErrors.value.push(
@@ -1149,16 +1233,20 @@ async function refreshSceneLayers() {
   }
 
   if (seq !== refreshSeq || unmounted) return
-  if (!tilesLayers.length) {
-    if (!activeGravityLayer.value && !activeGeologyLayer.value) {
-      const bbox = normalizedBboxForCamera(terrainLayer?.bbox)
-      if (bbox) flyToBbox(bbox)
-      else if (visibleWmsLayers.value.length || visibleWfsLayers.value.length) maybeFitOgcCamera()
-      else resetCamera()
+  // 显式 focusBbox 优先：由 applyPendingFocus / focusBbox watcher 统一负责镜头，
+  // 这里不再执行任何首屏自动适配，避免把镜头从显式范围拉回图层范围。
+  if (!hasExplicitFocus()) {
+    if (!tilesLayers.length) {
+      if (!activeGravityLayer.value && !activeGeologyLayer.value) {
+        const bbox = normalizedBboxForCamera(terrainLayer?.bbox)
+        if (bbox) flyToBbox(bbox)
+        else if (visibleWmsLayers.value.length || visibleWfsLayers.value.length) maybeFitOgcCamera()
+        else resetCamera()
+      }
+      // 有 gravity / geology 图层时：分别由 loadActiveGravity / loadActiveGeology 做相机适配，避免互相覆盖
+    } else if (!firstLoadedTileset && terrainLayer?.bbox) {
+      flyToBbox(terrainLayer.bbox)
     }
-    // 有 gravity / geology 图层时：分别由 loadActiveGravity / loadActiveGeology 做相机适配，避免互相覆盖
-  } else if (!firstLoadedTileset && terrainLayer?.bbox) {
-    flyToBbox(terrainLayer.bbox)
   }
   layerLoading.value = false
 }
@@ -1168,6 +1256,8 @@ async function refreshSceneLayers() {
 // ---------------------------------------------------------------------------
 function maybeFitOgcCamera() {
   if (ogcInitialFitDone || !Cesium || !viewer || viewer.isDestroyed()) return
+  // 显式定位优先：OGC 图层首次加载完成时不自动取景，避免覆盖 focusBbox
+  if (hasExplicitFocus()) return
   if (
     tilesetMap.size > 0 ||
     activeGravityLayer.value ||
@@ -1231,7 +1321,8 @@ function syncWmsImageryLayers() {
     try {
       const url = toAbsoluteUrl(buildTileUrl(layer.slug, layer.styleVersion, layer.serviceUrl))
       const provider = new Cesium.UrlTemplateImageryProvider({
-        url,
+        // 瓦片模板交给带登录 Bearer 的 Resource；Cesium 派生瓦片请求时会保留 ?v 与 Authorization 头
+        url: authResource(url),
         minimumLevel: Math.max(0, layer.minZoom ?? 0),
         maximumLevel: Math.min(22, layer.maxZoom ?? 18),
       })
@@ -1245,6 +1336,17 @@ function syncWmsImageryLayers() {
       loadErrors.value.push(
         `栅格/瓦片图层「${layer.name}」加载失败：${err instanceof Error ? err.message : String(err)}`,
       )
+    }
+  }
+  // 叠加顺序跟随 `layers`：越靠后越靠上。raiseToTop 只调整 imageryLayers 顺序，
+  // 不会重建 provider / 重新请求瓦片；底图始终位于最底层。
+  for (const layer of layers) {
+    const entry = wmsImageryMap.get(String(layer.id))
+    if (!entry) continue
+    try {
+      viewer.imageryLayers.raiseToTop(entry.imageryLayer)
+    } catch {
+      // 图层已被移除时忽略
     }
   }
   loadedWmsCount.value = wmsImageryMap.size
@@ -1263,6 +1365,56 @@ function syncWmsOpacity() {
     entry.imageryLayer.alpha = alpha
   }
   viewer.scene.requestRender()
+}
+
+const WFS_STROKE_COLOR_CSS = '#22d3ee'
+const WFS_FILL_ALPHA = 0.28
+
+function wfsLayerOpacity(layer: WorkbenchLayerItem): number {
+  return typeof layer.opacity === 'number' && Number.isFinite(layer.opacity)
+    ? Math.min(1, Math.max(0, layer.opacity))
+    : 0.9
+}
+
+/**
+ * 把图层透明度实时应用到已加载的 WFS 矢量要素上（不重新拉取数据）：
+ * 面 → 填充材质（基础 alpha 0.28）与轮廓；线 → 线材质；点 → 标记/点颜色（基础 alpha 1）。
+ * 透明度按基础颜色 alpha 等比缩放，重复拖动滑块不会让 alpha 逐次衰减。
+ */
+function applyWfsLayerOpacity(
+  dataSource: import('cesium').GeoJsonDataSource,
+  layer: WorkbenchLayerItem,
+): void {
+  if (!Cesium || !dataSource) return
+  const opacity = wfsLayerOpacity(layer)
+  const baseStroke = Cesium.Color.fromCssColorString(WFS_STROKE_COLOR_CSS)
+  const baseFill = baseStroke.withAlpha(WFS_FILL_ALPHA)
+  for (const entity of dataSource.entities.values) {
+    try {
+      if (entity.polygon) {
+        entity.polygon.material = new Cesium.ColorMaterialProperty(
+          baseFill.withAlpha(WFS_FILL_ALPHA * opacity),
+        )
+        if (entity.polygon.outlineColor !== undefined) {
+          entity.polygon.outlineColor = new Cesium.ConstantProperty(baseStroke.withAlpha(opacity))
+        }
+      }
+      if (entity.polyline) {
+        entity.polyline.material = new Cesium.ColorMaterialProperty(baseStroke.withAlpha(opacity))
+      }
+      if (entity.billboard) {
+        // GeoJsonDataSource 的点要素把 markerColor 直接画进图标画布，这里用白色 + 透明度做整体淡出，
+        // 避免再乘一次主题色导致图标颜色发暗。
+        entity.billboard.color = new Cesium.ConstantProperty(Cesium.Color.WHITE.withAlpha(opacity))
+      }
+      if (entity.point) {
+        entity.point.color = new Cesium.ConstantProperty(baseStroke.withAlpha(opacity))
+      }
+    } catch {
+      // 单个要素样式异常不影响其他要素
+    }
+  }
+  viewer?.scene.requestRender()
 }
 
 async function syncWfsLayers() {
@@ -1298,8 +1450,8 @@ async function syncWfsLayers() {
     }
   }
   loadedWfsCount.value = wfsDataSourceMap.size
-  const strokeColor = Cesium.Color.fromCssColorString('#22d3ee')
-  const fillColor = strokeColor.withAlpha(0.28)
+  const strokeColor = Cesium.Color.fromCssColorString(WFS_STROKE_COLOR_CSS)
+  const fillColor = strokeColor.withAlpha(WFS_FILL_ALPHA)
   for (const layer of layers) {
     if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
     const key = String(layer.id)
@@ -1308,7 +1460,9 @@ async function syncWfsLayers() {
     try {
       const bbox = normalizedBboxForCamera(layer.bbox) ?? [-180, -90, 180, 90]
       const request = buildWfsFeatureRequest(layer, bbox, WFS_PREVIEW_COUNT)
-      const response = await fetch(toAbsoluteUrl(request.url), { signal: controller.signal })
+      const response = await layerFetch(toAbsoluteUrl(request.url), {
+        signal: controller.signal,
+      })
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`)
       }
@@ -1324,6 +1478,8 @@ async function syncWfsLayers() {
       if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
       ;(dataSource as unknown as { __gisWfsLayer?: WorkbenchLayerItem }).__gisWfsLayer = layer
       await viewer.dataSources.add(dataSource)
+      // 首次加载即按图层透明度着色，后续透明度变化由 wfsOpacitySignature watcher 就地刷新
+      applyWfsLayerOpacity(dataSource, layer)
       wfsDataSourceMap.set(key, { dataSource, layer, signature: info.signature })
       loadedWfsCount.value = wfsDataSourceMap.size
     } catch (err) {
@@ -1685,7 +1841,7 @@ async function loadCurrentGravityFrame() {
   try {
     let response: Response
     try {
-      response = await fetch(frameUrl, {
+      response = await layerFetch(frameUrl, {
         signal: controller.signal,
         cache: 'no-store',
         headers: { Accept: 'application/octet-stream' },
@@ -1796,7 +1952,7 @@ async function loadActiveGravity() {
   try {
     let response: Response
     try {
-      response = await fetch(manifestUrl, {
+      response = await layerFetch(manifestUrl, {
         signal: controller.signal,
         cache: 'no-store',
         headers: { Accept: 'application/json' },
@@ -2174,8 +2330,10 @@ function restoreGeologySceneState(): void {
   viewer.scene.requestRender()
 }
 
-function fitGeologyCamera(force = false): void {
+function fitGeologyCamera(force = false, ignoreFocus = false): void {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
+  // 显式定位优先：地质模型首屏自动适配不覆盖 focusBbox
+  if (!ignoreFocus && hasExplicitFocus()) return
   const manifest = geologyManifest.value
   const origin = geologyOrigin
   if (!manifest || !origin) return
@@ -2204,7 +2362,7 @@ async function fetchGeologyJson(
 ): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(url, {
+    response = await layerFetch(url, {
       signal,
       cache: 'no-store',
       headers: { Accept: 'application/json' },
@@ -2651,7 +2809,8 @@ async function loadOneGeologyStratum(
       geologyExplode.value,
     )
     const model = await Cesium.Model.fromGltfAsync({
-      url: rt.manifest.glbUrl,
+      // 地层 GLB 同样可能受网关鉴权保护：传带 Bearer 的 Resource，模型内引用的贴图/缓冲也会继承请求头
+      url: authResource(rt.manifest.glbUrl),
       modelMatrix: buildGeologyModelMatrix(
         Cesium,
         geologyEnuFrame,
@@ -2751,7 +2910,7 @@ async function loadActiveGeology(): Promise<void> {
     }
     if (generation !== geologyGeneration || unmounted) return
 
-    // 样式上下文：图层 styleJson / 管理端方案 / 内置兜底
+    // 样式上下文：直接消费图层 styleJson / 方案库 / 内置兜底
     let context: GeologyRenderContext
     try {
       context = await loadGeologyRenderContext(layer, manifest, controller.signal)
@@ -3592,6 +3751,14 @@ async function initScene() {
   void syncWfsLayers()
   void loadActiveGravity()
   void loadActiveGeology()
+  // focusBbox 可能在 Cesium 就绪前就已传入：watcher 在 ready=false 时无法飞行，
+  // 这里在场景就绪后补做显式定位（并压过刚触发的首屏自动取景）。
+  if (explicitFocusBbox()) {
+    pendingFocusBbox = explicitFocusBbox()
+    void nextTick(() => {
+      if (!unmounted) applyPendingFocus()
+    })
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -3621,13 +3788,31 @@ watch(wmsOpacitySignature, () => {
 watch(wfsLayerSignature, () => {
   if (ready.value) void syncWfsLayers()
 })
+watch(wfsOpacitySignature, () => {
+  if (!ready.value) return
+  // 透明度变化只就地重着色已加载要素，不重新请求 WFS、不重建数据源
+  for (const layer of visibleWfsLayers.value) {
+    const entry = wfsDataSourceMap.get(String(layer.id))
+    if (!entry) continue
+    entry.layer = layer
+    applyWfsLayerOpacity(entry.dataSource, layer)
+  }
+  viewer?.scene.requestRender()
+})
 watch(gravityLayerSignature, () => {
   if (ready.value) void loadActiveGravity()
 })
 watch(
   () => props.focusBbox,
   (bbox) => {
-    if (bbox && ready.value) flyToBbox(bbox)
+    const target = normalizedFocusBbox(bbox)
+    // 场景尚未就绪时先挂起，待 viewer 可用后由 applyPendingFocus 补做
+    pendingFocusBbox = target
+    if (!target || !ready.value) return
+    pendingFocusBbox = null
+    // 显式定位优先于首屏自动取景；后续异步加载完成也不会再覆盖镜头
+    ogcInitialFitDone = true
+    flyToBbox(target)
   },
 )
 watch([gravityColormap, gravityRange], () => {
@@ -3663,7 +3848,8 @@ watch(gravityMode, () => {
   const rendered = renderGravityForCurrentMode()
   if (!rendered) return
   // 模式切换属于明确的用户操作：重新适配相机（3D 倾斜 / 2D 顶视）
-  if (tilesetMap.size === 0) fitGravityCamera(true)
+  // 传入 ignoreFocus=true，避免 focusBbox 存在时用户切换 2D/3D 看不到视角变化
+  if (tilesetMap.size === 0) fitGravityCamera(true, true)
 })
 
 // ---------------------------------------------------------------------------
@@ -3793,6 +3979,7 @@ onBeforeUnmount(() => {
   gravityFrameSeq += 1
   geologyGeneration += 1
   geologyStyleGeneration += 1
+  pendingFocusBbox = null
   abortGravityRequests()
   abortGeologyRequests()
   wfsAbort?.abort()
@@ -4300,7 +4487,7 @@ defineExpose({
             <span class="gis-geology-muted">· {{ geologySchemeSourceLabel }}</span>
           </div>
           <div v-if="geologyUsingFallback" class="gis-geology-warn mt-0.5 text-[10px] leading-relaxed" data-geology-fallback>
-            方案未生效：当前使用内置兜底纯色规则（未登录公开浏览或方案库不可用）。
+            方案未生效：当前使用内置兜底纯色规则（配色方案暂不可用）。
           </div>
           <div v-if="geologyContextNote" class="gis-geology-muted mt-0.5 text-[10px] leading-relaxed">
             {{ geologyContextNote }}

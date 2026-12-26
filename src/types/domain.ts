@@ -247,26 +247,36 @@ export interface SaveLayerRequest {
   folderId?: number | null
 }
 
-export interface OpenGisLayer {
+/**
+ * 控制台内置「图层预览」专用图层视图（GET /api/v1/admin/layers/preview，Bearer）。
+ * 返回全部已启用的公开/私有图层，并直接携带预览所需的 `styleJson` 与逻辑目录信息。
+ */
+export interface GisLayerPreview {
   id: number
+  datasetId: number
   slug: string
   name: string
   category: AssetCategory
   serviceType: ServiceType
-  /** 发布的服务协议/标准版本（V4） */
+  /** 发布的服务协议/标准版本（如 WMS 1.3.0 / WFS 2.0.0） */
   serviceVersion: string
+  visibility: LayerVisibility
+  enabled: boolean
   bbox: BboxTuple | null
   centerLng: number | null
   centerLat: number | null
   centerAlt: number | null
   styleVersion: number
-  /** 公开视图可选携带的样式 JSON（地质图层渲染用于读取 schemeId/displayMode/overrides） */
-  styleJson?: string | null
-  /** 服务类型兼容的预览引擎（控制面下发，优先于本地矩阵） */
-  supportedEngines?: PreviewEngine[]
+  /** 受控样式原始配置 JSON 字符串；控制台内直接消费，不再二次拉取图层详情 */
+  styleJson: string | null
   minZoom: number
   maxZoom: number
   serviceUrl: string
+  /** 服务类型兼容的预览引擎（控制面下发，优先于本地兼容矩阵） */
+  supportedEngines: PreviewEngine[]
+  /** 所属图层逻辑文件夹 ID；null / 0 表示未分类 */
+  folderId: number | null
+  folderName: string | null
 }
 
 export interface GisApiKey {

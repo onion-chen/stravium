@@ -11,7 +11,7 @@ import type { GisFolderTreeNodeView, GisFolderTreeResponse } from '@/types/domai
 import { findFolderPath } from '@/utils/folders'
 
 /**
- * 图层浏览左侧「数据集目录」只读树：
+ * 旧版图层浏览左侧「数据集目录」只读树（保留给历史逻辑；新版图层预览已改为图层目录下拉与目录树分组）：
  * - 固定「全部」「未分类」入口，其余为数据集逻辑文件夹（scope=dataset）；
  * - 选中某个文件夹时由父页面按「该文件夹及子文件夹内的数据集」筛选图层；
  * - 计数表示当前目录下可浏览的图层数量（含子目录），与展示的图层列表口径一致。

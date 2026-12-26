@@ -67,8 +67,8 @@ const narrowViewport =
 const isNarrow = ref(narrowViewport?.matches ?? false)
 /** 侧边栏折叠状态：窄屏默认折叠；用户仍可手动展开 / 收起 */
 const collapsed = ref(isNarrow.value)
-/** 侧边栏「数据集管理」子菜单展开状态：默认展开，点击父项可收起/展开 */
-const expandedKeys = ref<string[]>(['/datasets', '/geo'])
+/** 侧边栏子菜单展开状态：数据集管理 / 地质模型 / 图层服务默认展开，点击父项可收起/展开 */
+const expandedKeys = ref<string[]>(['/datasets', '/geo', '/layers-group'])
 
 function renderIcon(icon: typeof SpeedometerOutline) {
   return () => h(NIcon, null, { default: () => h(icon) })
@@ -105,11 +105,6 @@ const menuOptions: MenuOption[] = [
     label: renderMenuLabel('工作台概览', 'menu-overview'),
     key: '/',
     icon: renderIcon(SpeedometerOutline),
-  },
-  {
-    label: renderMenuLabel('图层浏览', 'menu-explore'),
-    key: '/explore',
-    icon: renderIcon(CompassOutline),
   },
   {
     label: renderMenuLabel('数据集管理', 'menu-datasets'),
@@ -149,9 +144,21 @@ const menuOptions: MenuOption[] = [
     icon: renderIcon(PulseOutline),
   },
   {
-    label: renderMenuLabel('图层与样式', 'menu-layers'),
-    key: '/layers',
+    label: renderMenuLabel('图层服务', 'menu-layers-group'),
+    key: '/layers-group',
     icon: renderIcon(LayersOutline),
+    children: [
+      {
+        label: renderMenuLabel('图层与样式', 'menu-layers'),
+        key: '/layers',
+        icon: renderIcon(LayersOutline),
+      },
+      {
+        label: renderMenuLabel('图层预览', 'menu-layer-preview'),
+        key: '/layers/preview',
+        icon: renderIcon(CompassOutline),
+      },
+    ],
   },
   {
     label: renderMenuLabel('API Key 管理', 'menu-api-keys'),
@@ -168,9 +175,9 @@ const activeKey = computed(() => {
   if (path.startsWith('/geo')) return '/geo/modeling'
   if (path.startsWith('/jobs')) return '/jobs'
   if (path.startsWith('/processing')) return '/processing'
+  if (path === '/layers/preview' || path.startsWith('/layers/preview/')) return '/layers/preview'
   if (path.startsWith('/layers')) return '/layers'
   if (path.startsWith('/api-keys')) return '/api-keys'
-  if (path.startsWith('/explore')) return '/explore'
   return '/'
 })
 
@@ -178,12 +185,22 @@ const pageTitle = computed(() => {
   return (route.meta.title as string) || 'GIS 数据处理控制台'
 })
 
-/** 窄屏下收紧内容区内边距，避免 390px 视口出现横向挤压 */
-const contentStyle = computed(() =>
-  isNarrow.value
-    ? 'padding: 16px 14px; min-height: 100%;'
-    : 'padding: 20px 24px; min-height: 100%;',
+/**
+ * 图层预览页需要撑满顶栏以下视口且由页面自身管理滚动：
+ * 去掉内容区内外边距并锁定高度；其余页面保持原有留白，窄屏收紧内边距。
+ */
+const isPreviewRoute = computed(
+  () => route.path === '/layers/preview' || route.path.startsWith('/layers/preview/'),
 )
+
+const contentStyle = computed(() => {
+  if (isPreviewRoute.value) {
+    return 'padding: 0; height: 100%; min-height: 0; overflow: hidden;'
+  }
+  return isNarrow.value
+    ? 'padding: 16px 14px; min-height: 100%;'
+    : 'padding: 20px 24px; min-height: 100%;'
+})
 
 /** 跨断点切换：进入窄屏自动折叠侧边栏，回到宽屏自动恢复展开 */
 function handleNarrowViewportChange(event: MediaQueryListEvent) {
@@ -200,14 +217,14 @@ watch(
     if (path.startsWith('/geo') && !expandedKeys.value.includes('/geo')) {
       expandedKeys.value = [...expandedKeys.value, '/geo']
     }
+    if (path.startsWith('/layers') && !expandedKeys.value.includes('/layers-group')) {
+      expandedKeys.value = [...expandedKeys.value, '/layers-group']
+    }
   },
 )
 
 function handleMenuSelect(key: string) {
-  if (key === '/explore') {
-    window.open('/explore', '_blank', 'noopener,noreferrer')
-    return
-  }
+  if (key === '/layers-group') return
   router.push(key)
 }
 
@@ -451,7 +468,7 @@ onBeforeUnmount(() => {
                 <span class="guide-menu__item-text">
                   <span class="guide-menu__item-title">重看全局入门指引</span>
                   <span class="guide-menu__item-sub">
-                    工作台 → 图层浏览 → 六类数据集 → 工坊与建模 → 任务 → 图层与样式 → 三服务探针 ·
+                    工作台 → 图层预览 → 六类数据集 → 工坊与建模 → 任务 → 图层服务 → 三服务探针 ·
                     {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
                   </span>
                 </span>
@@ -609,14 +626,19 @@ onBeforeUnmount(() => {
 
       <NLayoutContent
         class="flex-1 tech-canvas relative"
+        :class="isPreviewRoute ? 'min-h-0' : ''"
         :content-style="contentStyle"
         data-tour="page-content"
       >
         <TechAmbientCanvas mode="console" />
-        <div class="relative z-10 min-h-full">
+        <div class="relative z-10" :class="isPreviewRoute ? 'h-full' : 'min-h-full'">
           <RouterView v-slot="{ Component, route: currentRoute }">
             <Transition name="gis-page" mode="out-in">
-              <div :key="currentRoute.path" class="gis-route-stage">
+              <div
+                :key="currentRoute.path"
+                class="gis-route-stage"
+                :class="isPreviewRoute ? 'h-full' : ''"
+              >
                 <component :is="Component" />
               </div>
             </Transition>

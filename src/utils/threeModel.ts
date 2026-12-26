@@ -11,6 +11,7 @@ import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
+import { getLayerAuthHeaderRecord, layerFetch } from '@/utils/layerAuth'
 
 export const THREE_MODEL_FORMATS = ['glb', 'gltf', 'obj', 'fbx', 'stl', 'ply'] as const
 export type ThreeModelFormat = (typeof THREE_MODEL_FORMATS)[number]
@@ -487,6 +488,17 @@ function toPercent(event: ProgressEvent): number | null {
   return null
 }
 
+/**
+ * 为 Three.js Loader 附加当前登录态的 Bearer 请求头。
+ * 仅当本地存在有效登录令牌时附加，否则保持加载器原有行为。
+ */
+function applyLayerAuth(loader: {
+  setRequestHeader: (requestHeader: Record<string, string>) => unknown
+}): void {
+  const headers = getLayerAuthHeaderRecord()
+  if (Object.keys(headers).length > 0) loader.setRequestHeader(headers)
+}
+
 /** 尝试加载 OBJ 同目录同名 .mtl（可选，失败不影响模型主体） */
 async function tryLoadObjMaterials(url: string): Promise<MTLLoader.MaterialCreator | null> {
   try {
@@ -496,6 +508,7 @@ async function tryLoadObjMaterials(url: string): Promise<MTLLoader.MaterialCreat
     target.search = ''
     target.hash = ''
     const loader = new MTLLoader()
+    applyLayerAuth(loader)
     const creator = await loader.loadAsync(target.toString())
     // 注意：MTLLoader.parse 之后 materialsInfo 才有内容，materials 需 preload() 后才创建
     if (!creator || !creator.materialsInfo || Object.keys(creator.materialsInfo).length === 0) {
@@ -516,6 +529,7 @@ async function loadGltf(
   onMainProgress: (percent: number | null) => void,
 ): Promise<{ root: THREE.Object3D; animations: THREE.AnimationClip[] }> {
   const loader = new GLTFLoader()
+  applyLayerAuth(loader)
   const gltf = await loader.loadAsync(url, (event) => {
     const percent = toPercent(event)
     onProgress(percent)
@@ -529,6 +543,7 @@ async function loadFbx(
   onProgress: (percent: number | null) => void,
 ): Promise<{ root: THREE.Object3D; animations: THREE.AnimationClip[] }> {
   const loader = new FBXLoader()
+  applyLayerAuth(loader)
   const object = await loader.loadAsync(url, (event) => onProgress(toPercent(event)))
   const animations = (object as THREE.Group & { animations?: THREE.AnimationClip[] }).animations ?? []
   return { root: object, animations }
@@ -538,7 +553,7 @@ async function loadObj(
   url: string,
 ): Promise<{ root: THREE.Object3D; animations: THREE.AnimationClip[] }> {
   // OBJ 与可选 MTL 并行获取；MTL 失败只是少一层材质，不阻塞模型。
-  const [response, materials] = await Promise.all([fetch(url), tryLoadObjMaterials(url)])
+  const [response, materials] = await Promise.all([layerFetch(url), tryLoadObjMaterials(url)])
   if (!response.ok) {
     throw new Error(
       `fetch for "${url}" responded with ${response.status}: ${response.statusText}`,
@@ -554,7 +569,9 @@ async function loadStl(
   url: string,
   onProgress: (percent: number | null) => void,
 ): Promise<{ root: THREE.Object3D; animations: THREE.AnimationClip[] }> {
-  const geometry = await new STLLoader().loadAsync(url, (event) => onProgress(toPercent(event)))
+  const loader = new STLLoader()
+  applyLayerAuth(loader)
+  const geometry = await loader.loadAsync(url, (event) => onProgress(toPercent(event)))
   const mesh = new THREE.Mesh(geometry, createFallbackMaterial())
   mesh.name = 'STLModel'
   return { root: mesh, animations: [] }
@@ -564,7 +581,9 @@ async function loadPly(
   url: string,
   onProgress: (percent: number | null) => void,
 ): Promise<{ root: THREE.Object3D; animations: THREE.AnimationClip[] }> {
-  const geometry = await new PLYLoader().loadAsync(url, (event) => onProgress(toPercent(event)))
+  const loader = new PLYLoader()
+  applyLayerAuth(loader)
+  const geometry = await loader.loadAsync(url, (event) => onProgress(toPercent(event)))
   const hasVertexColors = Boolean(geometry.getAttribute('color'))
   const mesh = new THREE.Mesh(geometry, createFallbackMaterial({ vertexColors: hasVertexColors }))
   mesh.name = 'PLYModel'

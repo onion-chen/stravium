@@ -681,8 +681,6 @@ export function geologySchemeSourceLabel(source: GeologyContextSource | ''): str
   switch (source) {
     case 'layer':
       return '图层样式'
-    case 'admin':
-      return '管理端图层样式'
     case 'manifest':
       return '清单内联样式'
     case 'api':

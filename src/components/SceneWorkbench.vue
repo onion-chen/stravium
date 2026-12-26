@@ -9,6 +9,7 @@ import { useTheme } from '@/composables/useTheme'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
 import { copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
+import { getLayerAuthHeaderRecord } from '@/utils/layerAuth'
 import { formatFeatureInfoGridTsv } from '@/utils/ogcRequests'
 import type { FeatureInfoFeatureView, FeatureInfoPropertyRow } from '@/utils/ogcRequests'
 import {
@@ -136,6 +137,19 @@ function terrainBaseUrl(layer: WorkbenchLayerItem): string {
   } catch {
     return raw
   }
+}
+
+/**
+ * 为 Cesium 资源请求附加当前登录用户的 Bearer 令牌（地形 layer.json / 3D Tiles tileset.json 与瓦片）。
+ * 有有效登录令牌时返回带 `Authorization` 头的 Resource，Cesium 派生出的子请求会继承该请求头；
+ * 未登录时返回绝对地址字符串，保持原有加载路径。
+ */
+function authResource(url: string): import('cesium').Resource | string {
+  if (!Cesium) throw new Error('Cesium 尚未加载')
+  const absolute = toAbsoluteUrl(url)
+  const headers = getLayerAuthHeaderRecord()
+  if (!headers.Authorization) return absolute
+  return new Cesium.Resource({ url: absolute, headers })
 }
 
 function applySceneTheme() {
@@ -379,7 +393,7 @@ async function refreshSceneLayers() {
     const url = terrainBaseUrl(terrainLayer)
     try {
       if (!url) throw new Error('缺少 terrain layer.json 地址')
-      const provider = await Cesium.CesiumTerrainProvider.fromUrl(url)
+      const provider = await Cesium.CesiumTerrainProvider.fromUrl(authResource(url))
       if (seq !== refreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
       viewer.terrainProvider = provider
       activeTerrainLabel.value = terrainLayer.name
@@ -407,7 +421,7 @@ async function refreshSceneLayers() {
       continue
     }
     try {
-      const tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
+      const tileset = await Cesium.Cesium3DTileset.fromUrl(authResource(url), {
         maximumScreenSpaceError: 16,
       })
       if (seq !== refreshSeq || unmounted || !viewer || viewer.isDestroyed()) {

@@ -18,7 +18,6 @@ import {
   CompassOutline,
   ConstructOutline,
   LayersOutline,
-  OpenOutline,
   PulseOutline,
   RefreshOutline,
 } from '@vicons/ionicons5'
@@ -40,13 +39,13 @@ import { formatDateTime } from '@/utils/format'
 
 /**
  * 工作台概览（/）：
- * - 首屏突出「上传数据 → 数据工坊 → 发布图层 → 地图预览」4 步快速引导，并结合当前数据给出「建议下一步」；
+ * - 首屏突出「上传数据 → 数据工坊 → 发布图层 → 图层预览」4 步快速引导，并结合当前数据给出「建议下一步」；
  * - 将原先 3 张指标卡 + 3 张服务卡 + 快捷入口合并为「核心指标（含服务连通性）」单卡；
  * - 指标、六类资产分布、最近任务统一来自单次 GET /api/v1/admin/overview 聚合请求（不再并发调用
  *   datasets / jobs / layers 列表接口）；服务连通性仍由 /api/v1/ping 探针提供；
  * - 保留骨架屏、刷新、错误/重试与空态：请求失败时指标显示 “—”，分区缺失/畸形时仅降级受影响分区。
  */
-type QuickStepKey = 'upload' | 'processing' | 'publish' | 'explore'
+type QuickStepKey = 'upload' | 'processing' | 'publish' | 'preview'
 
 interface QuickStep {
   key: QuickStepKey
@@ -55,7 +54,6 @@ interface QuickStep {
   desc: string
   meta: string
   to: string
-  external?: boolean
   icon: Component
 }
 
@@ -88,23 +86,15 @@ const QUICK_STEPS: QuickStep[] = [
     icon: LayersOutline,
   },
   {
-    key: 'explore',
+    key: 'preview',
     index: '04',
-    title: '地图预览',
-    desc: '在图层浏览中按数据集目录筛选并叠加查看，支持要素查询与 OpenLayers / Cesium / Three.js 三引擎预览。',
-    meta: '新窗口打开',
-    to: '/explore',
-    external: true,
+    title: '图层预览',
+    desc: '在控制台内按数据类型或目录查找图层，叠加预览并切换 OpenLayers / Cesium / Three.js，支持要素查询与地质样式展示。',
+    meta: '控制台内打开',
+    to: '/layers/preview',
     icon: CompassOutline,
   },
 ]
-
-/** 内部步骤交给 RouterLink 渲染 href；/explore 保持与既有导航一致的新窗口打开 */
-function stepLinkAttrs(step: QuickStep) {
-  return step.external
-    ? { href: step.to, target: '_blank', rel: 'noopener noreferrer' }
-    : { to: step.to }
-}
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -207,13 +197,13 @@ const nextStepKey = computed<QuickStepKey | null>(() => {
   if (ds.total === 0) return 'upload'
   if (ds.ready === 0) return 'processing'
   if (ls.total === 0) return 'publish'
-  return 'explore'
+  return 'preview'
 })
 
 const quickStartHint = computed(() => {
   if (showInitialSkeleton.value) return '正在同步平台数据状态…'
   const step = nextStepKey.value
-  if (!loaded.value || step === null) return '按顺序完成四步，从原始数据到可浏览的公开图层。'
+  if (!loaded.value || step === null) return '按顺序完成四步，从原始数据到可预览的图层。'
   switch (step) {
     case 'upload':
       return '还没有数据集，从上传第一份空间数据开始。'
@@ -225,10 +215,10 @@ const quickStartHint = computed(() => {
     }
     case 'publish':
       return `已有 ${datasetStats.value?.ready ?? 0} 个就绪数据集，可以发布第一个图层了。`
-    case 'explore':
-      return `已有 ${layerStats.value?.total ?? 0} 个图层发布，去地图预览查看效果。`
+    case 'preview':
+      return `已有 ${layerStats.value?.total ?? 0} 个图层发布，去图层预览查看效果。`
     default:
-      return '按顺序完成四步，从原始数据到可浏览的公开图层。'
+      return '按顺序完成四步，从原始数据到可预览的图层。'
   }
 })
 
@@ -383,7 +373,7 @@ onMounted(() => {
           欢迎回来，{{ userName }}
         </h2>
         <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-          从上传数据到地图预览，四步完成一次空间数据上线；下方同步汇总资产、任务与服务状态。
+          从上传数据到图层预览，四步完成一次空间数据上线；下方同步汇总资产、任务与服务状态。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -435,18 +425,17 @@ onMounted(() => {
                 ? 'rgba(251, 191, 36, 0.16)'
                 : step.key === 'publish'
                   ? 'rgba(129, 140, 248, 0.18)'
-                  : step.key === 'explore'
+                  : step.key === 'preview'
                     ? 'rgba(52, 211, 153, 0.16)'
                     : 'rgba(0, 229, 255, 0.18)'
             "
           >
-            <component
-              :is="step.external ? 'a' : RouterLink"
-              v-bind="stepLinkAttrs(step)"
+            <RouterLink
+              :to="step.to"
               class="dash-step"
               :class="[`dash-step--${step.key}`, { 'is-next': nextStepKey === step.key }]"
               :data-quick-step="step.key"
-              :title="step.external ? `${step.title}（新窗口打开）` : `${step.title}：${step.meta}`"
+              :title="`${step.title}：${step.meta}`"
             >
               <span class="dash-step__top">
                 <span class="dash-step__index font-mono-code" aria-hidden="true">{{ step.index }}</span>
@@ -461,11 +450,11 @@ onMounted(() => {
                 <span class="dash-step__meta font-mono-code">{{ step.meta }}</span>
                 <span class="dash-step__go" aria-hidden="true">
                   <NIcon size="15">
-                    <component :is="step.external ? OpenOutline : ArrowForwardOutline" />
+                    <ArrowForwardOutline />
                   </NIcon>
                 </span>
               </span>
-            </component>
+            </RouterLink>
           </SpotlightCard>
         </li>
       </ol>
@@ -683,7 +672,7 @@ onMounted(() => {
           </div>
           <div v-else class="dash-metric__extra">
             <span>
-              公开图层
+              公开服务
               <strong :class="layerStats?.publicCount == null ? 'text-slate-500' : 'text-emerald-300'">
                 {{ displayCount(layerStats?.publicCount) }}
               </strong>
@@ -1084,7 +1073,7 @@ html.light .dash-step.is-next {
   --step-on-accent: #0b1020;
 }
 
-.dash-step--explore {
+.dash-step--preview {
   --step-accent: #34d399;
   --step-soft: rgba(16, 185, 129, 0.13);
   --step-border: rgba(52, 211, 153, 0.4);
@@ -1112,7 +1101,7 @@ html.light .dash-step--publish {
   --step-on-accent: #ffffff;
 }
 
-html.light .dash-step--explore {
+html.light .dash-step--preview {
   --step-accent: #059669;
   --step-soft: #ecfdf5;
   --step-border: #a7f3d0;

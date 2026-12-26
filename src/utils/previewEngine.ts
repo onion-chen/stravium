@@ -135,7 +135,7 @@ export function recommendedPreviewEngine(serviceType?: ServiceType | string | nu
 }
 
 /**
- * 多个公开图层 → 推荐默认引擎：
+ * 多个图层 → 推荐默认引擎：
  * 优先匹配仅能在 3D 引擎呈现的服务（Cesium 专属 → Cesium；Three.js / 地质模型 → Three.js），
  * 否则使用 OpenLayers。手动切换始终可用；切换后的引擎由调用方保存，不会被自动推荐覆盖。
  */

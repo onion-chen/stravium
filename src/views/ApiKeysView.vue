@@ -129,7 +129,8 @@ const tileset = await Cesium.Cesium3DTileset.fromUrl(resource)
 const terrainProvider = await Cesium.CesiumTerrainProvider.fromUrl(resource)`
 
 const rowKey = (row: GisApiKey) => row.id
-const rowProps = (row: GisApiKey) => ({ 'data-apikey-row': String(row.id) })
+const rowProps = (row: GisApiKey) =>
+  ({ 'data-apikey-row': String(row.id) }) as unknown as import('vue').HTMLAttributes
 
 const columns: DataTableColumns<GisApiKey> = [
   {

@@ -11,10 +11,14 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true, title: '登录' },
   },
   {
+    // 旧版匿名入口已下线：保留旧书签重定向到控制台内置「图层预览」，
+    // 由 ConsoleLayout 的 requiresAuth 守卫保护，未登录访问会先跳转登录页。
     path: '/explore',
-    name: 'explore',
-    component: () => import('@/views/ExploreView.vue'),
-    meta: { public: true, title: '图层浏览' },
+    redirect: (to) => ({
+      path: '/layers/preview',
+      query: to.query,
+      hash: to.hash,
+    }),
   },
   {
     path: '/',
@@ -106,6 +110,13 @@ const routes: RouteRecordRaw[] = [
         name: 'layers',
         component: () => import('@/views/LayersView.vue'),
         meta: { title: '图层发布管理' },
+      },
+      {
+        // 必须放在 layers/new 与 layers/:id 之前，避免 /layers/preview 被动态段吞掉
+        path: 'layers/preview',
+        name: 'layer-preview',
+        component: () => import('@/views/LayerPreviewView.vue'),
+        meta: { title: '图层预览' },
       },
       {
         path: 'layers/new',

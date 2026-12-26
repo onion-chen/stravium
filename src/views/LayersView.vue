@@ -17,9 +17,11 @@ import {
 import {
   AddOutline,
   ChevronForwardOutline,
+  CompassOutline,
   CopyOutline,
   CreateOutline,
   CubeOutline,
+  EyeOutline,
   FolderOpenOutline,
   RefreshOutline,
   TrashOutline,
@@ -248,10 +250,29 @@ const columns: DataTableColumns<GisLayer> = [
   {
     title: '操作',
     key: 'actions',
-    width: 306,
+    // 5 个操作（预览 / 3D 预览 / 编辑 / 复制服务地址 / 删除）在 tiny 尺寸下约需 365px，留出少量余量避免换行
+    width: 380,
     fixed: 'right',
     render: (row) =>
       h(NSpace, { size: 'small' }, () => [
+        row.enabled
+          ? h(
+              NButton,
+              {
+                size: 'tiny',
+                secondary: true,
+                type: 'info',
+                title: '在图层预览中查看',
+                'data-layer-preview': String(row.id),
+                onClick: () =>
+                  router.push({ path: '/layers/preview', query: { layer: String(row.id) } }),
+              },
+              {
+                icon: () => h(NIcon, null, { default: () => h(EyeOutline) }),
+                default: () => '预览',
+              },
+            )
+          : null,
         supports3dPreview(row)
           ? h(
               NButton,
@@ -412,6 +433,11 @@ function handleCreateLayer() {
   void router.push('/layers/new')
 }
 
+/** 顶部「图层预览」快捷入口：不带 layer 参数，进入后由用户在目录中勾选叠加。 */
+function handleOpenLayerPreview() {
+  void router.push('/layers/preview')
+}
+
 function openBatchMove() {
   if (selectedCount.value === 0 || batchMoving.value) return
   batchMoveShow.value = true
@@ -514,10 +540,23 @@ onMounted(async () => {
           </NButton>
         </NSpace>
 
-        <NButton type="primary" class="kinetic-sheen" data-tour="layers-create" @click="handleCreateLayer">
-          <template #icon><NIcon><AddOutline /></NIcon></template>
-          新建图层
-        </NButton>
+        <div class="flex flex-wrap items-center gap-2">
+          <NButton
+            secondary
+            type="info"
+            data-layer-preview-entry
+            data-tour="layers-preview"
+            title="进入图层预览"
+            @click="handleOpenLayerPreview"
+          >
+            <template #icon><NIcon><CompassOutline /></NIcon></template>
+            图层预览
+          </NButton>
+          <NButton type="primary" class="kinetic-sheen" data-tour="layers-create" @click="handleCreateLayer">
+            <template #icon><NIcon><AddOutline /></NIcon></template>
+            新建图层
+          </NButton>
+        </div>
       </div>
     </NCard>
 
@@ -609,7 +648,7 @@ onMounted(async () => {
           :data="items"
           :loading="loading"
           :bordered="false"
-          :scroll-x="1400"
+          :scroll-x="1500"
           :row-key="layerRowKey"
           v-model:checked-row-keys="checkedRowKeys"
           size="small"

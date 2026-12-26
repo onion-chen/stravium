@@ -15,8 +15,8 @@ import type { AdminUser } from '@/types/domain'
  * 页面指引持久化（v1.11）
  *
  * 完成态按「版本 + 用户」保存：
- * - console：`gis_console_tour_done_v1_${userKey}`（全局入门指引与各页重点操作共用）
- * - explore：`gis_console_explore_tour_done_v1_${userKey}`（已登录访问 /explore 的轻量指引）
+ * - console：`gis_console_tour_done_v1_${userKey}`（全局入门指引与各页重点操作共用；
+ *   「图层预览」页的重点操作也已并入 console，不再有独立匿名指引）
  *
  * userKey 归一化规则（响应式跟随 authStore.user）：
  * - 优先 `id:${user.id}`（id 为正数/非空字符串时）
@@ -29,7 +29,6 @@ import type { AdminUser } from '@/types/domain'
 
 export const PAGE_GUIDE_STORAGE_PREFIX: Record<GuideId, string> = {
   console: 'gis_console_tour_done_v1_',
-  explore: 'gis_console_explore_tour_done_v1_',
 }
 
 export const PAGE_GUIDE_DEFAULT_AUTO_OPEN_DELAY = 450

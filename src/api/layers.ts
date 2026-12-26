@@ -3,6 +3,7 @@ import type { AxiosRequestConfig } from 'axios'
 import type { PageQuery, PageResult } from '@/types/api'
 import type {
   GisLayer,
+  GisLayerPreview,
   LayerVisibility,
   SaveLayerRequest,
   ServiceType,
@@ -30,6 +31,30 @@ export function listLayers(
 
 /** 语义化别名，与契约文档中的 `fetchLayers` 命名保持一致。 */
 export const fetchLayers = listLayers
+
+/** 控制台内置「图层预览」目录查询参数（GET /api/v1/admin/layers/preview）。 */
+export interface PreviewLayerListQuery {
+  serviceType?: string
+  visibility?: string
+  /** 图层逻辑文件夹 ID；`0` 表示未分类，缺省表示全部目录。 */
+  folderId?: number
+  /** 是否包含子目录图层；控制面默认 `true`。 */
+  includeSubfolders?: boolean
+}
+
+/**
+ * 拉取图层预览目录（Bearer 鉴权，返回已启用的公开与私有图层，含 styleJson / folderId）。
+ * 控制台内不再调用匿名 `/api/v1/open/layers`。
+ */
+export function listPreviewLayers(
+  params: PreviewLayerListQuery = {},
+  config?: AxiosRequestConfig,
+): Promise<GisLayerPreview[]> {
+  return http.get<GisLayerPreview[]>('/api/v1/admin/layers/preview', {
+    ...config,
+    params: { ...config?.params, ...params },
+  })
+}
 
 export function getLayer(id: number, config?: AxiosRequestConfig): Promise<GisLayer> {
   return http.get<GisLayer>(`/api/v1/admin/layers/${id}`, config)

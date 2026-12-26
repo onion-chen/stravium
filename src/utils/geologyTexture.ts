@@ -1,5 +1,6 @@
 import type { GeologyFillMode, GeologyTexture } from '@/types/geology'
 import { isHexColor, normalizeHexColor } from '@/utils/geology'
+import { layerFetch } from '@/utils/layerAuth'
 
 /** 将贴图记录解析为可直接用于 `<img>` / 预览的地址（不访问网络）。 */
 export function resolveGeologyTexturePreviewUrl(
@@ -86,7 +87,11 @@ function absoluteTextureUrl(texture: GeologyTexture): string {
 async function fetchTextureDataUrl(texture: GeologyTexture, signal?: AbortSignal): Promise<string> {
   const url = absoluteTextureUrl(texture)
   if (!url) throw new Error('贴图文件缺失')
-  const response = await fetch(url, { signal, mode: 'cors', credentials: 'omit', cache: 'no-store' })
+  const response = await layerFetch(url, {
+    signal,
+    cache: 'no-store',
+    headers: { Accept: 'image/*' },
+  })
   if (!response.ok) throw new Error(`贴图文件加载失败（HTTP ${response.status}）`)
   const blob = await response.blob()
   if (!blob.size) throw new Error('贴图文件为空')

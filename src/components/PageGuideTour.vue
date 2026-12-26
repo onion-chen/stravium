@@ -145,7 +145,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function queryElement(selector: string | undefined, highlightFrom?: string): HTMLElement | null {
   if (!selector || typeof document === 'undefined') return null
-  let el: Element | null = null
+  let el: HTMLElement | null = null
   try {
     el = document.querySelector(selector)
   } catch {

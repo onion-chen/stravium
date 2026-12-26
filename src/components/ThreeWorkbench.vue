@@ -41,7 +41,7 @@ const props = withDefaults(
     layers?: WorkbenchLayerItem[]
     focusBbox?: BboxTuple | null
     height?: string
-    /** 空态是否显示「切回 OpenLayers」按钮：仅能处理 switch-open-layers 事件的调用方（如 Explore）开启 */
+    /** 空态是否显示「切回 OpenLayers」按钮：仅能处理 switch-open-layers 事件的调用方（如图层预览）开启 */
     showSwitchOpenLayers?: boolean
   }>(),
   {

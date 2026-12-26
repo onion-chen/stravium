@@ -1,5 +1,4 @@
 import type { WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
-import { getLayer } from '@/api/layers'
 import { listAllGeologyTextures, listGeologySchemes } from '@/api/geology'
 import type {
   GeologyLayerOverride,
@@ -9,7 +8,6 @@ import type {
   GeologyStyleConfig,
   GeologyTexture,
 } from '@/types/geology'
-import { hasValidStoredToken } from '@/utils/authStorage'
 import {
   BUILTIN_FALLBACK_RULES,
   DEFAULT_GEOLOGY_STYLE,
@@ -20,7 +18,7 @@ import {
   normalizeGeologyTexture,
 } from '@/utils/geology'
 
-export type GeologyContextSource = 'layer' | 'admin' | 'manifest' | 'api' | 'fallback'
+export type GeologyContextSource = 'layer' | 'manifest' | 'api' | 'fallback'
 
 export interface GeologyRenderContext {
   style: GeologyStyleConfig
@@ -29,9 +27,9 @@ export interface GeologyRenderContext {
   scheme: GeologyScheme | null
   /** 方案规则来源：图层/方案接口/清单内联/内置兜底 */
   source: GeologyContextSource
-  /** 给 UI 的说明（例如匿名公开浏览时使用内置兜底） */
+  /** 给 UI 的说明（例如配色方案暂不可用时使用内置兜底） */
   note: string
-  /** 是否因为未登录 / 接口失败而使用内置纯色兜底 */
+  /** 是否因为方案暂不可用而使用内置纯色兜底 */
   usingFallback: boolean
 }
 
@@ -86,12 +84,16 @@ function mergeTextures(...groups: GeologyTexture[][]): Map<number, GeologyTextur
   return merged
 }
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+}
+
 /**
  * 加载地质图层渲染所需的样式上下文（纯读取，不修改服务端）：
- * 1. 优先 `layer.styleJson`；缺失时（公开图层）在已登录情况下读取管理端图层详情补齐；
- * 2. 优先清单内联方案/规则（如处理器附带）；
- * 3. 已登录时读取方案库与贴图库，解析 schemeId / 默认方案与 textureId；
- * 4. 未登录或接口失败时回退内置「标准地质纯色方案」规则（贴图模式自动降级纯色）。
+ * 1. 优先直接消费 `layer.styleJson`；缺失时读取清单内联样式；
+ * 2. 优先使用清单内联规则（如处理器附带）；
+ * 3. 读取方案库与贴图库，解析 schemeId / 默认方案与 textureId；
+ * 4. 没有任何可用规则时回退内置「标准地质纯色方案」规则（贴图模式自动降级纯色）。
  *
  * 任何失败都不会抛出，渲染层仍可用兜底调色板完成渲染。
  */
@@ -108,71 +110,55 @@ export async function loadGeologyRenderContext(
   let rules: GeologyRule[] = []
   let textures: GeologyTexture[] = extractManifestTextures(manifest)
 
-  // 清单内联样式（仅当图层未携带时采用）
+  // 清单内联样式（仅当图层未携带 styleJson 时采用）
   if (!style) {
     const inline = extractInlineStyle(manifest)
-    if (inline) style = inline
-  }
-
-  const authenticated = hasValidStoredToken()
-
-  // 公开图层视图不含 styleJson：已登录用户可读取管理端图层详情补齐（不泄露给未登录用户）
-  if (!style && authenticated && typeof layer.id === 'number' && Number.isFinite(layer.id)) {
-    try {
-      const detail = await getLayer(layer.id, { silentError: true })
-      const parsed = parseStyleJson(detail.styleJson)
-      if (parsed) {
-        style = parsed
-        styleSource = 'admin'
-      }
-    } catch {
-      // 无权限 / 旧后端 / 网络失败：继续走兜底
+    if (inline) {
+      style = inline
+      styleSource = 'manifest'
     }
   }
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  throwIfAborted(signal)
 
   if (!style) {
     style = { ...DEFAULT_GEOLOGY_STYLE, layerOverrides: {} }
     styleSource = 'manifest'
   }
 
-  // 1) 清单内联规则优先（处理器可把最终生效方案写入 manifest）
+  // 清单内联规则优先（处理器可把最终生效方案写入 manifest）
   const inlineRules = extractInlineRules(manifest)
   if (inlineRules.length > 0) {
     rules = inlineRules
   }
 
-  if (authenticated && (rules.length === 0 || style.schemeId !== null)) {
-    try {
-      const [schemes, textureList] = await Promise.all([
-        listGeologySchemes(),
-        listAllGeologyTextures(),
-      ])
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-      if (textureList.length > 0) textures = textureList
-      if (style.schemeId !== null) {
-        scheme = schemes.find((item) => item.id === style!.schemeId) ?? null
-      }
-      if (!scheme) {
-        scheme = schemes.find((item) => item.isDefault) ?? schemes[0] ?? null
-      }
-      if (rules.length === 0 && scheme) {
-        rules = scheme.rules
-        if (styleSource !== 'admin' && styleSource !== 'layer') styleSource = 'api'
-      }
-    } catch {
-      // 旧后端 / 权限不足 / 网络失败：走内置兜底
+  // 方案库 / 贴图库：控制台始终处于登录态，接口失败时再走内置兜底
+  try {
+    const [schemes, textureList] = await Promise.all([
+      listGeologySchemes(),
+      listAllGeologyTextures(),
+    ])
+    throwIfAborted(signal)
+    if (textureList.length > 0) textures = textureList
+    if (style.schemeId !== null) {
+      scheme = schemes.find((item) => item.id === style!.schemeId) ?? null
     }
+    if (!scheme) {
+      scheme = schemes.find((item) => item.isDefault) ?? schemes[0] ?? null
+    }
+    if (rules.length === 0 && scheme) {
+      rules = scheme.rules
+      if (styleSource !== 'layer') styleSource = 'api'
+    }
+  } catch (caught) {
+    if (caught instanceof Error && caught.name === 'AbortError') throw caught
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    // 旧后端 / 网络失败：继续走内置兜底
   }
 
   if (rules.length === 0) {
     rules = BUILTIN_FALLBACK_RULES
     usingFallback = true
-    if (!authenticated) {
-      note = '未登录公开浏览：已使用内置地质纯色方案兜底；登录控制台后可读取自定义配色与贴图方案。'
-    } else {
-      note = '方案库暂不可用：已使用内置地质纯色方案兜底。'
-    }
+    note = '配色方案暂不可用：已使用内置地质纯色方案兜底。'
   }
 
   return {

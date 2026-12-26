@@ -24,6 +24,7 @@ import type { AssetCategory, BboxTuple, ServiceType } from '@/types/domain'
 import { useTheme } from '@/composables/useTheme'
 import { buildTileUrl, buildWmsEndpointBase, copyText } from '@/utils/format'
 import { formatServiceVersionLabel, normalizeServiceVersion } from '@/utils/gisMeta'
+import { getLayerAuthHeaders, getLayerAuthToken, layerFetch } from '@/utils/layerAuth'
 import {
   EMPTY_FEATURE_MESSAGE,
   WFS_PREVIEW_COUNT,
@@ -64,6 +65,22 @@ export interface WorkbenchLayerItem {
 
 type BasemapMode = 'blank' | 'custom' | 'osm'
 type OverlayKind = 'wms' | 'bbox' | 'wfs' | 'mvt'
+
+/**
+ * 同一图层可能同时产出 bbox 轮廓与业务叠加层（如 WFS）。
+ * 每个图层占 10 个 zIndex 档位，层内偏移都小于 10，保证 `layers` 中靠后的图层的任意叠加层
+ * 都压在前一个图层之上；层内顺序固定为 bbox < wms < mvt < wfs。
+ */
+const OVERLAY_Z_OFFSET: Record<OverlayKind, number> = {
+  bbox: 0,
+  wms: 2,
+  mvt: 3,
+  wfs: 4,
+}
+
+function overlayZIndex(layerIndex: number, kind: OverlayKind): number {
+  return (layerIndex + 1) * 10 + OVERLAY_Z_OFFSET[kind]
+}
 
 interface OverlayEntry {
   kind: OverlayKind
@@ -123,7 +140,7 @@ const props = withDefaults(
   defineProps<{
     layers?: WorkbenchLayerItem[]
     focusBbox?: BboxTuple | null
-    /** 仅用于首次自动取景的显式范围（如 Explore 拉取公开图层后计算的可见图层联合 bbox）；不影响手动定位 / 适配 */
+    /** 仅用于首次自动取景的显式范围（如图层预览页计算的可见图层联合 bbox）；不影响手动定位 / 适配 */
     initialBbox?: BboxTuple | null
     enableFeatureInfo?: boolean
     height?: string
@@ -287,7 +304,7 @@ function resolveInitialLayerBbox(): BboxTuple | null {
   return firstValid
 }
 
-/** 地图容器当前是否有可绘制尺寸（Explore 非 OpenLayers 引擎下为 v-show 隐藏，尺寸为 0） */
+/** 地图容器当前是否有可绘制尺寸（图层预览切换到非 OpenLayers 引擎时为 v-show 隐藏，尺寸为 0） */
 function hasMapLayout(): boolean {
   const element = mapContainer.value
   if (!map || !element) return false
@@ -400,7 +417,7 @@ function handleTileLoadError(name: string, tile: unknown) {
   }
   if (probedTileErrors.has(src)) return
   probedTileErrors.add(src)
-  void fetch(src, { cache: 'no-store' })
+  void layerFetch(src, { cache: 'no-store' })
     .then((response) => {
       if (response.status === 404 || response.status === 204 || response.status === 416) return
       markTileFailed(name)
@@ -442,7 +459,7 @@ function getWmsQuerySource(target: WorkbenchLayerItem, version: string): ImageWM
   return source
 }
 
-function createWmsOverlay(key: string, item: WorkbenchLayerItem, specSignature: string) {
+function createWmsOverlay(key: string, item: WorkbenchLayerItem, specSignature: string, zIndex: number) {
   if (!map) return
   const visible = item.visible !== false
   const opacity = typeof item.opacity === 'number' ? Math.max(0, Math.min(1, item.opacity)) : 0.9
@@ -462,7 +479,32 @@ function createWmsOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
     const image = (tile as unknown as { getImage?: () => HTMLImageElement | null }).getImage?.()
     if (!image) return
     ;(tile as unknown as { __gisTileSrc?: string }).__gisTileSrc = src
-    image.src = src
+    // 无登录态时保持原生图片加载；有登录态时用 fetch 带上 Bearer 拉取私有瓦片二进制，
+    // 再转成 blob URL 交给图片元素，避免私有瓦片被网关以 401 拦截。
+    if (!getLayerAuthToken()) {
+      image.src = src
+      return
+    }
+    let objectUrl: string | null = null
+    const revoke = () => {
+      if (!objectUrl) return
+      URL.revokeObjectURL(objectUrl)
+      objectUrl = null
+    }
+    image.addEventListener('load', revoke, { once: true })
+    image.addEventListener('error', revoke, { once: true })
+    void layerFetch(src)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const blob = await response.blob()
+        objectUrl = URL.createObjectURL(blob)
+        image.src = objectUrl
+      })
+      .catch(() => {
+        // 拉取失败回退到原始地址，让图片元素产生 error 事件，沿用既有的瓦片失败探测与告警
+        revoke()
+        image.src = src
+      })
   })
   source.on('tileloaderror', (event) => {
     handleTileLoadError(item.name, event.tile)
@@ -473,7 +515,7 @@ function createWmsOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
     opacity,
     minZoom: minzoom,
     maxZoom: maxzoom,
-    zIndex: 20,
+    zIndex,
   })
   map.addLayer(layer)
   activeLayerState.set(key, {
@@ -485,9 +527,15 @@ function createWmsOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
   })
 }
 
-function createBboxOverlay(key: string, item: WorkbenchLayerItem, specSignature: string) {
+function createBboxOverlay(
+  key: string,
+  item: WorkbenchLayerItem,
+  specSignature: string,
+  zIndex: number,
+) {
   if (!map || !item.bbox) return
   const visible = item.visible !== false
+  const opacity = typeof item.opacity === 'number' ? Math.max(0, Math.min(1, item.opacity)) : 0.9
   const source = new VectorSource({
     features: [bboxFeature(item.bbox, item.serviceType)],
     wrapX: false,
@@ -495,8 +543,9 @@ function createBboxOverlay(key: string, item: WorkbenchLayerItem, specSignature:
   const layer = new VectorLayer({
     source,
     visible,
+    opacity,
     style: bboxStyleFor(item.serviceType),
-    zIndex: 10,
+    zIndex,
   })
   map.addLayer(layer)
   activeLayerState.set(key, {
@@ -522,18 +571,52 @@ function mvtTileUrlOf(item: WorkbenchLayerItem): string {
  * MVT 矢量瓦片叠加层（v1.5）：通过 OpenLayers VectorTileSource + MVT 格式解析
  * /mvt/{slug}/{z}/{x}/{y}.pbf；样式取服务类型主题色，随深/浅色主题就地刷新。
  */
-function createMvtOverlay(key: string, item: WorkbenchLayerItem, specSignature: string) {
+function createMvtOverlay(key: string, item: WorkbenchLayerItem, specSignature: string, zIndex: number) {
   if (!map) return
   const visible = item.visible !== false
   const opacity = typeof item.opacity === 'number' ? Math.max(0, Math.min(1, item.opacity)) : 0.9
   const minzoom = typeof item.minZoom === 'number' ? Math.max(0, item.minZoom) : 0
   const maxzoom = typeof item.maxZoom === 'number' ? Math.min(24, item.maxZoom) : 22
+  const format = new MVT()
   const source = new VectorTileSource({
-    format: new MVT(),
+    format,
     url: mvtTileUrlOf(item),
     minZoom: minzoom,
     maxZoom: maxzoom,
     wrapX: false,
+  })
+  // MVT 瓦片同样可能来自私有图层：重写加载函数，用 fetch 携带 Bearer 拉取二进制，
+  // 再按瓦片自身的范围/投影用 MVT 格式解析成要素；失败时标记瓦片错误以触发 tileloaderror。
+  source.setTileLoadFunction((tile, url) => {
+    const vectorTile = tile as unknown as {
+      extent?: number[] | null
+      projection?: import('ol/proj/Projection.js').default | null
+      setFeatures?: (features: ReturnType<MVT['readFeatures']>) => void
+      onError?: () => void
+    }
+    // VectorTileSource 会在 load() 前把 extent / projection 写到源瓦片上，先同步取出来，
+    // 避免异步 fetch 返回后瓦片引用状态变化。
+    const extent = vectorTile.extent ?? undefined
+    const projection = vectorTile.projection ?? undefined
+    void (async () => {
+      try {
+        const response = await layerFetch(url, {
+          headers: getLayerAuthHeaders({
+            Accept: 'application/vnd.mapbox-vector-tile, application/octet-stream',
+          }),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const buffer = await response.arrayBuffer()
+        const features = format.readFeatures(buffer, {
+          extent,
+          featureProjection: projection,
+        })
+        if (!vectorTile.setFeatures) throw new Error('当前瓦片不支持写入要素')
+        vectorTile.setFeatures(features)
+      } catch {
+        vectorTile.onError?.()
+      }
+    })()
   })
   source.on('tileloaderror', () => {
     markTileFailed(item.name)
@@ -542,7 +625,7 @@ function createMvtOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
     source,
     visible,
     opacity,
-    zIndex: 26,
+    zIndex,
     declutter: true,
     style: () => {
       const color = bboxColorOf('mvt')
@@ -567,6 +650,7 @@ function createWfsPreviewOverlay(
   item: WorkbenchLayerItem,
   previewUrl: string,
   specSignature: string,
+  zIndex: number,
 ) {
   if (!map) return
   const visible = item.visible !== false
@@ -579,8 +663,8 @@ function createWfsPreviewOverlay(
     format,
     loader: async (_extent, _resolution, _projection, success) => {
       try {
-        const response = await fetch(previewUrl, {
-          headers: { Accept: 'application/geo+json, application/json' },
+        const response = await layerFetch(previewUrl, {
+          headers: getLayerAuthHeaders({ Accept: 'application/geo+json, application/json' }),
         })
         if (!response.ok) {
           success?.([])
@@ -606,7 +690,7 @@ function createWfsPreviewOverlay(
     visible,
     opacity,
     style: wfsPreviewStyle(),
-    zIndex: 30,
+    zIndex,
   })
   map.addLayer(layer)
   activeLayerState.set(key, {
@@ -628,10 +712,13 @@ function syncOverlayLayers() {
     kind: OverlayKind
     item: WorkbenchLayerItem
     signature: string
+    zIndex: number
     previewUrl?: string
   }
   const specs: Spec[] = []
-  for (const item of desired) {
+  for (let layerIndex = 0; layerIndex < desired.length; layerIndex += 1) {
+    const item = desired[layerIndex]
+    if (!item) continue
     const idKey = String(item.id)
     if (item.serviceType === 'wms_wmts') {
       const minzoom = typeof item.minZoom === 'number' ? Math.max(0, item.minZoom) : 0
@@ -642,6 +729,7 @@ function syncOverlayLayers() {
         kind: 'wms',
         item,
         signature: `${tileUrl}|${minzoom}|${maxzoom}`,
+        zIndex: overlayZIndex(layerIndex, 'wms'),
       })
       continue
     }
@@ -654,6 +742,7 @@ function syncOverlayLayers() {
         kind: 'mvt',
         item,
         signature: `${mvtUrl}|${minzoom}|${maxzoom}`,
+        zIndex: overlayZIndex(layerIndex, 'mvt'),
       })
       continue
     }
@@ -663,6 +752,7 @@ function syncOverlayLayers() {
         kind: 'bbox',
         item,
         signature: `${item.serviceType}:${item.bbox.join(',')}`,
+        zIndex: overlayZIndex(layerIndex, 'bbox'),
       })
     }
     if (item.serviceType === 'wfs') {
@@ -677,6 +767,7 @@ function syncOverlayLayers() {
         item,
         signature: preview.url,
         previewUrl: preview.url,
+        zIndex: overlayZIndex(layerIndex, 'wfs'),
       })
     }
   }
@@ -695,23 +786,24 @@ function syncOverlayLayers() {
       removeOverlay(key)
     }
     if (!activeLayerState.has(key)) {
-      if (kind === 'wms') createWmsOverlay(key, item, signature)
-      else if (kind === 'mvt') createMvtOverlay(key, item, signature)
-      else if (kind === 'bbox') createBboxOverlay(key, item, signature)
-      else createWfsPreviewOverlay(key, item, spec.previewUrl || '', signature)
+      if (kind === 'wms') createWmsOverlay(key, item, signature, spec.zIndex)
+      else if (kind === 'mvt') createMvtOverlay(key, item, signature, spec.zIndex)
+      else if (kind === 'bbox') createBboxOverlay(key, item, signature, spec.zIndex)
+      else createWfsPreviewOverlay(key, item, spec.previewUrl || '', signature, spec.zIndex)
       continue
     }
     const entry = activeLayerState.get(key)
     if (!entry) continue
     entry.layer.setVisible(visible)
+    // 每次同步都按 `layers` 当前顺序刷新 zIndex：拖拽排序后无需重建 source 即可即时调整叠加顺序
+    entry.layer.setZIndex(spec.zIndex)
+    // 透明度对 WMS / MVT / WFS / bbox 全部生效，且只更新图层属性、不重建 source
+    entry.layer.setOpacity(opacity)
     if (kind === 'wms') {
-      entry.layer.setOpacity(opacity)
       const minzoom = typeof item.minZoom === 'number' ? Math.max(0, item.minZoom) : 0
       const maxzoom = typeof item.maxZoom === 'number' ? Math.min(24, item.maxZoom) : 22
       entry.layer.setMinZoom(minzoom)
       entry.layer.setMaxZoom(maxzoom)
-    } else if (kind === 'wfs' || kind === 'mvt') {
-      entry.layer.setOpacity(opacity)
     }
   }
 
@@ -792,7 +884,7 @@ function ensureInitialFit(): boolean {
  * 容器尺寸 / 可见性变化后的视口同步（ResizeObserver 与调用方 nextTick 后均可调用）：
  * - 先同步 OL 画布尺寸；
  * - 补做隐藏期间挂起的定位取景（手动定位优先）；
- * - 补做尚未执行的首次自动取景（例如 Explore 默认落在 Cesium / Three.js，随后切回 OpenLayers）。
+ * - 补做尚未执行的首次自动取景（例如图层预览默认落在 Cesium / Three.js，随后切回 OpenLayers）。
  */
 function refreshViewport() {
   if (!syncMapSize()) return
@@ -915,7 +1007,7 @@ async function queryFeatureInfo(coordinate: number[]) {
         isEmpty: true,
       }
       try {
-        const res = await fetch(built.url)
+        const res = await layerFetch(built.url)
         const text = await res.text()
         if (!res.ok) {
           return {
@@ -985,7 +1077,7 @@ async function queryFeatureInfo(coordinate: number[]) {
           rawContent: '',
           content: `无法连接 OGC 查询服务（${
             err instanceof Error && err.message ? err.message : '网络异常'
-          }）。请确认 gis-map-server（8082）已运行。`,
+          }）。请稍后重试，或检查数据服务是否可用。`,
           features: [] as FeatureInfoFeatureView[],
           columns: [] as string[],
           debugOpen: false,
@@ -1209,7 +1301,7 @@ watch(
     const target = normalizeBbox(bbox)
     if (!target) return
     if (!syncMapSize()) {
-      // 地图当前隐藏（Explore 处于 Cesium / Three.js 引擎）：挂起定位，切回 OpenLayers 后补做
+      // 地图当前隐藏（图层预览处于 Cesium / Three.js 引擎）：挂起定位，切回 OpenLayers 后补做
       pendingFocusFit = true
       return
     }
@@ -1276,8 +1368,7 @@ defineExpose({
           <NIcon><WarningOutline /></NIcon>
         </template>
         <div class="text-xs leading-relaxed">
-          部分栅格瓦片加载失败（{{ failedLayerNames.join('、') || '图层' }}）。请检查
-          <span class="font-mono-code">gis-map-server</span> 服务状态，或稍后重试。
+          部分瓦片加载失败（{{ failedLayerNames.join('、') || '图层' }}）。请稍后重试，或检查数据服务是否可用。
         </div>
       </NAlert>
     </div>

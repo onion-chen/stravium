@@ -1,6 +1,6 @@
 # 2026-12 已完成任务归档（gis-console-web）
 
-> 归档日期：2026-12-20。以下任务均已实现并通过验收；当前未完成任务见 [../TASKS.md](../TASKS.md)，稳定契约见 [../前端开发任务与接口契约.md](../前端开发任务与接口契约.md)。
+> 归档日期：2026-12-20（最近更新 2026-12-26）。以下任务均已实现并通过验收；当前未完成任务见 [../TASKS.md](../TASKS.md)，稳定契约见 [../前端开发任务与接口契约.md](../前端开发任务与接口契约.md)。
 
 ## 1. 遗留修复
 
@@ -286,3 +286,69 @@
   - Mock 边界：`service-tree` 500 → 错误态、指定模式保存禁用、全部模式可保存、重试恢复；POST 40001 → 弹窗/名称/选择保留、内联错误、无明文弹窗、不新增密钥；空服务树 → 空态、可切全部服务；mock 页仅预期 500/400 被过滤，其余异常 0。
   - 主题/响应式：浅色 1440 列表与弹窗可读、无页面横向溢出、表单无外层滚动（717/717）；浅色 390 列表/弹窗/树无页面横向溢出，弹窗 374px 在视口内。
 - **说明/边界**：`/open/layers` 的有效密钥未授权 403 属网关行为，本机直连控制面未启动网关验证，已写入指引与契约；后端不存在的文件夹实际返回 404/40401（已按实测记录）。临时资源验收期间与其它并发验证隔离：按名称前缀清理，动态读取 `service-tree` 总数，未硬编码；测试完成后基线已恢复。证据与复跑说明见 `logs/e2e/v113-apikeys/README.md`（该目录被 `.gitignore` 忽略，不提交）。
+
+## 11. v1.14：移除公开地图门户，改造控制台内置「图层预览」并重设计左侧栏（2026-12-26）
+
+> 触发：控制面 `b73d291` 新增 `GET /api/v1/admin/layers/preview`（Bearer）并下发 `docs/TASKS.md` 的 v1.14 与 0.1 待办。本轮完成前端全部内容及鉴权/双视角工作台改造；未改后端业务、地图服务或处理器。
+
+### 11.1 路由、侧栏与联动入口
+
+- [x] **路由**（`src/router/index.ts`）：移除匿名 `/explore` 路由；`/explore` 改为顶层重定向至 `/layers/preview`（保留 query/hash、无 `public` meta，未登录仍被登录守卫拦截至 `/login?redirect=...`）；`ConsoleLayout` 子路由新增 `layers/preview`（`name: 'layer-preview'`、`meta.title: '图层预览'`，置于 `layers/new` 与 `layers/:id` 之前）。
+- [x] **侧栏重组**（`src/layouts/ConsoleLayout.vue`）：移除旧「图层浏览」独立菜单、底部分割线与 `window.open('/explore', '_blank')`；原「图层与样式」升级为父级菜单组「图层服务」（`key: '/layers-group'`），子菜单为「图层与样式」（`/layers`）与「图层预览」（`/layers/preview`）；`expandedKeys` 默认包含 `/layers-group`，进入 `/layers*` 自动展开；`activeKey` 精确匹配预览页，其余 `/layers*` 归「图层与样式」；父级点击不跳转；`data-tour` 改为 `menu-layers-group` / `menu-layers` / `menu-layer-preview`。
+- [x] **满高内容区**：预览路由下 `NLayoutContent` 使用 `padding: 0; height: 100%; min-height: 0; overflow: hidden`，内层与 `.gis-route-stage` 加 `h-full`；其它页面保持原 padding；实测 1920×1080 页面 `top=62`、高 `1018`、无外层滚动。
+- [x] **Dashboard**（`src/views/DashboardView.vue`）：第 04 步改为「图层预览」并控制台内跳转 `/layers/preview`，移除 `external` / `target="_blank"` / `OpenOutline` / `stepLinkAttrs`；样式类改为 `.dash-step--preview`；引导文案去掉「公开图层/地图预览/新窗口」；指标「公开图层」改为「公开服务」。
+- [x] **LayersView**（`src/views/LayersView.vue`）：顶部新增「图层预览」入口（`data-layer-preview-entry`、`data-tour="layers-preview"`）；启用行新增「预览」按钮（`data-layer-preview=<id>`）→ `/layers/preview?layer=<id>`；操作列 380px、`scroll-x=1500`，实测按钮不换行。
+- [x] **页面指引**（`src/config/pageGuides.ts`、`src/composables/usePageGuide.ts`）：`GuideId` 仅保留 `console`，移除 `EXPLORE_GUIDE_STEPS` 与 explore 持久化前缀；全局 `console-preview` 指向 `menu-layer-preview` 并展开 `/layers-group`；新增 `CONSOLE_PAGE_GUIDE_MAP['layer-preview']` 4 步（目录与筛选 / 三引擎与其他引擎图层 / 已叠加管理 / 行内定位、复制与更多）；`resolveConsolePageGuideKey` 先判 `/layers/preview`；`layers` 指引补充预览入口说明。预览页不挂载独立 `PageGuideTour`，统一由顶栏「页面指引」触发。
+
+### 11.2 类型与接口层
+
+- [x] `src/types/domain.ts`：新增 `GisLayerPreview`（含 `category`、`serviceType`、`serviceVersion`、`visibility`、`enabled`、`bbox`、`centerLng/Lat/Alt`、`styleVersion`、`styleJson`、`minZoom/maxZoom`、`serviceUrl`、`supportedEngines`、`folderId/folderName`）；删除已无引用的 `OpenGisLayer`。
+- [x] `src/api/layers.ts`：新增 `PreviewLayerListQuery` 与 `listPreviewLayers(params?)` → `GET /api/v1/admin/layers/preview`，走统一 `http` 自动携带 Bearer；`folderId: 0` 原样保留；支持可选 `silentError` 供页面自行展示错误。
+- [x] 移除 `src/api/openGis.ts`、`src/views/ExploreView.vue`（确认无引用）；控制台不再调用 `/api/v1/open/layers` 或 `/api/v1/admin/layers/{id}` 详情补齐。
+
+### 11.3 图层预览双视角紧凑工作台（`src/views/LayerPreviewView.vue` + `src/utils/layerPreview.ts`）
+
+- [x] **双 Tab**：顶部「图层目录」/「已叠加 (N)」；`N` 为当前引擎已入栈（含暂隐）图层数；`role=tablist/tab`、`aria-selected`；「已叠加」空态承接引导文案（标题/说明/「去图层目录」按钮），画布不再出现旧灰色引导条。
+- [x] **紧凑筛选条**：仅保留搜索框（名称/标识）与筛选行；`NTreeSelect` 目录树下拉（占位「全部目录」、支持「未分类」与多级目录、可清空；无自定义目录时自动隐藏）+「按数据类型分组 / 按目录树」分段视图切换；无任何公开/私有筛选控件。旧的固定「数据集目录（全部/未分类）」面板已删除。
+- [x] **单行高密度条目**：36px/行；默认仅 4 要素：复选框 + 资产类型色标（矢量青/栅格琥珀/地形翠绿/三维靛蓝/重力玫红/地质橙）+ 图层名称 + 极简协议标签（WMS/WFS/MVT/Terrain/3DTiles/Model/Gravity/Geology）；私有图层仅补小锁（`title="私有图层"`），不展示公开/私有文字标签；slug、样式版本、常驻图标全部移除。
+- [x] **Hover / 键盘渐进披露**：行悬停或 `focus-within` 时右侧淡出协议区、淡入「定位」「复制地址」「更多」；定位在 Three.js 或无 bbox 时禁用并说明；复制写入 `toAbsoluteUrl(serviceUrl)` 并 toast；更多气泡展示 标识 slug、版本 `vN`、协议版本与「去编辑样式」→ `/layers/{id}`；气泡开启时保持动作可见。
+- [x] **分组与统计一致**：按数据类型分组使用 矢量数据 / 栅格数据 / 地形数据 / 三维模型 / 重力数据 / 地质模型；目录视图按图层逻辑文件夹分组（含路径/缩进、未分类沉底，缺失目录时回退按 `folderId/folderName`）；分组可折叠；分组计数之和恒等于顶部 `data-preview-stats` 的「当前引擎可用 X」，Y 为当前筛选范围总数（含其它引擎图层）；三引擎按钮计数基于同一筛选范围交叉计数（`countPreviewEngineLayers`）。实测初始 `10 / 12`、搜索「北京」`6 / 7`、子目录 `0 / 1` / `1 / 1`、父目录 `2 / 3`、24 层 mock `24 / 24`。
+- [x] **当前引擎过滤 + 其他引擎折叠**：主列表只展示当前引擎支持图层；不支持的图层沉底收入「其他引擎图层 (N)」折叠区（默认折叠），展开后每条显示资产色标、名称、锁、协议及「切至 OpenLayers / Cesium / Three.js」按钮；一键切换目标引擎、清空该引擎原栈、选中并滚动到目标行、可定位时自动定位（Three.js 跳过地理定位）；即使当前引擎主列表为 0（如目录筛选后仅剩 MVT），其他引擎区仍展示且可跳转。
+- [x] **「已叠加 (N)」管理**：仅列当前引擎入栈图层；支持 HTML5 拖拽排序（行手柄/空白处起拖，名称按钮不误触；首行最上层，传给工作台时反转为底→顶）；点击行名区展开内联透明度滑块（0–1，步进 5%，实时同步 workbench `opacity`）；显隐开关（眼睛，隐藏后保留在栈中并记录 `visible=false`，目录复选框保持勾选）；定位；移出画布；顶部「一键清空」。
+- [x] **侧栏收起与调宽**：右上角「收起侧栏」；收起后地图左上角浮动胶囊「图层 (N)」（N 为当前引擎可用数），点击恢复；右边缘拖拽调宽（默认 360、范围 300–520、键盘 ←/→/Home/End、宽度持久化 `gis_preview_sidebar_width_v1`）；收起态隐藏调宽手柄；窄屏（≤720px）侧栏覆盖画布、不再把地图挤成 0 宽；≥1080p 单屏可见 20 行（24 层 mock，要求 16+）。
+- [x] **三引擎与状态**：默认引擎按 `recommendedEngineForLayers`（本机数据为 Cesium），可手动切换；每引擎独立栈/显隐；Cesium 单选类型 terrain / gravity_field / geology_model 同类型替换；Three.js 下 geology_model 独占舞台、选择 three_model 取消地质模型；Three 地质模型渲染沿用 `GeologyThreeWorkbench`；`?layer=<id>` 直达（兼容 slug）自动选首选引擎、仅选目标、定位并高亮行，监听同页 query 变化；非法 id 不选并提示「未找到指定图层，可能已停用或被删除」。
+- [x] **空栈画布**：Cesium / Three / Geology 仅在当前引擎栈非空时挂载；空栈显示无文案 `.canvas-blank`（深浅主题网格底、圆角、`data-preview-canvas-blank`）；旧 Cesium「当前目录暂无适用于 Cesium 的图层 / 切回 OpenLayers」与 Three 大空态在预览页不再出现；地图区域实测 1320×967（1920×1080）。
+
+### 11.4 私有图层鉴权、直接消费 styleJson、排序与透明度
+
+- [x] 新增 `src/utils/layerAuth.ts`：`getLayerAuthToken` / `getLayerAuthHeaderRecord` / `getLayerAuthHeaders` / `layerFetch`；仅当存在未过期登录态时追加 `Authorization: Bearer <token>`，不覆盖显式 Authorization，不向 `data:`/`blob:` 附加；外部 OSM/自定义底图不走该工具。
+- [x] **OpenLayers**（`MapWorkbench.vue`）：WMS/WMTS 瓦片自定义 `setTileLoadFunction` 用 `layerFetch` 取 blob→objectURL（加载/失败 revoke，失败回退原生以触发既有瓦片错误探测）；MVT 自定义 tile loader 用 `layerFetch` 拉二进制并按瓦片 extent/projection 解析；WFS 预览、WFS 点查、瓦片错误探测均改 `layerFetch`。
+- [x] **Cesium**（`CesiumWorkbench.vue`）：`authResource()` 为 terrain、3D Tiles、WMS `UrlTemplateImageryProvider`、地质 GLB `Model.fromGltfAsync` 提供带 Authorization 的 `Cesium.Resource`（子请求继承 headers，保留 `{z}/{x}/{y}` 与 `?v=`）；WFS 预览、重力 manifest/frame、地质 manifest/钻孔 JSON 全部 `layerFetch`。
+- [x] **Three / 地质 / 模型**：`GeologyThreeWorkbench.vue` JSON 改 `layerFetch`、GLTFLoader 设置 `requestHeader`；`geologyTexture.ts` 贴图下载改 `layerFetch`；`threeModel.ts` GLTF/FBX/MTL/STL/PLY 设置请求头、OBJ 主文件改 `layerFetch`；`SceneWorkbench.vue` terrain/3D Tiles 改带鉴权 Resource。
+- [x] **直接消费 `styleJson`**（`geologyRenderContext.ts`）：移除 `getLayer(id)` 二次拉取、`hasValidStoredToken` 门控与匿名纯色降级；流程为直接解析 `layer.styleJson` → 缺失时清单内联样式/默认样式；方案库与贴图库始终尝试（axios 自带 Bearer，失败兜底）；仅无任何规则时用内置纯色规则并提示「配色方案暂不可用」；`GeologyContextSource` 去掉 `'admin'`，`geologySchemeSourceLabel` 同步移除；Cesium 旧「未登录公开浏览或方案库不可用」文案改为「配色方案暂不可用」。
+- [x] **叠加顺序**：`MapWorkbench` 以 `layers` 索引计算 zIndex（同层 bbox < WMS < MVT < WFS，后一图层任意子层高于前一图层），重排只 `setZIndex` 不重建 source；`CesiumWorkbench` 将顺序纳入 WMS 签名并 `imageryLayers.raiseToTop`（底图保持最底，不重建 provider）；WFS 实体按 `layers` 顺序加载。
+- [x] **透明度实时生效**：OL WMS/MVT/WFS/bbox 全部支持 `opacity` 热更新（bbox 新增）；Cesium WMS alpha 保持实时；Cesium WFS 新增 `wfsOpacitySignature` + `applyWfsLayerOpacity` 就地调整面填充/轮廓/线/点/公告板 alpha，不重拉要素。
+- [x] **Cesium 显式定位**：新增 `normalizedFocusBbox` / `pendingFocusBbox` / `applyPendingFocus`；`focusBbox` 在场景就绪前挂起，就绪后 nextTick 应用；显式定位优先于 terrain/3D Tiles/WMS/WFS/重力/地质/fallback 的自动取景；用户主动重置视角/切换重力 2D/3D 仍可覆盖。
+- [x] **文案清理**：预览页及工作台相关旧「公开地图 / 公开图层 / 未登录公开浏览」文案清零；MapWorkbench 瓦片错误与要素查询错误去掉 `gis-map-server` 内部服务名；`ExploreView`、`EXPLORE_GUIDE_STEPS`、独立 PageGuideTour 全部移除。
+
+### 11.5 验收与证据
+
+- **构建/类型**：`corepack pnpm build`（prebuild copy cesium → `vue-tsc --noEmit` → Vite）exit 0，18.82s（最终代码）；产物新增 `LayerPreviewView-*.js` 约 40.8 kB / gzip 13.9 kB，`MapWorkbench` 412.84 kB，Cesium 异步 5,034.58 kB，仅有既有大 chunk 提示；`vue-tsc -p tsconfig.app.json --noEmit` **exit 0**（一并修复 PageGuideTour / ApiKeysView / CesiumWorkbench 三处既有类型错误）。构建日志与 QA 脚本已在验收后清理（`logs/` 本就忽略、不提交）。
+- **路由/守卫/导航/指引（Playwright + 真实后端，21/21）**：未登录 `/layers/preview` → `/login?redirect=/layers/preview`、`/explore?layer=55` → `/login?redirect=/layers/preview?layer=55`；菜单「图层服务」默认展开且含两子项、无「图层浏览」；Dashboard 04 为 `<a href="/layers/preview">` 无 `_blank`；LayersView 顶部/行内预览按钮 10 个启用行全有并正确带 `?layer=`；预览 4 步页指引真实打开（`data-guide-total=4`）；无页面 JS 异常。
+- **预览交互（26/26）**：目录 10 行 36px、分组计数与 `10 / 12` 一致、私有锁仅 56/58/61/63；无公开/私有筛选控件；请求仅 `/admin/layers/preview` 与 `/admin/folders/tree?scope=layer`（无 `/open/layers`、无图层详情、无 datasets）；Hover 操作/复制剪贴板/更多气泡（标识、版本、去编辑样式）；子目录仅 MVT 时 `0 / 1` 空态 + 其他引擎 `(1)` + 切至 OpenLayers 自动勾选并定位（116.3715,39.928）；搜索、目录视图、目录树筛选；收起后胶囊「图层 (10)」位于地图左上；拖拽调宽 360→440、上限夹紧 520；清空后空态与复选框复位。
+- **引擎与鉴权（26/26）**：
+  - Cesium 同时叠 7 层（WMS/WFS/terrain/3D Tiles/gravity/geology）并渲染 canvas；1140 个图层资源请求（`/tiles` 1126、`/ogc` 1、`/terrain` 2、`/3dtiles` 1、`/gravity` 2、`/geology` 6）全部携带 `Authorization: Bearer <token>`，0 页面错误；无旧空态/引导。
+  - `?layer=63` → Three.js 仅选 63；`/geology/63/manifest.json`、4 个地层 `.glb`、`boreholes.json` 均携带 Bearer；方案库成功（4/4 地层、6 钻孔、无 `data-geology-fallback`），canvas 正常；不调用图层详情。
+  - `?layer=55` → OpenLayers 仅选 55 并定位 116.3715,39.928；追加 58/56/57 后 117 个 `/tiles` `/ogc` `/mvt` 请求全部 Bearer；MVT 404 来自本机地图服务暂未出 MVT 瓦片（既有环境，不影响鉴权/错误告警）。
+  - `?layer=60` → Three 单体模型，`/models/three/...glb` 带 Bearer 并渲染；非法 `?layer=99999` → 0 栈 + 提示；登录后 `/explore?layer=55` → `/layers/preview?layer=55` 正确选中并定位。
+- **布局/主题/密度（8/8）**：1920×1080 深色：页面 1018 高、canvas 967 高、侧栏 360px；24 层 mock 可见 20 行（要求 16+）、行高 36px、6 组计数和 24；无自定义目录时目录下拉隐藏；浅色主题真实切图，选 2 个 WMS 后地图定位正确、无横向溢出；390×844 无横向溢出，侧栏覆盖 326px、地图同宽可收起查看。截图保留在 `logs/qa/`（`final-*.png` 为恢复基线数据后的最终态；`preview-*.png` 为临时目录/私有图层夹具下的验收态；均被 `.gitignore` 忽略）。
+- **真实环境与清理**：控制面以最新已提交 `b73d291` 重新打包并在 8081 运行（仅本地构建，无后端代码改动）；验收临时创建 `__qa_preview_dir` / `__qa_child_dir` 图层目录，将 55/56/57 迁入并将 56/58/60/61/63 临时设为 private；验收后已全部迁回/删除并恢复 public，基线为 12 图层全部 public、图层目录 0 个。临时 token/captcha/QA 脚本已清理。
+
+### 11.6 说明与遗留
+
+- **MVT 404**：本机 `gis-map-server` 对 `/mvt/demo-vector-mvt/...pbf` 返回 404（既有环境/数据能力），前端仍按私有鉴权加载并显示既有瓦片失败告警；不阻塞预览与验收。
+- **Cesium 全叠请求量**：同时叠加 7 层（含 5 个 WMS）时 Cesium 会请求大量瓦片（本次 14s 内约 1100+ 次，全部带 Bearer），属多图层叠加下的预期负载；实际单层/少量叠加正常。
+- **MTL/FBX 外链贴图**：Three 0.188 的 MTLLoader/FBXLoader 内部 `TextureLoader` 使用 `<img>`，无法附加 Authorization；GLTF（FileLoader/ImageBitmapLoader）与 `.glb` 主文件、OBJ 主文件、MTL 主文件已鉴权。如后续私有模型使用 FBX/MTL 外链贴图，需要扩展为预取 blob 或自定义 LoadingManager。
+- **全隐藏的非空栈**：当前显隐与入栈分离；若用户把栈内全部图层点眼睛隐藏，Cesium/Three 仍挂载（无旧左上引导条），Three 可能显示工作台自身空态；栈为空时统一显示干净占位。后续如需可再统一工作台级空态。
+- **移动端**：≤720px 侧栏以覆盖层呈现，地图宽度不再被挤为 0；首屏看到的是目录面板，可点收起按钮查看地图；无需横向滚动。
+- **工作台注释**：MapWorkbench/CesiumWorkbench/ThreeWorkbench 若干历史注释仍写 `Explore`；`DatasetDirectoryTree.vue` 为旧只读组件（新预览页不再使用），未在本轮清理。

@@ -3,18 +3,19 @@
  *
  * 约定：
  * - 目标优先使用稳定的 `data-tour="..."` 属性定位；缺失/不可见时 PageGuideTour 自动回退居中卡片。
- * - `guideId` 仅有两类：`console`（控制台全局入门与各页重点操作）与 `explore`（图层浏览轻量指引），
- *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}` / `gis_console_explore_tour_done_v1_${userKey}`。
+ * - `guideId` 仅有 `console` 一类（控制台全局入门与各页重点操作，含「图层预览」重点操作），
+ *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}`。
  * - 控制台侧栏菜单的 `data-tour`：`menu-overview`、`menu-datasets`、`menu-dataset-{category}`（六类）、
  *   `menu-processing`、`menu-geology`、`menu-geology-modeling`、`menu-geology-styles`、`menu-jobs`、
- *   `menu-layers`、`menu-api-keys`、`menu-explore`。
+ *   `menu-layers-group`（图层服务父级）、`menu-layers`（图层与样式）、`menu-layer-preview`（图层预览）、
+ *   `menu-api-keys`。
  * - 顶栏/内容区：`topbar-guide`、`topbar-theme`、`topbar-health`、`topbar-user`、`topbar-actions`、`page-content`。
- * - Explore 侧：`explore-layer-panel`、`explore-layer-list`、`explore-engine-bar`、`explore-locate`、
- *   `explore-copy-service`、`explore-layer-item`（后两者为图层卡片内按钮/卡片，供逐层定位）。
+ * - 图层预览（/layers/preview）：`preview-layer-panel`、`preview-engine-bar`、`preview-stack-tab`、
+ *   `preview-layer-item`；同时保留 `data-preview-*` 作为兼容后备选择器。
  */
 
 /** 指引家族：决定持久化 key 前缀与门控。 */
-export type GuideId = 'console' | 'explore'
+export type GuideId = 'console'
 
 /** 触发关闭的来源（PageGuideTour `close` 事件参数）。 */
 export type GuideCloseReason = 'button' | 'esc' | 'skip'
@@ -82,20 +83,20 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     reveal: { sidebar: true },
   },
   {
-    id: 'console-explore',
-    title: '图层浏览',
+    id: 'console-preview',
+    title: '图层预览',
     description:
-      '「图层浏览」会在新标签页打开 /explore：可先按左侧「数据集目录」筛选图层，再按需勾选公开且启用的图层预览，切换 OpenLayers / Cesium / Three.js 三引擎，并可定位到图层范围或复制服务地址。',
-    target: '[data-tour="menu-explore"]',
+      '「图层服务 → 图层预览」在控制台内打开：可切换「图层目录 / 已叠加」，按类型或目录查找图层，勾选叠加当前引擎可用图层；点击行内「定位 / 复制地址 / 更多」，并在「已叠加」中调整顺序、透明度和显隐。',
+    target: '[data-tour="menu-layer-preview"]',
     highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true },
-    hint: '从菜单点击会在新标签页打开，不影响当前控制台。',
+    reveal: { sidebar: true, expandedKeys: ['/layers-group'] },
+    hint: '直接在当前控制台内切换，不会打断手头工作。',
   },
   {
     id: 'console-datasets',
     title: '六类数据集管理',
     description:
-      '「数据集管理」按资产类型分为矢量、栅格影像、栅格地形、三维模型、重力数据、地质模型六个独立页面，各自支持上传、检索、元数据查看与后续处理入口。',
+      '「数据集管理」按资产类型分为矢量、栅格数据、地形数据、三维模型、重力数据、地质模型六个独立页面，各自支持上传、检索、元数据查看与后续处理入口。',
     target: '[data-tour="menu-datasets"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true, expandedKeys: ['/datasets'] },
@@ -122,12 +123,12 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
   },
   {
     id: 'console-layers',
-    title: '图层与样式发布',
+    title: '图层服务：图层与样式 / 图层预览',
     description:
-      '在「图层与样式」中把就绪的数据集发布为 WMS/WMTS、WFS、MVT、地形、3D Tiles 等服务，统一管理样式版本、可见性与启停；API Key 管理可为私有服务签发访问密钥。',
+      '「图层服务」下分两个入口：「图层与样式」把就绪的数据集发布为 WMS/WMTS、WFS、MVT、地形、3D Tiles 等服务并管理样式版本、可见性与启停；「图层预览」在控制台内把已启用图层叠加到 OpenLayers / Cesium / Three.js 画布。',
     target: '[data-tour="menu-layers"]',
     highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true },
+    reveal: { sidebar: true, expandedKeys: ['/layers-group'] },
   },
   {
     id: 'console-health',
@@ -148,6 +149,7 @@ export type ConsolePageGuideKey =
   | 'geology'
   | 'jobs'
   | 'layers'
+  | 'layer-preview'
   | 'api-keys'
 
 export interface ConsolePageGuide {
@@ -158,7 +160,7 @@ export interface ConsolePageGuide {
   steps: GuideStep[]
 }
 
-/** 控制台重点页面上下文指引：dashboard / datasets / processing / geology / jobs / layers / api-keys。 */
+/** 控制台重点页面上下文指引：dashboard / datasets / processing / geology / jobs / layers / layer-preview / api-keys。 */
 export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuide> = {
   dashboard: {
     key: 'dashboard',
@@ -318,7 +320,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'layers-toolbar',
         title: '筛选与发布入口',
         description:
-          '按服务类型、可见性与启停状态筛选已发布图层，并刷新列表；右上角「新建图层」进入发布编辑器。',
+          '按服务类型、可见性与启停状态筛选已发布图层，并刷新列表；右上角「图层预览」进入控制台内置预览页（列表行内「预览」会带上当前图层自动选中定位），「新建图层」进入发布编辑器。',
         target: '[data-tour="layers-toolbar"]',
       },
       {
@@ -333,8 +335,50 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'layers-list',
         title: '图层列表与服务状态',
         description:
-          '列表展示图层名称、slug、服务类型、关联数据集、样式版本、缩放层级、可见性与启停状态，行内可编辑、启停或删除图层。',
+          '列表展示图层名称、slug、服务类型、关联数据集、样式版本、缩放层级、可见性与启停状态；行内可预览（仅启用图层）、3D 预览、编辑、复制服务地址、启停或删除图层。',
         target: '[data-tour="layers-list"]',
+      },
+    ],
+  },
+  'layer-preview': {
+    key: 'layer-preview',
+    title: '图层预览',
+    steps: [
+      {
+        id: 'preview-layer-panel',
+        title: '目录与筛选',
+        description:
+          '左侧栏顶部可在「图层目录 / 已叠加」之间切换；「图层目录」提供搜索、按目录树下拉筛选（存在自定义目录时显示）以及「按数据类型分组 / 按目录树」视图切换，不按公开或私有筛选，私有图层只以小锁图标提示。侧栏可收起为地图左上角的「图层 (N)」按钮，也可拖拽右边缘调整宽度。',
+        target: '[data-tour="preview-layer-panel"]',
+        fallbackTargets: ['[data-preview-layer-panel]'],
+      },
+      {
+        id: 'preview-engine',
+        title: '切换预览引擎',
+        description:
+          '画布上方可切换 OpenLayers / Cesium / Three.js 预览引擎，按钮后的数量表示当前引擎可用的图层数；主列表只展示当前引擎可用的图层，其余图层收在底部「其他引擎图层」折叠区，展开后可一键切换引擎并勾选定位。',
+        target: '[data-tour="preview-engine-bar"]',
+        fallbackTargets: ['[data-preview-engine-bar]'],
+        padding: 6,
+      },
+      {
+        id: 'preview-stack',
+        title: '管理已叠加图层',
+        description:
+          '切到「已叠加」可集中管理当前引擎已勾选的图层：拖拽条目调整叠加顺序，点击条目展开内联透明度滑块，用显隐开关控制显示，也可定位、移出画布或一键清空。',
+        target: '[data-tour="preview-stack-tab"]',
+        fallbackTargets: ['[data-tour="preview-layer-panel"]', '[data-preview-layer-panel]'],
+        padding: 6,
+      },
+      {
+        id: 'preview-layer-actions',
+        title: 'Hover 图层行操作',
+        description:
+          '在「图层目录」中悬停或聚焦某个图层行，右侧会渐进显示「定位 / 复制地址 / 更多」：定位可缩放到图层范围，复制地址可粘贴到 QGIS / ArcGIS 等客户端，「更多」中可查看服务标识与样式版本，或直接去编辑样式；私有图层仅以小锁图标轻提示。',
+        target: '[data-tour="preview-layer-item"]',
+        fallbackTargets: ['[data-tour="preview-layer-panel"]', '[data-preview-layer-panel]'],
+        padding: 5,
+        hint: 'Three.js 预览按模型范围自动居中，不支持地理坐标定位。',
       },
     ],
   },
@@ -379,6 +423,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
 /**
  * 根据控制台路由解析当前页面的上下文指引 key。
  * 仅覆盖有稳定 data-tour 锚点的重点页面；/geo/styles、/layers/new、/layers/:id 等返回 null（仅提供全局指引）。
+ * 注意：/layers/preview 必须先于 /layers 判断，且不能被 /layers* 通配吞掉。
  */
 export function resolveConsolePageGuideKey(path: string): ConsolePageGuideKey | null {
   if (!path) return null
@@ -387,6 +432,7 @@ export function resolveConsolePageGuideKey(path: string): ConsolePageGuideKey | 
   if (cleanPath === '/processing' || cleanPath.startsWith('/processing/')) return 'processing'
   if (cleanPath === '/geo/modeling' || cleanPath.startsWith('/geo/modeling/')) return 'geology'
   if (cleanPath === '/jobs' || cleanPath.startsWith('/jobs/')) return 'jobs'
+  if (cleanPath === '/layers/preview' || cleanPath === '/layers/preview/') return 'layer-preview'
   if (cleanPath === '/layers' || cleanPath === '/layers/') return 'layers'
   if (cleanPath === '/api-keys' || cleanPath.startsWith('/api-keys/')) return 'api-keys'
   if (cleanPath.startsWith('/datasets')) return 'datasets'
@@ -399,50 +445,3 @@ export function resolveConsolePageGuide(path: string): ConsolePageGuide | null {
   if (!key) return null
   return CONSOLE_PAGE_GUIDE_MAP[key] ?? null
 }
-
-/**
- * Explore（图层浏览）轻量指引：左侧按需勾选图层 → 三引擎切换 → 定位 → 复制服务地址。
- * ExploreView 需补充的 data-tour：
- * - aside 数据集目录与图层列表：`explore-layer-panel`
- * - 引擎切换条容器：`explore-engine-bar`（已有 `data-explore-engine-bar` 作为后备）
- * - 图层卡片的定位按钮：`explore-locate`（v-for 内可重复，querySelector 取首个）
- * - 图层卡片的复制服务地址按钮：`explore-copy-service`（v-for 内可重复）
- * - 可选：图层卡片容器 `explore-layer-item`、图层列表容器 `explore-layer-list`（兜底高亮）
- */
-export const EXPLORE_GUIDE_STEPS: GuideStep[] = [
-  {
-    id: 'explore-layer-panel',
-    title: '左侧选择目录并勾选图层',
-    description:
-      '可先在左侧「数据集目录」选择数据所在目录，再在「图层列表」里勾选需要的图层；图层默认不自动叠加，避免首次打开就加载大量数据。也可以用搜索、仅看当前引擎或「全部显示/全部隐藏」快速定位。',
-    target: '[data-tour="explore-layer-panel"]',
-    fallbackTargets: ['[data-tour="explore-layer-list"]', '[data-explore-layer-panel]'],
-  },
-  {
-    id: 'explore-engine',
-    title: '三引擎切换',
-    description:
-      '在画布上方切换 OpenLayers / Cesium / Three.js 预览引擎，按钮后的数量表示当前引擎可用图层数；图层不支持当前引擎时，可在图层卡片内点击「切至对应引擎」跳转勾选。',
-    target: '[data-tour="explore-engine-bar"]',
-    fallbackTargets: ['[data-explore-engine-bar]'],
-    padding: 6,
-  },
-  {
-    id: 'explore-locate',
-    title: '定位到图层范围',
-    description:
-      '勾选图层后，点击图层卡片右侧的定位按钮即可缩放到该图层范围；Three.js 模式按模型包围盒自动居中，不支持地理坐标定位。',
-    target: '[data-tour="explore-locate"]',
-    fallbackTargets: ['[data-tour="explore-layer-item"]', '[data-tour="explore-layer-panel"]'],
-    padding: 5,
-  },
-  {
-    id: 'explore-copy-service',
-    title: '复制服务地址',
-    description:
-      '点击「复制服务地址」把当前图层的服务 URL 复制到剪贴板，可直接粘贴到 QGIS / ArcGIS 等外部客户端；访问私有图层时请求需携带 API Key。',
-    target: '[data-tour="explore-copy-service"]',
-    fallbackTargets: ['[data-tour="explore-layer-item"]', '[data-tour="explore-layer-panel"]'],
-    padding: 5,
-  },
-]

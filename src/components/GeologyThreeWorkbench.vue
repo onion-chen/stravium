@@ -4,7 +4,7 @@
  *
  * - 仅消费 visible !== false && serviceType === 'geology_model' 的图层；
  * - manifest.json → 分层 GLB（本地 ENU / glTF Y-up 原点加载，不做自动居中）；
- * - 样式上下文复用 loadGeologyRenderContext（图层 styleJson / 管理端方案 / 内置兜底）；
+ * - 样式上下文复用 loadGeologyRenderContext（图层 styleJson / 方案库 / 内置兜底）；
  * - 支持 scheme / solid 切换、单层显隐与透明度、分层剥离、Z-Scale、3D 钻孔柱；
  * - 贴图按方案 / 覆盖项异步准备，失败自动降级为纯色并记录告警，不重载 GLB；
  * - 点击（pointerdown → pointerup 位移 ≤ 5px）射线拾取：优先钻孔柱，其次地层；
@@ -43,6 +43,7 @@ import {
   type GeologyRenderContext,
 } from '@/utils/geologyRenderContext'
 import { prepareGeologyTextureUrl } from '@/utils/geologyTexture'
+import { getLayerAuthHeaderRecord, layerFetch } from '@/utils/layerAuth'
 import { computeCameraFit, disposeObject3D, niceGridSize } from '@/utils/threeModel'
 import {
   buildGeologyBoreholeSegments,
@@ -2003,7 +2004,7 @@ async function fetchJsonResource(
   const label = kind === 'manifest' ? '地质模型清单' : '钻孔数据'
   let response: Response
   try {
-    response = await fetch(url, {
+    response = await layerFetch(url, {
       signal,
       cache: 'no-store',
       headers: { Accept: 'application/json' },
@@ -2285,7 +2286,10 @@ async function loadStratum(order: number, seq: number): Promise<void> {
 
   let root: THREE.Object3D
   try {
-    const gltf = await new GLTFLoader().loadAsync(row.glbUrl)
+    const loader = new GLTFLoader()
+    const headers = getLayerAuthHeaderRecord()
+    if (Object.keys(headers).length) loader.setRequestHeader(headers)
+    const gltf = await loader.loadAsync(row.glbUrl)
     root = gltf.scene
   } catch (caught) {
     if (isStale(seq)) return
