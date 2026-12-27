@@ -12,6 +12,7 @@ import com.gis.console.controller.admin.GeologyTextureController;
 import com.gis.console.controller.admin.JobController;
 import com.gis.console.controller.admin.LayerController;
 import com.gis.console.controller.admin.OverviewController;
+import com.gis.console.controller.admin.ToolboxController;
 import com.gis.console.controller.auth.AuthController;
 import com.gis.console.controller.internal.InternalLayerAuthController;
 import com.gis.console.controller.open.OpenCatalogController;
@@ -35,6 +36,9 @@ import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
+import com.gis.console.entity.gis.dto.ToolboxJobCreateRequest;
+import com.gis.console.entity.gis.dto.ToolboxMkdirRequest;
+import com.gis.console.entity.gis.dto.ToolboxSettingUpdateRequest;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
@@ -146,6 +150,7 @@ class OpenApiConfigTest {
             JobController.class,
             LayerController.class,
             OverviewController.class,
+            ToolboxController.class,
             AuthController.class,
             InternalLayerAuthController.class,
             OpenCatalogController.class,
@@ -198,7 +203,10 @@ class OpenApiConfigTest {
             GisJobCreateRequest.class,
             GisLayerSaveRequest.class,
             GisPresignUploadRequest.class,
-            GisStyleConfig.class);
+            GisStyleConfig.class,
+            ToolboxJobCreateRequest.class,
+            ToolboxMkdirRequest.class,
+            ToolboxSettingUpdateRequest.class);
 
     List<String> missing = new ArrayList<>();
     for (Class<?> dto : dtos) {

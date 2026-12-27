@@ -30,6 +30,12 @@ public class GisJob {
   private String errorMessage;
   private String traceId;
   private String idempotencyKey;
+  private String taskName;
+  private String outputDir;
+
+  @TableField(typeHandler = PgJsonbTypeHandler.class)
+  private String resultJson;
+
   private OffsetDateTime startedAt;
   private OffsetDateTime finishedAt;
   private OffsetDateTime createdAt;
@@ -145,6 +151,30 @@ public class GisJob {
 
   public void setIdempotencyKey(String idempotencyKey) {
     this.idempotencyKey = idempotencyKey;
+  }
+
+  public String getTaskName() {
+    return taskName;
+  }
+
+  public void setTaskName(String taskName) {
+    this.taskName = taskName;
+  }
+
+  public String getOutputDir() {
+    return outputDir;
+  }
+
+  public void setOutputDir(String outputDir) {
+    this.outputDir = outputDir;
+  }
+
+  public String getResultJson() {
+    return resultJson;
+  }
+
+  public void setResultJson(String resultJson) {
+    this.resultJson = resultJson;
   }
 
   public OffsetDateTime getStartedAt() {
