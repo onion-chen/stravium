@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** 数据工坊标准工具目录（统一维护 5 大领域 20 类单职责处理工具的元数据与默认参数）。 */
+/** 数据工坊标准工具目录（统一维护 6 大领域 20 类单职责处理工具的元数据与默认参数）。 */
 public final class ToolboxCatalog {
 
   // ---- 栅格与影像处理 ----
@@ -20,11 +20,9 @@ public final class ToolboxCatalog {
   public static final String TERRAIN_MOSAIC = "toolbox_terrain_mosaic";
   public static final String DEM_CONTOUR = "toolbox_dem_contour";
 
-  // ---- 矢量与通用加工 ----
+  // ---- 矢量数据处理 ----
   public static final String VECTOR_TILES = "toolbox_vector_tiles";
   public static final String VECTOR_SIMPLIFY = "toolbox_vector_simplify";
-  public static final String REPROJECT = "toolbox_reproject";
-  public static final String FORMAT_CONVERT = "toolbox_format_convert";
 
   // ---- 三维数据与模型切片 ----
   public static final String WHITE_MODEL_3DTILES = "toolbox_white_model_3dtiles";
@@ -37,6 +35,10 @@ public final class ToolboxCatalog {
   public static final String TILES3D_TRANSFORM = "toolbox_3dtiles_transform";
   public static final String TILES3D_MERGE = "toolbox_3dtiles_merge";
   public static final String TILES3D_COMPRESS = "toolbox_3dtiles_compress";
+
+  // ---- 通用工具 ----
+  public static final String REPROJECT = "toolbox_reproject";
+  public static final String FORMAT_CONVERT = "toolbox_format_convert";
   public static final String TILES_PACKAGE = "toolbox_tiles_package";
 
   private static final List<ToolboxToolView> TOOLS =
@@ -146,12 +148,12 @@ public final class ToolboxCatalog {
                   "interval", 50.0,
                   "elevationField", "elevation",
                   "outputFormat", "gpkg")),
-          // 3. 矢量与通用加工
+          // 3. 矢量数据处理
           new ToolboxToolView(
               VECTOR_TILES,
               "矢量切片（MVT）",
               "vector",
-              "矢量与通用加工",
+              "矢量数据处理",
               "vector",
               "将矢量数据生成轻量化 MVT 切片（散列 PBF、MBTiles 或 ZIP 包），适合大批量要素流畅加载。",
               List.of("workspace", "dataset"),
@@ -163,38 +165,13 @@ public final class ToolboxCatalog {
               VECTOR_SIMPLIFY,
               "矢量抽稀简化",
               "vector",
-              "矢量与通用加工",
+              "矢量数据处理",
               "vector",
               "按容差对矢量几何进行抽稀简化，减少节点数并保持基本拓扑形态。",
               List.of("workspace", "dataset"),
               List.of("shp", "zip", "geojson", "json", "gpkg"),
               false,
               orderedMap("tolerance", 0.0001, "preserveTopology", true, "outputFormat", "gpkg")),
-          new ToolboxToolView(
-              REPROJECT,
-              "坐标系重投影",
-              "vector",
-              "矢量与通用加工",
-              "vector",
-              "将矢量、影像或地形数据转换到目标坐标系（默认 CGCS2000 EPSG:4490）。",
-              List.of("workspace", "dataset"),
-              List.of("shp", "zip", "geojson", "json", "gpkg", "kml", "dxf", "tif", "tiff", "img"),
-              false,
-              orderedMap("targetSrid", 4490, "resampling", "bilinear")),
-          new ToolboxToolView(
-              FORMAT_CONVERT,
-              "数据格式转换",
-              "vector",
-              "矢量与通用加工",
-              "vector",
-              "在常用矢量格式或栅格格式之间进行无损格式互转，支持设置矢量字符编码。",
-              List.of("workspace", "dataset"),
-              List.of("shp", "zip", "geojson", "json", "gpkg", "kml", "dxf", "tif", "tiff", "img"),
-              false,
-              orderedMap(
-                  "dataKind", "vector",
-                  "targetFormat", "gpkg",
-                  "encoding", "UTF-8")),
           // 4. 三维数据与模型切片
           new ToolboxToolView(
               WHITE_MODEL_3DTILES,
@@ -341,11 +318,37 @@ public final class ToolboxCatalog {
                   "draco", true,
                   "textureFormat", "webp",
                   "upgradeTo11", false)),
+          // 6. 通用工具
+          new ToolboxToolView(
+              REPROJECT,
+              "坐标系重投影",
+              "common",
+              "通用工具",
+              "vector",
+              "将矢量、影像或地形数据转换到目标坐标系（默认 CGCS2000 EPSG:4490）。",
+              List.of("workspace", "dataset"),
+              List.of("shp", "zip", "geojson", "json", "gpkg", "kml", "dxf", "tif", "tiff", "img"),
+              false,
+              orderedMap("targetSrid", 4490, "resampling", "bilinear")),
+          new ToolboxToolView(
+              FORMAT_CONVERT,
+              "数据格式转换",
+              "common",
+              "通用工具",
+              "vector",
+              "在常用矢量格式或栅格格式之间进行无损格式互转，支持设置矢量字符编码。",
+              List.of("workspace", "dataset"),
+              List.of("shp", "zip", "geojson", "json", "gpkg", "kml", "dxf", "tif", "tiff", "img"),
+              false,
+              orderedMap(
+                  "dataKind", "vector",
+                  "targetFormat", "gpkg",
+                  "encoding", "UTF-8")),
           new ToolboxToolView(
               TILES_PACKAGE,
               "瓦片打包与格式互转",
-              "postprocess",
-              "瓦片与模型后处理",
+              "common",
+              "通用工具",
               "postprocess",
               "在散列瓦片目录、MBTiles 与 ZIP 压缩包之间互转，支持 XYZ / TMS 规则切换与合并。",
               List.of("workspace"),

@@ -63,12 +63,19 @@ class ToolboxServiceImplTest {
   }
 
   @Test
-  void shouldListAllTwentySinglePurposeToolsInFiveGroups() {
+  void shouldListAllTwentySinglePurposeToolsInSixGroups() {
     List<ToolboxToolView> tools = service.listTools();
     assertThat(tools).hasSize(20);
     Set<String> groups = tools.stream().map(ToolboxToolView::group).collect(Collectors.toSet());
     assertThat(groups)
-        .containsExactlyInAnyOrder("imagery", "terrain", "vector", "tiles3d", "postprocess");
+        .containsExactlyInAnyOrder(
+            "imagery", "terrain", "vector", "tiles3d", "postprocess", "common");
+
+    assertThat(tools)
+        .filteredOn(tool -> "common".equals(tool.group()))
+        .extracting(ToolboxToolView::toolType)
+        .containsExactlyInAnyOrder(
+            ToolboxCatalog.REPROJECT, ToolboxCatalog.FORMAT_CONVERT, ToolboxCatalog.TILES_PACKAGE);
 
     assertThat(tools)
         .extracting(ToolboxToolView::toolType)
