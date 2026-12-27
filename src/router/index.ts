@@ -136,6 +136,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '数据工坊' },
       },
       {
+        path: 'toolbox',
+        name: 'toolbox',
+        component: () => import('@/views/ToolboxView.vue'),
+        meta: { title: '数据处理工具箱' },
+      },
+      {
         path: 'layers',
         name: 'layers',
         component: () => import('@/views/LayersView.vue'),

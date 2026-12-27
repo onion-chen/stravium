@@ -1,17 +1,13 @@
 # gis-console-web 活跃任务（TASKS.md）
 
-> 更新日期：2026-12-26｜契约真源：[前端开发任务与接口契约.md](./前端开发任务与接口契约.md)｜地质模型专题：`E:\projects\gis-console-server\docs\02-地质模型与配色贴图契约设计.md`
+> 更新日期：2026-12-27｜契约真源：[前端开发任务与接口契约.md](./前端开发任务与接口契约.md)｜地质模型专题：`E:\projects\gis-console-server\docs\02-地质模型与配色贴图契约设计.md`
 > **规则**：仅保留当前未完成 `- [ ]` 任务（目标 ≤ 120 行）。任务完成后直接从本文件删除，不再堆积已完成记录。
 
-## 1. v1.16 待办：API Key 公开图层默认放行、私有图层按需勾选
+## 1. v1.10 待办：API Key 服务目录接入说明
 
-- [ ] **`ApiKeysView.vue` 允许仅公开图层保存**
-  - 移除 `allLayers = false` 时前端「请至少勾选一个要发布的数据服务或文件夹」的阻断校验，允许 `layerIds` 与 `folderIds` 均为空直接保存（代表仅访问公开图层）。
-  - 更新弹窗说明与接入指引文案：用简洁大白话说明「公开图层默认放行，私有图层按需勾选授权」。
-- [ ] **`ApiKeyScopeTree.vue` 区分公开与私有图层**
-  - 依据 `layer.visibility`：公开图层展示为默认已勾选且禁用（附「公开 · 默认放行」标签，不写入 `layerIds`）；私有图层与文件夹支持按需勾选。
-- [ ] **`src/utils/apiKeyScope.ts` 更新有效服务计数**
-  - `countEffectiveScopeLayers` 在 `allLayers = false` 时始终计入全部公开图层，并与勾选的私有图层/文件夹子树去重。
+- [ ] **API Key 管理页/接入说明补充 `GET /api/v1/open/catalog` 示例**
+  - 请求头必填 `X-API-Key`；支持 `mode=tree`（按系统目录树返回，`folders` + `uncategorizedServices`）与 `mode=flat`（仅返回 `services` 平铺列表，方便调用方自行组织）。
+  - 支持分页与过滤参数：`page`（默认 `1`）、`size`（默认 `20`，服务端硬上限 `maxSize=50`）、`folderId`、`includeSubfolders`、`serviceType`、`keyword`；响应含 `total`、`hasMore`、`maxSize`。
 
 ## 2. v1.9 待办：资产命名、预切片 ZIP 上传与标准坐标系选择器
 

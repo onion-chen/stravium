@@ -48,6 +48,7 @@ import {
   JOB_TYPE_LABELS,
   jobQueueOf,
 } from '@/utils/gisMeta'
+import { toolboxJobTypeLabel } from '@/utils/toolbox'
 
 const route = useRoute()
 const router = useRouter()
@@ -170,7 +171,7 @@ function formatDatasetLabel(datasetId: number | null): string {
 }
 
 function jobTypeLabel(jobType: string): string {
-  return JOB_TYPE_LABELS[jobType as JobType] ?? jobType
+  return JOB_TYPE_LABELS[jobType as JobType] ?? toolboxJobTypeLabel(jobType) ?? jobType
 }
 
 const columns: DataTableColumns<GisJob> = [

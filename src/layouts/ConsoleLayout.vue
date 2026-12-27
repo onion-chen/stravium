@@ -21,6 +21,7 @@ import {
   ConstructOutline,
   CubeOutline,
   EarthOutline,
+  HammerOutline,
   ImageOutline,
   KeyOutline,
   LayersOutline,
@@ -159,6 +160,11 @@ const menuOptions: MenuOption[] = [
     icon: renderIcon(ConstructOutline),
   },
   {
+    label: renderMenuLabel('数据处理工具箱', 'menu-toolbox'),
+    key: '/toolbox',
+    icon: renderIcon(HammerOutline),
+  },
+  {
     label: renderMenuLabel('任务中心', 'menu-jobs'),
     key: '/jobs',
     icon: renderIcon(PulseOutline),
@@ -180,6 +186,7 @@ const activeKey = computed(() => {
   if (path.startsWith('/datasets')) return DATASET_CATEGORY_PAGES.vector.route
   if (path.startsWith('/jobs')) return '/jobs'
   if (path.startsWith('/processing')) return '/processing'
+  if (path.startsWith('/toolbox')) return '/toolbox'
   if (path === '/layers/preview' || path.startsWith('/layers/preview/')) return '/layers/preview'
   if (path.startsWith('/layers')) return '/layers'
   if (path.startsWith('/api-keys')) return '/api-keys'
@@ -493,7 +500,7 @@ onBeforeUnmount(() => {
                 <span class="guide-menu__item-text">
                   <span class="guide-menu__item-title">重看全局入门指引</span>
                   <span class="guide-menu__item-sub">
-                    工作台 → 图层预览 → 六类数据集 → 工坊与地质工具 → 任务 → 图层服务 → 三服务探针 ·
+                    工作台 → 图层预览 → 六类数据集 → 工坊、工具箱与地质工具 → 任务 → 图层服务 → 三服务探针 ·
                     {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
                   </span>
                 </span>

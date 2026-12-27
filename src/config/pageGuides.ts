@@ -6,7 +6,7 @@
  * - `guideId` 仅有 `console` 一类（控制台全局入门与各页重点操作，含「图层预览」重点操作），
  *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}`。
  * - 控制台侧栏菜单的 `data-tour`：`menu-overview`、`menu-datasets`、`menu-dataset-{category}`（六类）、
- *   `menu-processing`、`menu-jobs`、
+ *   `menu-processing`、`menu-toolbox`、`menu-jobs`、
  *   `menu-layers`（图层服务）、`menu-layer-preview`（图层预览）、
  *   `menu-api-keys`。
  * - 顶栏/内容区：`topbar-guide`、`topbar-theme`、`topbar-health`、`topbar-user`、`topbar-actions`、`page-content`。
@@ -114,6 +114,15 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     reveal: { sidebar: true, expandedKeys: ['/datasets'] },
   },
   {
+    id: 'console-toolbox',
+    title: '数据处理工具箱',
+    description:
+      '「数据处理工具箱」把三维数据切片、瓦片与模型后处理、影像/地形/矢量加工分成三组共 11 类工具。先设置好数据工作目录，再选工具、挑输入、调参数并提交；进度、产物路径、重试与取消都能在工具箱里直接处理。',
+    target: '[data-tour="menu-toolbox"]',
+    highlightFrom: '.n-menu-item-content',
+    reveal: { sidebar: true },
+  },
+  {
     id: 'console-jobs',
     title: '任务中心',
     description:
@@ -148,6 +157,7 @@ export type ConsolePageGuideKey =
   | 'dashboard'
   | 'datasets'
   | 'processing'
+  | 'toolbox'
   | 'geology'
   | 'jobs'
   | 'layers'
@@ -254,6 +264,36 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
           '提交后会生成异步任务。点击右上角「任务中心」或最近任务卡片的「查看全部任务」，即可查看进度、重试失败任务或取消活动任务。',
         target: '[data-tour="processing-jobs-link"]',
         fallbackTargets: ['[data-tour="processing-recent"]'],
+      },
+    ],
+  },
+  toolbox: {
+    key: 'toolbox',
+    title: '数据处理工具箱',
+    steps: [
+      {
+        id: 'toolbox-toolbar',
+        title: '数据工作目录',
+        description:
+          '工具箱的输入文件与处理成果都放在这一个数据目录里。这里能看到目录位置、是否可用、剩余空间和标准子目录；点「数据目录设置」可以更换位置，并决定保存时是否自动建好标准子目录。',
+        target: '[data-tour="toolbox-toolbar"]',
+        fallbackTargets: ['[data-tour="toolbox-settings-btn"]'],
+      },
+      {
+        id: 'toolbox-tools',
+        title: '三组工具卡片',
+        description:
+          '三维数据切片、瓦片与模型后处理、影像/地形/矢量加工，共 11 类工具。点某张卡片的「开始处理」，在右侧选择输入、填写参数并提交。',
+        target: '[data-tour="toolbox-tools"]',
+        padding: 6,
+      },
+      {
+        id: 'toolbox-jobs',
+        title: '查看进度与产物',
+        description:
+          '提交后任务会出现在这里：看进度与状态、复制产物位置、打开详情核对参数；失败或已取消的任务可以重试，等待中或运行中的任务可以取消。有任务在跑时列表会自动刷新。',
+        target: '[data-tour="toolbox-jobs"]',
+        padding: 6,
       },
     ],
   },
@@ -440,6 +480,7 @@ export function resolveConsolePageGuideKey(path: string): ConsolePageGuideKey | 
   const cleanPath = path.split(/[?#]/)[0]
   if (cleanPath === '/' || cleanPath === '') return 'dashboard'
   if (cleanPath === '/processing' || cleanPath.startsWith('/processing/')) return 'processing'
+  if (cleanPath === '/toolbox' || cleanPath.startsWith('/toolbox/')) return 'toolbox'
   if (cleanPath === '/geo') return 'datasets'
   if (
     cleanPath === GEOLOGY_WORKSPACE_ROUTES.modeling ||
