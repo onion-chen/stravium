@@ -1,5 +1,6 @@
 package com.gis.console.service.gis;
 
+import com.gis.console.entity.gis.GisFolder;
 import com.gis.console.entity.gis.dto.GisFolderCreateRequest;
 import com.gis.console.entity.gis.dto.GisFolderUpdateRequest;
 import com.gis.console.entity.gis.vo.GisFolderTreeResponse;
@@ -27,4 +28,7 @@ public interface GisFolderService {
 
   /** 批量解析文件夹 ID 到名称的映射，避免 N+1 查询。 */
   Map<Long, String> resolveFolderNames(Collection<Long> folderIds);
+
+  /** 按租户与作用域列出全部逻辑文件夹（按 sort_order、id 升序）。 */
+  List<GisFolder> listFolders(Long tenantId, String scope);
 }

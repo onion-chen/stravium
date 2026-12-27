@@ -66,6 +66,10 @@ app:
   map:
     # 对外出图与 3D 资源访问基地址（留空使用相对路径）
     public-base-url: ${MAP_PUBLIC_BASE_URL:}
+  catalog:
+    # API Key 服务目录接口单页默认条数与硬上限（防单次返回数据量过大）
+    default-page-size: ${CATALOG_DEFAULT_PAGE_SIZE:20}
+    max-page-size: ${CATALOG_MAX_PAGE_SIZE:50}
   services:
     # 下游 GDAL 计算面（gis-processor）与 Mapnik 出图面（gis-map-server）就绪探针地址
     gdal-health-url: ${GDAL_HEALTH_URL:http://127.0.0.1:9090/readyz}

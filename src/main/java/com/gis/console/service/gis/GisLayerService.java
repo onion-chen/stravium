@@ -3,6 +3,7 @@ package com.gis.console.service.gis;
 import com.gis.console.entity.common.vo.PageResult;
 import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
+import com.gis.console.entity.gis.vo.GisCatalogResponse;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
@@ -24,6 +25,17 @@ public interface GisLayerService {
 
   List<GisLayerPublicView> listPublicLayers(
       String apiKey, Long folderId, boolean includeSubfolders);
+
+  /** 根据 API Key 获取数据服务目录，支持 tree 目录树模式与 flat 平铺列表模式并强制分页限制单次返回量。 */
+  GisCatalogResponse getApiKeyCatalog(
+      String apiKey,
+      String mode,
+      int page,
+      int size,
+      Long folderId,
+      boolean includeSubfolders,
+      String serviceType,
+      String keyword);
 
   List<GisLayerPreviewView> listPreviewLayers(
       String serviceType, String visibility, Long folderId, boolean includeSubfolders);

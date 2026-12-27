@@ -3,18 +3,23 @@ package com.gis.console.service.gis.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
+import com.gis.console.common.SqlLikeUtils;
 import com.gis.console.common.page.PageQuery;
 import com.gis.console.common.page.PageUtils;
 import com.gis.console.entity.common.vo.PageResult;
 import com.gis.console.entity.gis.GisDataset;
+import com.gis.console.entity.gis.GisFolder;
 import com.gis.console.entity.gis.GisGeologyScheme;
 import com.gis.console.entity.gis.GisLayer;
 import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
+import com.gis.console.entity.gis.vo.GisCatalogFolderNodeView;
+import com.gis.console.entity.gis.vo.GisCatalogResponse;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
@@ -31,14 +36,18 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,6 +80,11 @@ public class GisLayerServiceImpl implements GisLayerService {
           "geology_model", List.of("three", "cesium"));
 
   private static final String FOLDER_SCOPE = "layer";
+  private static final String CATALOG_MODE_TREE = "tree";
+  private static final String CATALOG_MODE_FLAT = "flat";
+  private static final int DEFAULT_CATALOG_PAGE_SIZE = 20;
+  private static final int MAX_CATALOG_PAGE_SIZE = 50;
+  private static final int HARD_CATALOG_PAGE_SIZE_CAP = 100;
   private static final Set<String> GEOLOGY_DISPLAY_MODES = Set.of("scheme", "solid");
   private static final Set<String> GEOLOGY_FILL_MODES =
       Set.of("solid", "texture", "tinted_texture");
@@ -87,6 +101,8 @@ public class GisLayerServiceImpl implements GisLayerService {
   private final String stylesBucket;
   private final String mapBaseUrl;
   private final ObjectMapper objectMapper;
+  private final int defaultCatalogPageSize;
+  private final int maxCatalogPageSize;
 
   public GisLayerServiceImpl(
       GisLayerMapper layerMapper,
@@ -98,7 +114,36 @@ public class GisLayerServiceImpl implements GisLayerService {
       ObjectStorageClient storageClient,
       StorageProperties storageProperties,
       ObjectMapper objectMapper,
-      @Value("${app.map.public-base-url:}") String mapBaseUrl) {
+      String mapBaseUrl) {
+    this(
+        layerMapper,
+        datasetMapper,
+        geologySchemeMapper,
+        folderService,
+        apiKeyService,
+        styleBuilder,
+        storageClient,
+        storageProperties,
+        objectMapper,
+        mapBaseUrl,
+        DEFAULT_CATALOG_PAGE_SIZE,
+        MAX_CATALOG_PAGE_SIZE);
+  }
+
+  @Autowired
+  public GisLayerServiceImpl(
+      GisLayerMapper layerMapper,
+      GisDatasetMapper datasetMapper,
+      GisGeologySchemeMapper geologySchemeMapper,
+      GisFolderService folderService,
+      GisApiKeyService apiKeyService,
+      MapnikStyleBuilder styleBuilder,
+      ObjectStorageClient storageClient,
+      StorageProperties storageProperties,
+      ObjectMapper objectMapper,
+      @Value("${app.map.public-base-url:}") String mapBaseUrl,
+      @Value("${app.catalog.default-page-size:20}") int defaultCatalogPageSize,
+      @Value("${app.catalog.max-page-size:50}") int maxCatalogPageSize) {
     this.layerMapper = layerMapper;
     this.datasetMapper = datasetMapper;
     this.geologySchemeMapper = geologySchemeMapper;
@@ -109,6 +154,9 @@ public class GisLayerServiceImpl implements GisLayerService {
     this.stylesBucket = storageProperties.getS3().getStylesBucket();
     this.objectMapper = objectMapper;
     this.mapBaseUrl = normalizeBaseUrl(mapBaseUrl);
+    int safeMax = Math.max(1, Math.min(maxCatalogPageSize, HARD_CATALOG_PAGE_SIZE_CAP));
+    this.maxCatalogPageSize = safeMax;
+    this.defaultCatalogPageSize = Math.max(1, Math.min(defaultCatalogPageSize, safeMax));
   }
 
   @Override
@@ -152,30 +200,166 @@ public class GisLayerServiceImpl implements GisLayerService {
           apiKeyService
               .verify(apiKey)
               .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "访问密钥无效或已过期"));
-      wrapper.eq(GisLayer::getTenantId, resolvedKey.tenantId());
-      if (!resolvedKey.allLayers()) {
-        Set<Long> expandedFolderIds = apiKeyService.resolveAuthorizedFolderIds(resolvedKey);
-        Set<Long> authorizedLayerIds = resolvedKey.layerIds();
-        if (authorizedLayerIds.isEmpty() && expandedFolderIds.isEmpty()) {
-          wrapper.eq(GisLayer::getVisibility, "public");
-        } else {
-          wrapper.and(w -> {
-            w.eq(GisLayer::getVisibility, "public");
-            if (!authorizedLayerIds.isEmpty()) {
-              w.or().in(GisLayer::getId, authorizedLayerIds);
-            }
-            if (!expandedFolderIds.isEmpty()) {
-              w.or().in(GisLayer::getFolderId, expandedFolderIds);
-            }
-          });
-        }
-      }
+      applyApiKeyPermissionFilter(wrapper, resolvedKey);
     } else {
       wrapper.eq(GisLayer::getVisibility, "public");
     }
     applyFolderFilter(wrapper, folderId, includeSubfolders);
     wrapper.orderByDesc(GisLayer::getId);
     List<GisLayer> layers = layerMapper.selectList(wrapper);
+    return toPublicViews(layers);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public GisCatalogResponse getApiKeyCatalog(
+      String apiKey,
+      String mode,
+      int page,
+      int size,
+      Long folderId,
+      boolean includeSubfolders,
+      String serviceType,
+      String keyword) {
+    if (apiKey == null || apiKey.isBlank()) {
+      throw new BizException(ErrorCode.UNAUTHORIZED, "请提供有效的访问密钥");
+    }
+    ResolvedApiKey resolvedKey =
+        apiKeyService
+            .verify(apiKey)
+            .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "访问密钥无效或已过期"));
+
+    String normalizedMode = normalizeCatalogMode(mode);
+    long safePage = page < 1 ? 1L : page;
+    long safeSize = size < 1 ? defaultCatalogPageSize : Math.min(size, maxCatalogPageSize);
+
+    LambdaQueryWrapper<GisLayer> wrapper =
+        new LambdaQueryWrapper<GisLayer>().eq(GisLayer::getEnabled, true);
+    applyApiKeyPermissionFilter(wrapper, resolvedKey);
+    applyFolderFilter(wrapper, folderId, includeSubfolders);
+    if (serviceType != null && !serviceType.isBlank()) {
+      wrapper.eq(GisLayer::getServiceType, serviceType.trim());
+    }
+    if (keyword != null && !keyword.isBlank()) {
+      String pattern = "%" + SqlLikeUtils.escape(keyword.trim()) + "%";
+      wrapper.and(w ->
+          w.apply("name ILIKE {0} ESCAPE '\\'", pattern)
+              .or()
+              .apply("slug ILIKE {0} ESCAPE '\\'", pattern));
+    }
+    if (CATALOG_MODE_TREE.equals(normalizedMode)) {
+      wrapper.orderByAsc(GisLayer::getFolderId).orderByAsc(GisLayer::getId);
+    } else {
+      wrapper.orderByDesc(GisLayer::getUpdatedAt).orderByDesc(GisLayer::getId);
+    }
+
+    IPage<GisLayer> pageResult = layerMapper.selectPage(new Page<>(safePage, safeSize), wrapper);
+    long total = pageResult == null ? 0L : pageResult.getTotal();
+    List<GisLayer> records = pageResult == null ? List.of() : pageResult.getRecords();
+    boolean hasMore = safePage * safeSize < total;
+    List<GisLayerPublicView> views = toPublicViews(records);
+
+    if (CATALOG_MODE_FLAT.equals(normalizedMode)) {
+      return new GisCatalogResponse(
+          CATALOG_MODE_FLAT,
+          safePage,
+          safeSize,
+          maxCatalogPageSize,
+          total,
+          hasMore,
+          views,
+          List.of(),
+          List.of());
+    }
+
+    if (views.isEmpty()) {
+      return new GisCatalogResponse(
+          CATALOG_MODE_TREE,
+          safePage,
+          safeSize,
+          maxCatalogPageSize,
+          total,
+          hasMore,
+          List.of(),
+          List.of(),
+          List.of());
+    }
+
+    List<GisFolder> allFolders = folderService.listFolders(resolvedKey.tenantId(), FOLDER_SCOPE);
+    if (allFolders == null) {
+      allFolders = List.of();
+    }
+    Set<Long> existingFolderIds =
+        allFolders.stream()
+            .map(GisFolder::getId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+
+    Map<Long, List<GisLayerPublicView>> servicesByFolder = new HashMap<>();
+    List<GisLayerPublicView> uncategorizedServices = new ArrayList<>();
+    for (GisLayerPublicView view : views) {
+      if (view.folderId() == null || !existingFolderIds.contains(view.folderId())) {
+        uncategorizedServices.add(view);
+      } else {
+        servicesByFolder.computeIfAbsent(view.folderId(), k -> new ArrayList<>()).add(view);
+      }
+    }
+
+    Map<Long, List<GisFolder>> childrenByParent = new HashMap<>();
+    List<GisFolder> roots = new ArrayList<>();
+    for (GisFolder folder : allFolders) {
+      Long parentId = folder.getParentId();
+      if (parentId == null || !existingFolderIds.contains(parentId)) {
+        roots.add(folder);
+      } else {
+        childrenByParent.computeIfAbsent(parentId, k -> new ArrayList<>()).add(folder);
+      }
+    }
+
+    List<GisCatalogFolderNodeView> tree = new ArrayList<>();
+    for (GisFolder root : roots) {
+      GisCatalogFolderNodeView node =
+          buildPrunedCatalogFolderNode(root, childrenByParent, servicesByFolder);
+      if (node != null) {
+        tree.add(node);
+      }
+    }
+
+    return new GisCatalogResponse(
+        CATALOG_MODE_TREE,
+        safePage,
+        safeSize,
+        maxCatalogPageSize,
+        total,
+        hasMore,
+        List.of(),
+        tree,
+        uncategorizedServices);
+  }
+
+  private void applyApiKeyPermissionFilter(
+      LambdaQueryWrapper<GisLayer> wrapper, ResolvedApiKey resolvedKey) {
+    wrapper.eq(GisLayer::getTenantId, resolvedKey.tenantId());
+    if (!resolvedKey.allLayers()) {
+      Set<Long> expandedFolderIds = apiKeyService.resolveAuthorizedFolderIds(resolvedKey);
+      Set<Long> authorizedLayerIds = resolvedKey.layerIds();
+      if (authorizedLayerIds.isEmpty() && expandedFolderIds.isEmpty()) {
+        wrapper.eq(GisLayer::getVisibility, "public");
+      } else {
+        wrapper.and(w -> {
+          w.eq(GisLayer::getVisibility, "public");
+          if (!authorizedLayerIds.isEmpty()) {
+            w.or().in(GisLayer::getId, authorizedLayerIds);
+          }
+          if (!expandedFolderIds.isEmpty()) {
+            w.or().in(GisLayer::getFolderId, expandedFolderIds);
+          }
+        });
+      }
+    }
+  }
+
+  private List<GisLayerPublicView> toPublicViews(List<GisLayer> layers) {
     if (layers == null || layers.isEmpty()) {
       return List.of();
     }
@@ -210,6 +394,45 @@ public class GisLayerServiceImpl implements GisLayerService {
               resolveFolderName(folderNames, layer.getFolderId()));
         })
         .toList();
+  }
+
+  private static String normalizeCatalogMode(String mode) {
+    if (mode == null || mode.isBlank()) {
+      return CATALOG_MODE_TREE;
+    }
+    String normalized = mode.trim().toLowerCase(Locale.ROOT);
+    if (!CATALOG_MODE_TREE.equals(normalized) && !CATALOG_MODE_FLAT.equals(normalized)) {
+      throw new BizException(ErrorCode.VALIDATION, "目录模式仅支持 tree 或 flat");
+    }
+    return normalized;
+  }
+
+  private static GisCatalogFolderNodeView buildPrunedCatalogFolderNode(
+      GisFolder folder,
+      Map<Long, List<GisFolder>> childrenByParent,
+      Map<Long, List<GisLayerPublicView>> servicesByFolder) {
+    List<GisCatalogFolderNodeView> children = new ArrayList<>();
+    for (GisFolder child : childrenByParent.getOrDefault(folder.getId(), List.of())) {
+      GisCatalogFolderNodeView childNode =
+          buildPrunedCatalogFolderNode(child, childrenByParent, servicesByFolder);
+      if (childNode != null) {
+        children.add(childNode);
+      }
+    }
+    List<GisLayerPublicView> directServices =
+        servicesByFolder.getOrDefault(folder.getId(), List.of());
+    if (directServices.isEmpty() && children.isEmpty()) {
+      return null;
+    }
+    return new GisCatalogFolderNodeView(
+        folder.getId(),
+        folder.getParentId(),
+        folder.getName(),
+        folder.getPath(),
+        folder.getDepth(),
+        folder.getSortOrder(),
+        directServices,
+        children);
   }
 
   @Override

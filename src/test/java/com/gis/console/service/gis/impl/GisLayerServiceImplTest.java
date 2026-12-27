@@ -8,13 +8,17 @@ import static org.mockito.Mockito.when;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
 import com.gis.console.entity.gis.GisDataset;
+import com.gis.console.entity.gis.GisFolder;
 import com.gis.console.entity.gis.GisGeologyScheme;
 import com.gis.console.entity.gis.GisLayer;
 import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
+import com.gis.console.entity.gis.vo.GisCatalogFolderNodeView;
+import com.gis.console.entity.gis.vo.GisCatalogResponse;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
@@ -625,5 +629,142 @@ class GisLayerServiceImplTest {
     assertThat(inFolder).hasSize(1);
     assertThat(inFolder.getFirst().slug()).isEqualTo("pub-imagery");
     org.mockito.Mockito.verify(folderService).resolveSubtreeFolderIds(21L, "layer");
+  }
+
+  @Test
+  void returnsApiKeyCatalogInTreeAndFlatModesWithPaginationLimit() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisFolderService folderService = mock(GisFolderService.class);
+    GisApiKeyService apiKeyService = mock(GisApiKeyService.class);
+
+    ResolvedApiKey key = new ResolvedApiKey(1L, 0L, true, Set.of(), Set.of());
+    when(apiKeyService.verify("valid-key")).thenReturn(java.util.Optional.of(key));
+    when(apiKeyService.verify("invalid-key")).thenReturn(java.util.Optional.empty());
+
+    GisFolder root = new GisFolder();
+    root.setId(10L);
+    root.setParentId(null);
+    root.setName("基础底图");
+    root.setPath("/10/");
+    root.setDepth(1);
+    root.setSortOrder(1);
+
+    GisFolder child = new GisFolder();
+    child.setId(11L);
+    child.setParentId(10L);
+    child.setName("影像专题");
+    child.setPath("/10/11/");
+    child.setDepth(2);
+    child.setSortOrder(1);
+
+    GisFolder emptyFolder = new GisFolder();
+    emptyFolder.setId(12L);
+    emptyFolder.setParentId(null);
+    emptyFolder.setName("空目录");
+    emptyFolder.setPath("/12/");
+    emptyFolder.setDepth(1);
+    emptyFolder.setSortOrder(2);
+
+    GisLayer inChild = new GisLayer();
+    inChild.setId(701L);
+    inChild.setTenantId(0L);
+    inChild.setFolderId(11L);
+    inChild.setDatasetId(71L);
+    inChild.setSlug("img-child");
+    inChild.setName("子目录影像");
+    inChild.setServiceType("wms_wmts");
+    inChild.setStyleVersion(1);
+    inChild.setVisibility("private");
+    inChild.setEnabled(true);
+
+    GisLayer uncategorized = new GisLayer();
+    uncategorized.setId(702L);
+    uncategorized.setTenantId(0L);
+    uncategorized.setFolderId(null);
+    uncategorized.setDatasetId(72L);
+    uncategorized.setSlug("root-dem");
+    uncategorized.setName("未分类地形");
+    uncategorized.setServiceType("terrain");
+    uncategorized.setStyleVersion(2);
+    uncategorized.setVisibility("public");
+    uncategorized.setEnabled(true);
+
+    when(datasetMapper.selectByIds(Set.of(71L, 72L)))
+        .thenReturn(
+            List.of(
+                readyDataset(71L, "imagery", "cog/71.tif"),
+                readyDataset(72L, "terrain", "terrain/72")));
+    when(folderService.listFolders(0L, "layer")).thenReturn(List.of(root, child, emptyFolder));
+    when(folderService.resolveFolderNames(Set.of(11L))).thenReturn(java.util.Map.of(11L, "影像专题"));
+
+    when(layerMapper.selectPage(any(Page.class), any()))
+        .thenAnswer(inv -> {
+          Page<GisLayer> reqPage = inv.getArgument(0);
+          Page<GisLayer> res = new Page<>(reqPage.getCurrent(), reqPage.getSize(), 65L);
+          res.setRecords(List.of(inChild, uncategorized));
+          return res;
+        });
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            folderService,
+            apiKeyService,
+            mock(MapnikStyleBuilder.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    // tree 模式：超限 size=500 被收敛到 50，空目录被裁剪，未分类单独返回
+    GisCatalogResponse tree =
+        service.getApiKeyCatalog("valid-key", "tree", 1, 500, null, true, null, null);
+    assertThat(tree.mode()).isEqualTo("tree");
+    assertThat(tree.page()).isEqualTo(1L);
+    assertThat(tree.size()).isEqualTo(50L);
+    assertThat(tree.maxSize()).isEqualTo(50L);
+    assertThat(tree.total()).isEqualTo(65L);
+    assertThat(tree.hasMore()).isTrue();
+    assertThat(tree.services()).isEmpty();
+    assertThat(tree.uncategorizedServices()).hasSize(1);
+    assertThat(tree.uncategorizedServices().getFirst().slug()).isEqualTo("root-dem");
+    assertThat(tree.folders()).hasSize(1);
+    GisCatalogFolderNodeView rootNode = tree.folders().getFirst();
+    assertThat(rootNode.name()).isEqualTo("基础底图");
+    assertThat(rootNode.services()).isEmpty();
+    assertThat(rootNode.children()).hasSize(1);
+    assertThat(rootNode.children().getFirst().services()).hasSize(1);
+    assertThat(rootNode.children().getFirst().services().getFirst().slug()).isEqualTo("img-child");
+
+    // flat 模式：page=0/size=0 回落默认值 1/20，仅返回 services 平铺列表
+    GisCatalogResponse flat =
+        service.getApiKeyCatalog("valid-key", "FLAT", 0, 0, null, true, "wms_wmts", "影像");
+    assertThat(flat.mode()).isEqualTo("flat");
+    assertThat(flat.page()).isEqualTo(1L);
+    assertThat(flat.size()).isEqualTo(20L);
+    assertThat(flat.maxSize()).isEqualTo(50L);
+    assertThat(flat.hasMore()).isTrue();
+    assertThat(flat.services()).hasSize(2);
+    assertThat(flat.folders()).isEmpty();
+    assertThat(flat.uncategorizedServices()).isEmpty();
+
+    // 缺少 Key / 无效 Key / 非法 mode
+    assertThatThrownBy(() -> service.getApiKeyCatalog(null, "tree", 1, 20, null, true, null, null))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.UNAUTHORIZED);
+    assertThatThrownBy(
+            () -> service.getApiKeyCatalog("invalid-key", "tree", 1, 20, null, true, null, null))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.UNAUTHORIZED);
+    assertThatThrownBy(
+            () -> service.getApiKeyCatalog("valid-key", "unknown", 1, 20, null, true, null, null))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
   }
 }

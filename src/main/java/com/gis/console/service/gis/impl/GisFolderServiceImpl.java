@@ -348,6 +348,21 @@ public class GisFolderServiceImpl implements GisFolderService {
     return result;
   }
 
+  @Override
+  @Transactional(readOnly = true)
+  public List<GisFolder> listFolders(Long tenantId, String scope) {
+    long safeTenantId = tenantId == null ? DEFAULT_TENANT_ID : tenantId;
+    String safeScope = normalizeScope(scope);
+    List<GisFolder> folders =
+        folderMapper.selectList(
+            new LambdaQueryWrapper<GisFolder>()
+                .eq(GisFolder::getTenantId, safeTenantId)
+                .eq(GisFolder::getScope, safeScope)
+                .orderByAsc(GisFolder::getSortOrder)
+                .orderByAsc(GisFolder::getId));
+    return folders == null ? List.of() : folders;
+  }
+
   private GisFolder requireFolder(Long id) {
     GisFolder folder = folderMapper.selectById(id);
     if (folder == null) {
