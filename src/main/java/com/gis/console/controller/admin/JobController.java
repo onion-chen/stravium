@@ -42,8 +42,10 @@ public class JobController {
       @Parameter(description = "按关联数据集 ID 筛选") @RequestParam(required = false) Long datasetId,
       @Parameter(description = "按工具或任务类型筛选，例如 toolbox_imagery_tiles、reproject")
           @RequestParam(required = false)
-          String jobType) {
-    return ApiResponse.ok(jobService.list(page, size, status, queue, datasetId, jobType));
+          String jobType,
+      @Parameter(description = "按任务名称、关联数据集名称或任务 ID 关键词模糊搜索") @RequestParam(required = false)
+          String keyword) {
+    return ApiResponse.ok(jobService.list(page, size, status, queue, datasetId, jobType, keyword));
   }
 
   @Operation(summary = "获取计算任务详情与进度")

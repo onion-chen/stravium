@@ -8,7 +8,13 @@ import com.gis.console.entity.gis.vo.GisJobView;
 public interface GisJobService {
 
   PageResult<GisJobView> list(
-      int page, int size, String status, String queue, Long datasetId, String jobType);
+      int page,
+      int size,
+      String status,
+      String queue,
+      Long datasetId,
+      String jobType,
+      String keyword);
 
   GisJobView get(Long id);
 

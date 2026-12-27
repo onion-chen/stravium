@@ -321,7 +321,26 @@ class GisJobOrchestrationTest {
             mock(GisGeologySchemeMapper.class),
             new ObjectMapper());
 
-    assertThat(service.list(1, 10, null, null, null, null).list()).isEmpty();
-    assertThat(service.list(1, 10, null, null, null, " reproject ").list()).isEmpty();
+    assertThat(service.list(1, 10, null, null, null, null, null).list()).isEmpty();
+    assertThat(service.list(1, 10, null, null, null, " reproject ", null).list()).isEmpty();
+  }
+
+  @Test
+  void listSupportsKeywordSearchByNameAndId() {
+    GisJobMapper jobMapper = mock(GisJobMapper.class);
+    when(jobMapper.selectPage(any(), any())).thenReturn(new Page<>(1, 10));
+
+    GisJobServiceImpl service =
+        new GisJobServiceImpl(
+            jobMapper,
+            mock(GisOutboxMapper.class),
+            mock(GisDatasetMapper.class),
+            mock(GisGeologySchemeMapper.class),
+            new ObjectMapper());
+
+    assertThat(service.list(1, 10, null, null, null, null, "   ").list()).isEmpty();
+    assertThat(service.list(1, 10, null, null, null, null, "中国_100%").list()).isEmpty();
+    assertThat(service.list(1, 10, null, null, null, null, "#173").list()).isEmpty();
+    assertThat(service.list(1, 10, null, null, null, null, "173").list()).isEmpty();
   }
 }

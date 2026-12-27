@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
+import com.gis.console.common.SqlLikeUtils;
 import com.gis.console.common.TraceId;
 import com.gis.console.common.page.PageQuery;
 import com.gis.console.common.page.PageUtils;
@@ -107,7 +108,13 @@ public class GisJobServiceImpl implements GisJobService {
   @Override
   @Transactional(readOnly = true)
   public PageResult<GisJobView> list(
-      int page, int size, String status, String queue, Long datasetId, String jobType) {
+      int page,
+      int size,
+      String status,
+      String queue,
+      Long datasetId,
+      String jobType,
+      String keyword) {
     PageQuery query = PageQuery.of(page, size);
     LambdaQueryWrapper<GisJob> wrapper = new LambdaQueryWrapper<>();
     wrapper.eq(status != null && !status.isBlank(), GisJob::getStatus, status);
@@ -116,9 +123,44 @@ public class GisJobServiceImpl implements GisJobService {
     if (jobType != null && !jobType.isBlank()) {
       wrapper.eq(GisJob::getJobType, jobType.trim());
     }
+    if (keyword != null && !keyword.isBlank()) {
+      String trimmed = keyword.trim();
+      String pattern = "%" + SqlLikeUtils.escape(trimmed) + "%";
+      Long parsedId = parseJobIdKeyword(trimmed);
+      wrapper.and(w -> {
+        w.apply("task_name ILIKE {0} ESCAPE '\\'", pattern)
+            .or()
+            .apply(
+                "EXISTS (SELECT 1 FROM gis_core.gis_datasets d"
+                    + " WHERE d.id = gis_core.gis_jobs.dataset_id"
+                    + " AND d.name ILIKE {0} ESCAPE '\\')",
+                pattern);
+        if (parsedId != null) {
+          w.or().eq(GisJob::getId, parsedId);
+        }
+      });
+    }
     wrapper.orderByDesc(GisJob::getId);
     IPage<GisJob> result = jobMapper.selectPage(query.toPage(), wrapper);
     return PageUtils.of(result, GisJobServiceImpl::toView);
+  }
+
+  private static Long parseJobIdKeyword(String keyword) {
+    String candidate = keyword.startsWith("#") ? keyword.substring(1).trim() : keyword;
+    if (candidate.isEmpty()) {
+      return null;
+    }
+    for (int i = 0; i < candidate.length(); i++) {
+      if (!Character.isDigit(candidate.charAt(i))) {
+        return null;
+      }
+    }
+    try {
+      long id = Long.parseLong(candidate);
+      return id > 0 ? id : null;
+    } catch (NumberFormatException ex) {
+      return null;
+    }
   }
 
   @Override
