@@ -36,6 +36,8 @@ import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
 import { serviceStateLabel, useServiceHealth } from '@/composables/useServiceHealth'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
+import { formatJobTypeShortLabel } from '@/utils/gisMeta'
+import { toolboxJobTypeLabel } from '@/utils/toolbox'
 
 /**
  * 工作台概览（/）：
@@ -246,6 +248,22 @@ const serviceSummary = computed<{ text: string; tone: ServiceTone }>(() => {
 
 const serviceErrors = computed(() => serviceItems.value.filter((item) => item.error))
 
+function recentJobTypeLabel(jobType: string): string {
+  return formatJobTypeShortLabel(jobType, toolboxJobTypeLabel(jobType))
+}
+
+function formatRecentJobName(row: OverviewRecentJob): string {
+  const typeLabel = recentJobTypeLabel(row.jobType)
+  const rawName = typeof row.taskName === 'string' ? row.taskName.trim() : ''
+  if (rawName) {
+    return rawName.includes(typeLabel) ? rawName : `${rawName} · ${typeLabel}`
+  }
+  if (row.datasetId !== null) {
+    return `#${row.datasetId} · ${typeLabel}`
+  }
+  return typeLabel
+}
+
 const jobColumns: DataTableColumns<OverviewRecentJob> = [
   {
     title: 'ID',
@@ -254,10 +272,17 @@ const jobColumns: DataTableColumns<OverviewRecentJob> = [
     render: (row) => h('span', { class: 'font-mono-code text-xs text-slate-400' }, `#${row.id}`),
   },
   {
+    title: '任务名称',
+    key: 'taskName',
+    minWidth: 180,
+    ellipsis: { tooltip: true },
+    render: (row) => h('span', { class: 'text-xs text-slate-200' }, formatRecentJobName(row)),
+  },
+  {
     title: '任务类型',
     key: 'jobType',
     width: 150,
-    render: (row) => h('span', { class: 'font-mono-code text-xs font-medium text-cyan-300' }, row.jobType),
+    render: (row) => h('span', { class: 'text-xs font-medium text-cyan-300' }, recentJobTypeLabel(row.jobType)),
   },
   {
     title: '队列',
@@ -283,17 +308,6 @@ const jobColumns: DataTableColumns<OverviewRecentJob> = [
         indicatorPlacement: 'inside',
         height: 16,
       }),
-  },
-  {
-    title: '数据集',
-    key: 'datasetId',
-    width: 120,
-    render: (row) =>
-      h(
-        'span',
-        { class: 'font-mono-code text-xs text-slate-300' },
-        row.datasetId !== null ? `#${row.datasetId}` : '-',
-      ),
   },
   {
     title: '创建时间',

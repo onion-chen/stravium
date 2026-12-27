@@ -52,6 +52,8 @@ export interface OverviewLayers {
 export interface OverviewRecentJob {
   id: number
   datasetId: number | null
+  taskName: string | null
+  outputDir: string | null
   jobType: string
   queue: string
   status: string
@@ -187,6 +189,8 @@ function normalizeRecentJobs(raw: unknown): OverviewRecentJob[] | null {
     jobs.push({
       id,
       datasetId: toCount(item.datasetId),
+      taskName: toText(item.taskName),
+      outputDir: toText(item.outputDir),
       jobType: toText(item.jobType) ?? 'unknown',
       queue: toText(item.queue) ?? 'unknown',
       status,

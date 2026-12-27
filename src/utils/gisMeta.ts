@@ -286,7 +286,9 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   ingest_vector: '矢量入库 PostGIS (ingest_vector)',
   build_cog: '生成 COG 影像 (build_cog)',
   build_imagery_tiles: '影像瓦片切片 (build_imagery_tiles)',
+  ingest_imagery_tiles: '预切片影像入库 (ingest_imagery_tiles)',
   build_terrain: '构建地形瓦片 (build_terrain)',
+  ingest_terrain_tiles: '预切片地形入库 (ingest_terrain_tiles)',
   package_3dtiles: '打包 3D Tiles (package_3dtiles)',
   extrude_3dtiles: '矢量挤出白模 (extrude_3dtiles)',
   convert_model_3d: '三维模型格式转换 (convert_model_3d)',
@@ -298,6 +300,40 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   contour: 'DEM 等高线提取 (contour)',
   clip: '空间裁剪 (clip)',
   buffer: '缓冲区分析 (buffer)',
+}
+
+/** 面向用户的简洁中文任务类型名称（不含英文括号）。 */
+export const JOB_TYPE_SHORT_LABELS: Record<string, string> = {
+  probe: '元数据探测',
+  ingest_vector: '矢量入库',
+  build_cog: '栅格影像优化',
+  build_imagery_tiles: '影像瓦片切片',
+  ingest_imagery_tiles: '预切片影像入库',
+  build_terrain: '地形切片',
+  ingest_terrain_tiles: '预切片地形入库',
+  package_3dtiles: '打包 3D Tiles',
+  extrude_3dtiles: '矢量挤出白模',
+  convert_model_3d: '三维模型转换',
+  ingest_three_model: '单体模型入库',
+  ingest_gravity_field: '重力数据入库',
+  build_geology_model: '三维地质建模',
+  reproject: '坐标系重投影',
+  simplify: '矢量抽稀简化',
+  contour: '提取等高线',
+  clip: '空间裁剪',
+  buffer: '缓冲区分析',
+}
+
+/** 返回任务类型的简洁中文名称（不含英文括号）。 */
+export function formatJobTypeShortLabel(jobType: string, fallback?: string): string {
+  const short = JOB_TYPE_SHORT_LABELS[jobType]
+  if (short) return short
+  if (fallback && fallback.trim()) return fallback.trim()
+  const raw = JOB_TYPE_LABELS[jobType as JobType]
+  if (raw) {
+    return raw.replace(/\s*\([^)]*\)\s*$/, '').trim()
+  }
+  return jobType
 }
 
 export const ALL_JOB_TYPES: JobType[] = [

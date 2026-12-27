@@ -3,8 +3,8 @@ import type { GeologyStyleConfig } from './geology'
 export interface LoginRequest {
   username: string
   password: string
-  captchaId: string
-  captchaCode: string
+  challengeId: string
+  nonce: string
 }
 
 export interface LoginResponse {
@@ -12,12 +12,13 @@ export interface LoginResponse {
   expiresIn: number
 }
 
-/** GET /api/v1/auth/captcha 响应 data（图形验证码一次性消费，有效期默认 300 秒）。 */
-export interface CaptchaResponse {
-  captchaId: string
-  /** data:image/svg+xml;base64,... */
-  imageDataUrl: string
-  /** 有效期（秒），默认 300 */
+/** POST /api/v1/auth/challenge 响应 data（动态 SHA-256 PoW 挑战，一次性消费）。 */
+export interface LoginChallengeResponse {
+  challengeId: string
+  salt: string
+  algorithm: string
+  difficulty: number
+  /** 有效期（秒），默认 180 */
   expiresIn: number
 }
 
@@ -166,7 +167,9 @@ export type JobType =
   | 'ingest_vector'
   | 'build_cog'
   | 'build_imagery_tiles'
+  | 'ingest_imagery_tiles'
   | 'build_terrain'
+  | 'ingest_terrain_tiles'
   | 'package_3dtiles'
   | 'extrude_3dtiles'
   | 'convert_model_3d'
@@ -182,8 +185,10 @@ export type JobType =
 export interface GisJob {
   id: number
   datasetId: number | null
+  taskName?: string | null
   jobType: string
   queue: JobQueue
+  outputDir?: string | null
   paramsJson: string
   status: JobStatus
   progress: number

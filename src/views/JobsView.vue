@@ -49,6 +49,7 @@ import {
   CATEGORY_LABELS,
   GEOLOGY_WORKSPACE_ROUTES,
   JOB_TYPE_LABELS,
+  formatJobTypeShortLabel,
   jobQueueOf,
 } from '@/utils/gisMeta'
 import {
@@ -221,6 +222,24 @@ function formatDatasetLabel(datasetId: number | null): string {
   return ds ? `${ds.name} (#${datasetId})` : `#${datasetId}`
 }
 
+function jobTypeShortLabel(jobType: string): string {
+  return formatJobTypeShortLabel(jobType, toolboxJobTypeLabel(jobType))
+}
+
+function formatJobName(row: GisJob): string {
+  const typeLabel = jobTypeShortLabel(row.jobType)
+  const rawName = typeof row.taskName === 'string' ? row.taskName.trim() : ''
+  if (rawName) {
+    return rawName.includes(typeLabel) ? rawName : `${rawName} · ${typeLabel}`
+  }
+  if (row.datasetId !== null) {
+    const ds = datasetMap.value.get(row.datasetId)
+    const base = ds ? ds.name : `#${row.datasetId}`
+    return `${base} · ${typeLabel}`
+  }
+  return typeLabel
+}
+
 function jobTypeLabel(jobType: string): string {
   return JOB_TYPE_LABELS[jobType as JobType] ?? toolboxJobTypeLabel(jobType) ?? jobType
 }
@@ -233,11 +252,11 @@ const columns: DataTableColumns<GisJob> = [
     render: (row) => h('span', { class: 'font-mono-code text-xs text-slate-400' }, `#${row.id}`),
   },
   {
-    title: '数据集',
-    key: 'datasetId',
-    minWidth: 130,
+    title: '任务名称',
+    key: 'taskName',
+    minWidth: 200,
     ellipsis: { tooltip: true },
-    render: (row) => formatDatasetLabel(row.datasetId),
+    render: (row) => formatJobName(row),
   },
   {
     title: '任务类型',
@@ -1014,8 +1033,14 @@ onMounted(async () => {
             <NDescriptionsItem label="任务 ID">
               <span class="font-mono-code">{{ activeJob.id }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="数据集">
-              {{ formatDatasetLabel(activeJob.datasetId) }}
+            <NDescriptionsItem label="任务名称">
+              {{ formatJobName(activeJob) }}
+            </NDescriptionsItem>
+            <NDescriptionsItem label="关联数据集">
+              {{ activeJob.datasetId !== null ? formatDatasetLabel(activeJob.datasetId) : '未关联数据集' }}
+            </NDescriptionsItem>
+            <NDescriptionsItem v-if="activeJob.outputDir" label="输出目录">
+              <span class="font-mono-code text-xs break-all">{{ activeJob.outputDir }}</span>
             </NDescriptionsItem>
             <NDescriptionsItem label="类型">
               <span>{{ jobTypeLabel(activeJob.jobType) }}</span>
