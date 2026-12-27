@@ -14,10 +14,8 @@ import {
 import {
   LockClosedOutline,
   PersonOutline,
-  RefreshOutline,
-  ShieldCheckmarkOutline,
 } from '@vicons/ionicons5'
-import { fetchCaptcha } from '@/api/auth'
+import { fetchLoginChallenge } from '@/api/auth'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import SpotlightCard from '@/components/kinetic/SpotlightCard.vue'
 import GeoBackdropCanvas, {
@@ -26,7 +24,7 @@ import GeoBackdropCanvas, {
 import { useTheme } from '@/composables/useTheme'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/types/api'
-import type { CaptchaResponse } from '@/types/domain'
+import { solvePowChallenge } from '@/utils/pow'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,21 +33,16 @@ const { isLight } = useTheme()
 
 const formRef = ref<FormInst | null>(null)
 const submitting = ref(false)
+const verifying = ref(false)
 const errorText = ref('')
 const cooldownSeconds = ref(0)
 let cooldownTimer: number | null = null
-
-const captcha = ref<CaptchaResponse | null>(null)
-const captchaLoading = ref(false)
-const captchaError = ref('')
-// 验证码请求序号：只有最后一次发起的请求才能写入状态，避免旧响应覆盖新验证码。
-let captchaRequestSeq = 0
+let powAbortController: AbortController | null = null
 let unmounted = false
 
 const formModel = reactive({
   username: '',
   password: '',
-  captchaCode: '',
 })
 
 // 空间资产图例自动轮播与悬停接管（联动背景地图平滑交叉淡入淡出）
@@ -125,16 +118,6 @@ const assetLegend: AssetLegendItem[] = [
 const rules: FormRules = {
   username: [{ required: true, message: '请输入用户名', trigger: ['blur', 'input'] }],
   password: [{ required: true, message: '请输入口令', trigger: ['blur', 'input'] }],
-  captchaCode: [
-    {
-      required: true,
-      validator: (_rule, val: string) => {
-        if (typeof val === 'string' && val.trim()) return true
-        return new Error('请输入图形验证码')
-      },
-      trigger: ['blur', 'input'],
-    },
-  ],
 }
 
 const activeAsset = computed<GeoAssetLayer>(
@@ -181,22 +164,12 @@ function handleMotionChange(e: MediaQueryListEvent) {
 }
 
 const isCoolingDown = computed(() => cooldownSeconds.value > 0)
-const captchaReady = computed(
-  () => Boolean(captcha.value && captcha.value.captchaId && captcha.value.imageDataUrl),
-)
-const submitDisabled = computed(
-  () => isCoolingDown.value || captchaLoading.value || !captchaReady.value,
-)
+const submitDisabled = computed(() => isCoolingDown.value)
 const submitLabel = computed(() => {
   if (isCoolingDown.value) return `登录受限（${cooldownSeconds.value}s 后重试）`
-  if (captchaLoading.value) return '验证码加载中…'
-  if (!captchaReady.value) return '请先获取图形验证码'
+  if (verifying.value) return '安全校验中…'
+  if (submitting.value) return '登录中…'
   return '登录控制台'
-})
-const captchaAriaLabel = computed(() => {
-  if (captchaLoading.value) return '图形验证码加载中，点击可重新获取'
-  if (!captchaReady.value) return '图形验证码加载失败，点击重试'
-  return '图形验证码，点击刷新'
 })
 
 function handleStagePointerMove(event: PointerEvent) {
@@ -232,56 +205,18 @@ function withTrace(message: string, traceId?: string): string {
   return traceId ? `${message}（traceId: ${traceId}）` : message
 }
 
-/** 拉取图形验证码；通过请求序号丢弃过期响应，并清空上一次输入（后端一次性消费）。 */
-async function refreshCaptcha() {
-  const seq = ++captchaRequestSeq
-  formModel.captchaCode = ''
-  captcha.value = null
-  captchaError.value = ''
-  captchaLoading.value = true
-  try {
-    const data = await fetchCaptcha()
-    if (seq !== captchaRequestSeq || unmounted) return
-    if (
-      !data ||
-      typeof data.captchaId !== 'string' ||
-      !data.captchaId.trim() ||
-      typeof data.imageDataUrl !== 'string' ||
-      !data.imageDataUrl
-    ) {
-      captchaError.value = '图形验证码数据异常，请点击验证码图片或刷新按钮重试'
-      return
-    }
-    captcha.value = data
-  } catch (err) {
-    if (seq !== captchaRequestSeq || unmounted) return
-    captcha.value = null
-    const detail =
-      err instanceof ApiError && err.message
-        ? withTrace(err.message, err.traceId)
-        : '验证码服务暂时不可用'
-    captchaError.value = `图形验证码加载失败：${detail}。请点击验证码图片或刷新按钮重试`
-  } finally {
-    if (seq === captchaRequestSeq && !unmounted) {
-      captchaLoading.value = false
-    }
-  }
-}
-
-function handleRefreshCaptcha() {
-  void refreshCaptcha()
-}
-
-function handleCaptchaImageError(captchaId: string) {
-  // 仅处理当前展示的验证码图片，避免旧图片的 error 事件误伤新验证码。
-  if (!captcha.value || captcha.value.captchaId !== captchaId) return
-  captcha.value = null
-  captchaError.value = '图形验证码图片显示失败，请点击验证码图片或刷新按钮重试'
+function parseWaitSeconds(message?: string): number {
+  if (!message) return 60
+  const minMatch = message.match(/(\d+)\s*分钟/)
+  if (minMatch) return Math.max(60, Number(minMatch[1]) * 60)
+  const secMatch = message.match(/(\d+)\s*秒/)
+  if (secMatch) return Math.max(1, Number(secMatch[1]))
+  return 60
 }
 
 function handleFormKeydown(event: KeyboardEvent) {
   if (event.isComposing) return
-  // 表单内按钮（刷新/切换明文等）上的 Enter 只触发按钮自身行为，不提交登录。
+  // 表单内按钮（切换明文等）上的 Enter 只触发按钮自身行为，不提交登录。
   if (event.target instanceof HTMLElement && event.target.closest('button')) return
   void handleSubmit()
 }
@@ -297,45 +232,41 @@ async function handleSubmit() {
       return
     }
 
-    if (captchaLoading.value || !captchaReady.value || !captcha.value) {
-      // 验证码未加载成功时绝不提交无效登录；加载中由按钮/图片区域展示进度。
-      if (!captchaLoading.value) {
-        errorText.value = '图形验证码尚未加载成功，请点击验证码图片或刷新按钮重试'
-      }
-      return
-    }
+    const username = formModel.username.trim()
+    verifying.value = true
+    const challenge = await fetchLoginChallenge(username)
+    if (unmounted) return
 
-    const captchaId = captcha.value.captchaId
-    const captchaCode = formModel.captchaCode.trim()
+    powAbortController?.abort()
+    powAbortController = new AbortController()
+    const nonce = await solvePowChallenge(challenge, powAbortController.signal)
+    if (unmounted) return
+    verifying.value = false
+
     await authStore.login({
-      username: formModel.username.trim(),
+      username,
       password: formModel.password,
-      captchaId,
-      captchaCode,
+      challengeId: challenge.challengeId,
+      nonce,
     })
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     const target = redirect.startsWith('/') && !redirect.startsWith('/login') ? redirect : '/'
     await router.replace(target)
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     if (err instanceof ApiError) {
       if (err.code === 40101) {
         errorText.value = '用户名或口令错误'
-        // 后端已消费验证码（校验通过但口令错误），必须刷新并清空输入。
-        void refreshCaptcha()
       } else if (err.code === 40001) {
-        // 验证码错误/过期/缺失：展示后端友好提示与 traceId，并自动换一张。
         const base =
           err.message && err.message !== '参数或状态校验失败'
             ? err.message
-            : '验证码错误或已过期'
-        const friendly = /请(重新输入|重试)/.test(base) ? base : `${base}，请重新输入`
-        errorText.value = withTrace(friendly, err.traceId)
-        void refreshCaptcha()
+            : '安全校验未通过或已过期，请重试'
+        errorText.value = withTrace(base, err.traceId)
       } else if (err.code === 42901) {
-        errorText.value = '登录失败次数超限（每分钟 5 次），请倒计时结束后重试'
-        startCooldown(60)
-        // 触发限流时验证码也已被消费，同样刷新并清空输入；倒计时提示保持不变。
-        void refreshCaptcha()
+        const waitSec = parseWaitSeconds(err.message)
+        errorText.value = err.message || `登录尝试过多，请 ${waitSec} 秒后再试`
+        startCooldown(waitSec)
       } else {
         errorText.value = withTrace(err.message, err.traceId)
       }
@@ -343,12 +274,12 @@ async function handleSubmit() {
       errorText.value = '登录请求失败，请检查后端服务状态'
     }
   } finally {
+    verifying.value = false
     submitting.value = false
   }
 }
 
 onMounted(() => {
-  void refreshCaptcha()
   if (typeof window !== 'undefined') {
     motionMediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
     prefersReducedMotion = motionMediaQuery.matches
@@ -360,8 +291,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   unmounted = true
-  // 使仍在途的验证码请求失效，避免卸载后写入状态。
-  captchaRequestSeq += 1
+  powAbortController?.abort()
   stopAutoCycle()
   motionMediaQuery?.removeEventListener('change', handleMotionChange)
   document.removeEventListener('visibilitychange', handleVisibilityChange)
@@ -739,7 +669,7 @@ onBeforeUnmount(() => {
                 class="m-0 text-[13px] leading-relaxed"
                 :class="isLight ? 'text-slate-500' : 'text-slate-400'"
               >
-                请输入管理员账号与图形验证码
+                请输入管理员账号与密码
               </p>
             </div>
 
@@ -792,100 +722,6 @@ onBeforeUnmount(() => {
                     </NIcon>
                   </template>
                 </NInput>
-              </NFormItem>
-
-              <NFormItem label="图形验证码" path="captchaCode">
-                <div class="w-full min-w-0">
-                  <div class="flex flex-wrap items-center gap-2 w-full">
-                    <NInput
-                      v-model:value="formModel.captchaCode"
-                      class="flex-1 min-w-[140px] basis-[150px]"
-                      placeholder="请输入右侧字符"
-                      autocomplete="off"
-                      :maxlength="16"
-                      :disabled="isCoolingDown"
-                      data-testid="captcha-input"
-                      :input-props="{
-                        'aria-label': '图形验证码',
-                        'aria-describedby': captchaError ? 'captcha-error-tip' : undefined,
-                      }"
-                    >
-                      <template #prefix>
-                        <NIcon :class="isLight ? 'text-slate-400' : 'text-slate-400'">
-                          <ShieldCheckmarkOutline />
-                        </NIcon>
-                      </template>
-                    </NInput>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        class="captcha-box relative shrink-0 w-[124px] h-10 rounded-lg overflow-hidden p-0"
-                        :class="{
-                          'captcha-box--busy': captchaLoading,
-                          'captcha-box--error': !captchaLoading && !captchaReady,
-                        }"
-                        :aria-label="captchaAriaLabel"
-                        :aria-busy="captchaLoading"
-                        :title="captchaAriaLabel"
-                        data-testid="captcha-image"
-                        @click="handleRefreshCaptcha"
-                      >
-                        <img
-                          v-if="captcha"
-                          :key="captcha.captchaId"
-                          :src="captcha.imageDataUrl"
-                          alt="登录图形验证码"
-                          class="block w-full h-full object-cover select-none"
-                          draggable="false"
-                          @error="handleCaptchaImageError(captcha.captchaId)"
-                        />
-                        <span
-                          v-else-if="captchaLoading"
-                          class="flex flex-col items-center justify-center gap-0.5 w-full h-full text-[10px] leading-none"
-                        >
-                          <NIcon size="14" class="animate-spin"><RefreshOutline /></NIcon>
-                          <span>加载中…</span>
-                        </span>
-                        <span
-                          v-else
-                          class="flex flex-col items-center justify-center gap-0.5 w-full h-full text-[10px] leading-none"
-                        >
-                          <span>加载失败</span>
-                          <span>点击重试</span>
-                        </span>
-                      </button>
-                      <NButton
-                        quaternary
-                        circle
-                        size="medium"
-                        class="shrink-0"
-                        :loading="captchaLoading"
-                        :aria-label="captchaLoading ? '图形验证码加载中' : '刷新图形验证码'"
-                        :title="captchaLoading ? '图形验证码加载中' : '刷新图形验证码'"
-                        data-testid="captcha-refresh"
-                        @click="handleRefreshCaptcha"
-                      >
-                        <template #icon>
-                          <NIcon :class="isLight ? 'text-slate-500' : 'text-slate-400'">
-                            <RefreshOutline />
-                          </NIcon>
-                        </template>
-                      </NButton>
-                    </div>
-                  </div>
-                  <Transition name="gis-disclosure">
-                    <div
-                      v-if="captchaError"
-                      id="captcha-error-tip"
-                      class="mt-1.5 text-xs leading-relaxed"
-                      :class="isLight ? 'text-amber-700' : 'text-amber-300'"
-                      role="alert"
-                      data-testid="captcha-error"
-                    >
-                      {{ captchaError }}
-                    </div>
-                  </Transition>
-                </div>
               </NFormItem>
 
               <NButton
@@ -1102,49 +938,13 @@ onBeforeUnmount(() => {
   border-width: 0 1.5px 1.5px 0;
 }
 
-.captcha-box {
-  border: 1px solid var(--gis-border);
-  background-color: var(--gis-card-elevated);
-  color: var(--gis-text-secondary);
-  cursor: pointer;
-  transition:
-    border-color var(--gis-dur-fast) var(--gis-ease-out),
-    box-shadow var(--gis-dur-base) var(--gis-ease-out),
-    transform 140ms var(--gis-ease-out);
-}
-
-.captcha-box:hover {
-  border-color: var(--gis-border-strong);
-  box-shadow: var(--gis-hud-glow);
-}
-
-.captcha-box:active {
-  transform: scale(0.98);
-}
-
-.captcha-box:focus-visible {
-  outline: 2px solid var(--gis-accent);
-  outline-offset: 2px;
-}
-
-.captcha-box--busy {
-  cursor: progress;
-}
-
-.captcha-box--error {
-  color: var(--gis-health-warn-text);
-  border-color: var(--gis-health-warn-border);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .captcha-box,
   .legend-item,
   .fiducial,
   .compass-needle {
     transition: none;
   }
 
-  .captcha-box:active,
   .legend-item:hover,
   .legend-item:focus-visible,
   .login-card:hover .fiducial,

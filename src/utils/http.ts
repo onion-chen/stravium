@@ -24,9 +24,28 @@ export function registerUnauthorizedHandler(handler: (currentPath: string) => vo
   redirectHandler = handler
 }
 
+const ERROR_DEDUP_WINDOW_MS = 4500
+const UNAUTHORIZED_REDIRECT_COOLDOWN_MS = 2000
+
+const recentErrorShownAt = new Map<string, number>()
+let lastUnauthorizedRedirectAt = 0
+
 function showErrorMessage(text: string, traceId?: string): void {
+  const now = Date.now()
+  for (const [key, shownAt] of recentErrorShownAt) {
+    if (now - shownAt >= ERROR_DEDUP_WINDOW_MS) {
+      recentErrorShownAt.delete(key)
+    }
+  }
+  const normalizedKey = text.trim()
+  const prevShownAt = recentErrorShownAt.get(normalizedKey)
+  if (prevShownAt !== undefined && now - prevShownAt < ERROR_DEDUP_WINDOW_MS) {
+    return
+  }
+  recentErrorShownAt.set(normalizedKey, now)
+
   const content = traceId ? `${text}（traceId: ${traceId}）` : text
-  message.error(content, { duration: 4500, closable: true })
+  message.error(content, { duration: ERROR_DEDUP_WINDOW_MS, closable: true })
 }
 
 function handleBusinessError(
@@ -48,11 +67,15 @@ function handleBusinessError(
         displayMsg = '用户名或口令错误'
       } else {
         displayMsg = '登录已过期，请重新登录'
-        clearStoredAuth()
-        if (redirectHandler) {
-          redirectHandler(window.location.pathname + window.location.search)
-        } else {
-          window.location.href = '/login'
+        const now = Date.now()
+        if (now - lastUnauthorizedRedirectAt >= UNAUTHORIZED_REDIRECT_COOLDOWN_MS) {
+          lastUnauthorizedRedirectAt = now
+          clearStoredAuth()
+          if (redirectHandler) {
+            redirectHandler(window.location.pathname + window.location.search)
+          } else {
+            window.location.href = '/login'
+          }
         }
       }
       break

@@ -262,7 +262,7 @@ const lightThemeOverrides: GlobalThemeOverrides = {
     :date-locale="dateZhCN"
     :theme-overrides="isLight ? lightThemeOverrides : darkThemeOverrides"
   >
-    <NMessageProvider>
+    <NMessageProvider :max="3">
       <NDialogProvider>
         <NNotificationProvider>
           <RouterView v-slot="{ Component, route }">
