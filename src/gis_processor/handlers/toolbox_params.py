@@ -149,6 +149,8 @@ def parse_choice(
     key: str,
     default: str,
     choices: Sequence[str],
+    *,
+    aliases: Mapping[str, str] | None = None,
 ) -> str:
     """解析枚举参数（大小写不敏感，返回小写规范值）。"""
 
@@ -158,6 +160,8 @@ def parse_choice(
     if not isinstance(raw, str):
         raise HandlerError(f"参数 {key} 仅支持 {' / '.join(choices)}，收到 {raw!r}")
     value = raw.strip().lower()
+    if aliases is not None:
+        value = aliases.get(value, value)
     if value not in choices:
         raise HandlerError(f"参数 {key} 仅支持 {' / '.join(choices)}，收到 {raw!r}")
     return value

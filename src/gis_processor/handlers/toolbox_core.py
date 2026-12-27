@@ -43,19 +43,38 @@ from gis_processor.storage.s3_client import (
 
 _LOGGER = get_logger(__name__)
 
-TOOLBOX_JOB_TYPES: tuple[str, ...] = (
+# 控制面 ToolboxCatalog 的 20 个现行单职责工具（5 组）；顺序与控制面目录一致。
+TOOLBOX_ACTIVE_JOB_TYPES: tuple[str, ...] = (
+    "toolbox_imagery_tiles",
+    "toolbox_imagery_mosaic",
+    "toolbox_imagery_clip",
+    "toolbox_imagery_nodata",
+    "toolbox_terrain_tiles",
+    "toolbox_terrain_mosaic",
+    "toolbox_dem_contour",
+    "toolbox_vector_tiles",
+    "toolbox_vector_simplify",
+    "toolbox_reproject",
+    "toolbox_format_convert",
     "toolbox_white_model_3dtiles",
     "toolbox_model_to_3dtiles",
+    "toolbox_model_convert",
     "toolbox_pointcloud_3dtiles",
     "toolbox_osgb_3dtiles",
     "toolbox_3dtiles_transform",
-    "toolbox_3dtiles_process",
+    "toolbox_3dtiles_merge",
+    "toolbox_3dtiles_compress",
     "toolbox_tiles_package",
+)
+
+# 已废弃的复合算子：控制面不再允许新提交，但历史任务重试仍需 Worker 可执行。
+TOOLBOX_LEGACY_JOB_TYPES: tuple[str, ...] = (
     "toolbox_imagery_process",
-    "toolbox_terrain_tiles",
-    "toolbox_vector_tiles",
+    "toolbox_3dtiles_process",
     "toolbox_format_reproject",
 )
+
+TOOLBOX_JOB_TYPES: tuple[str, ...] = TOOLBOX_ACTIVE_JOB_TYPES + TOOLBOX_LEGACY_JOB_TYPES
 
 ENVELOPE_KEYS: frozenset[str] = frozenset(
     {
@@ -1004,7 +1023,9 @@ def finalize_toolbox_job(
 
 __all__ = [
     "ENVELOPE_KEYS",
+    "TOOLBOX_ACTIVE_JOB_TYPES",
     "TOOLBOX_JOB_TYPES",
+    "TOOLBOX_LEGACY_JOB_TYPES",
     "ToolboxJob",
     "expand_toolbox_inputs",
     "finalize_toolbox_job",

@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Build / preview / cut over the local gis-processor Worker container for the v1.9 toolbox.
+  Build / preview / cut over the local gis-processor Worker container for the v1.12 data workshop.
 
 .DESCRIPTION
   The local Worker is started with plain `docker run` (not docker compose). This script reproduces the
   exact runtime parameters of the running `gis-processor` container (read-only rootfs, tmpfs for
   /app/work and /tmp, cap-drop ALL, no-new-privileges, network deploy_default, 127.0.0.1:9090) and adds
-  the v1.9 toolbox wiring:
+  the data workshop wiring:
 
     -v E:\projects\gis-console-server\data\toolbox:/app/toolbox
     -e TOOLBOX_DATA_DIR=/app/toolbox
@@ -23,10 +23,10 @@
               running. Verifies /readyz, Node, Python deps and bind-mount writability, then removes it
               (unless -KeepPreview).
     cutover   Rebuild (unless -NoBuild), remove the old `gis-processor` container and start the new one
-              with the toolbox mount. The old image is kept as gis-processor:0.1.0-v18 for rollback.
+              with the toolbox mount. The old running image is tagged gis-processor:0.1.0-v19 for rollback.
               Confirm with the lead before running this.
-    rollback  Recreate the container from gis-processor:0.1.0-v18 with the pre-v1.9 parameters
-              (no toolbox mount / TOOLBOX_* env).
+    rollback  Recreate the container from gis-processor:0.1.0-v19 with the toolbox mount/env so the
+              previous 11-tool Worker can still finish retries of historical jobs.
     status    Show container state and probe /healthz + /readyz.
 
   No data volumes are removed and the host dataDir is only read/used as a bind mount.
@@ -42,7 +42,7 @@ param(
     [string]$Action = 'status',
 
     [string]$Image = 'gis-processor:0.1.0',
-    [string]$RollbackImage = 'gis-processor:0.1.0-v18',
+    [string]$RollbackImage = 'gis-processor:0.1.0-v19',
     [string]$Name = 'gis-processor',
     [int]$HostPort = 9090,
     [int]$PreviewPort = 19090,
@@ -188,6 +188,8 @@ function Test-ContainerToolchain([string]$ContainerName) {
     if ($LASTEXITCODE -ne 0) { throw 'toolbox Node wrappers or 3d-tiles-tools CLI are missing/invalid in the container' }
     & docker exec $ContainerName python -c "import laspy, pyproj, PIL; print('python-deps=ok', 'laspy', laspy.__version__, 'PIL', PIL.__version__)"
     if ($LASTEXITCODE -ne 0) { throw 'required Python deps (laspy/pyproj/Pillow) are missing in the container' }
+    & docker exec $ContainerName python -c "from gis_processor.handlers import build_default_registry as b; from gis_processor.handlers.toolbox_core import TOOLBOX_ACTIVE_JOB_TYPES as a, TOOLBOX_JOB_TYPES as t; r=set(b().job_types()); assert set(a) <= r and set(t) <= r and len(r) == 41, sorted(set(t)-r); print('toolbox-handlers=ok', len(a), 'active', len(t), 'total toolbox')"
+    if ($LASTEXITCODE -ne 0) { throw 'toolbox handlers are missing in the container (expected 20 active + 3 legacy = 41 total operators)' }
     Write-Step 'Checking bind mount visibility/writability as UID 10001'
     & docker exec $ContainerName sh -c 'ls -ld /app/toolbox && ls /app/toolbox && touch /app/toolbox/.e2e-mount-probe && rm -f /app/toolbox/.e2e-mount-probe && echo bind_mount=rw'
     if ($LASTEXITCODE -ne 0) { throw 'bind mount /app/toolbox is not writable by UID 10001' }
@@ -230,7 +232,15 @@ switch ($Action) {
         if (-not $NoBuild) { Build-WorkerImage }
         $old = & docker ps -a --filter "name=^/${Name}$" --format '{{.Names}}'
         if ($old) {
-            Write-Step "Stopping and removing old container $Name (image of running container preserved by tag $RollbackImage)"
+            $oldImageId = & docker inspect --format '{{.Image}}' $Name 2>$null
+            $newImageId = & docker image inspect $Image --format '{{.Id}}' 2>$null
+            $oldTags = & docker image inspect $oldImageId --format '{{json .RepoTags}}' 2>$null
+            $oldIsKnownV20 = $oldTags -and (($oldTags | ConvertFrom-Json) -contains 'gis-processor:0.1.0-v20')
+            if ($oldImageId -and $oldImageId -ne $newImageId -and -not $oldIsKnownV20) {
+                Write-Step "Tagging running container image $oldImageId as $RollbackImage"
+                Invoke-Docker tag $oldImageId $RollbackImage | Out-Null
+            }
+            Write-Step "Stopping and removing old container $Name"
             Invoke-Docker rm -f $Name | Out-Null
         }
         $runArgs = Get-RuntimeArgs -ContainerName $Name -Port $HostPort -RunImage $Image -WithToolbox $true
@@ -240,15 +250,17 @@ switch ($Action) {
         Write-Step "new /readyz : $(& curl.exe -s http://127.0.0.1:$HostPort/readyz)"
         & docker logs --tail 30 $Name 2>&1 | ForEach-Object { Write-Host "  $_" }
         Test-ContainerToolchain $Name
+        Invoke-Docker tag $Image 'gis-processor:0.1.0-v20' | Out-Null
+        Write-Step "Tagged new image as gis-processor:0.1.0-v20"
         Write-Step "CUTOVER OK. Rollback: .\scripts\dev_worker_container.ps1 -Action rollback"
     }
 
     'rollback' {
         $fallback = & docker image inspect $RollbackImage --format '{{.Id}}' 2>$null
-        if (-not $fallback) { throw "Rollback image $RollbackImage not found. Create it before cutover: docker tag gis-processor:0.1.0 gis-processor:0.1.0-v18" }
+        if (-not $fallback) { throw "Rollback image $RollbackImage not found. Create it before cutover: docker tag gis-processor:0.1.0 gis-processor:0.1.0-v19" }
         Remove-ContainerIfExists $Name
-        $runArgs = Get-RuntimeArgs -ContainerName $Name -Port $HostPort -RunImage $RollbackImage -WithToolbox $false
-        Write-Step "Starting $Name from $RollbackImage (pre-v1.9 parameters, no toolbox mount)"
+        $runArgs = Get-RuntimeArgs -ContainerName $Name -Port $HostPort -RunImage $RollbackImage -WithToolbox $true
+        Write-Step "Starting $Name from $RollbackImage (v1.9 11-tool Worker with toolbox mount)"
         Invoke-Docker @runArgs | Out-Null
         Wait-Ready -Container $Name -Port $HostPort -TimeoutSeconds $ReadyTimeoutSeconds
         Write-Step "ROLLBACK OK: $(& curl.exe -s http://127.0.0.1:$HostPort/readyz)"

@@ -56,9 +56,21 @@ class JobType(StrEnum):
     TOOLBOX_3DTILES_PROCESS = "toolbox_3dtiles_process"
     TOOLBOX_TILES_PACKAGE = "toolbox_tiles_package"
     TOOLBOX_IMAGERY_PROCESS = "toolbox_imagery_process"
+    TOOLBOX_IMAGERY_TILES = "toolbox_imagery_tiles"
+    TOOLBOX_IMAGERY_MOSAIC = "toolbox_imagery_mosaic"
+    TOOLBOX_IMAGERY_CLIP = "toolbox_imagery_clip"
+    TOOLBOX_IMAGERY_NODATA = "toolbox_imagery_nodata"
     TOOLBOX_TERRAIN_TILES = "toolbox_terrain_tiles"
+    TOOLBOX_TERRAIN_MOSAIC = "toolbox_terrain_mosaic"
+    TOOLBOX_DEM_CONTOUR = "toolbox_dem_contour"
     TOOLBOX_VECTOR_TILES = "toolbox_vector_tiles"
+    TOOLBOX_VECTOR_SIMPLIFY = "toolbox_vector_simplify"
+    TOOLBOX_REPROJECT = "toolbox_reproject"
+    TOOLBOX_FORMAT_CONVERT = "toolbox_format_convert"
     TOOLBOX_FORMAT_REPROJECT = "toolbox_format_reproject"
+    TOOLBOX_MODEL_CONVERT = "toolbox_model_convert"
+    TOOLBOX_3DTILES_MERGE = "toolbox_3dtiles_merge"
+    TOOLBOX_3DTILES_COMPRESS = "toolbox_3dtiles_compress"
 
 
 class ClaimOutcome(StrEnum):

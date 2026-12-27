@@ -32,7 +32,15 @@ WGS84_SRID = 4326
 VECTOR_TILE_SUFFIXES: tuple[str, ...] = (".shp", ".gpkg", ".geojson", ".json")
 # 格式互转/重投影输入。
 REPROJECT_VECTOR_SUFFIXES: tuple[str, ...] = (".shp", ".gpkg", ".geojson", ".json", ".kml", ".dxf")
-REPROJECT_RASTER_SUFFIXES: tuple[str, ...] = (".tif", ".tiff", ".img", ".jp2", ".vrt")
+REPROJECT_RASTER_SUFFIXES: tuple[str, ...] = (
+    ".tif",
+    ".tiff",
+    ".img",
+    ".jp2",
+    ".vrt",
+    ".dem",
+    ".hgt",
+)
 
 _FORMAT_LABELS: dict[str, str] = {
     ".shp": "shapefile",
@@ -332,6 +340,8 @@ class LayerInfo:
     extent: BBox | None
     has_crs: bool
     srid: int | None
+    geometry_field: str | None = None
+    geometry_type: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -399,8 +409,16 @@ def inspect_vector(ctx: JobContext, path: Path) -> VectorInfo:
         has_crs = bool(crs and (crs.get("wkt") or crs.get("projjson")))
         srid = extract_epsg(crs) if crs is not None else None
         extent: BBox | None = None
+        geometry_field_name: str | None = None
+        geometry_type: str | None = None
         if geometry_field is not None:
             extent = bbox_from_extent(geometry_field.get("extent"))
+            raw_field_name = geometry_field.get("name")
+            if isinstance(raw_field_name, str) and raw_field_name.strip():
+                geometry_field_name = raw_field_name.strip()
+            raw_geometry_type = geometry_field.get("type")
+            if isinstance(raw_geometry_type, str) and raw_geometry_type.strip():
+                geometry_type = raw_geometry_type.strip()
         feature_count = raw.get("featureCount")
         if (
             isinstance(feature_count, bool)
@@ -416,6 +434,8 @@ def inspect_vector(ctx: JobContext, path: Path) -> VectorInfo:
                 extent=extent,
                 has_crs=has_crs,
                 srid=srid,
+                geometry_field=geometry_field_name,
+                geometry_type=geometry_type,
             )
         )
     if not layers:

@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 import zipfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +33,12 @@ from gis_processor.handlers.toolbox_core import (
     finalize_toolbox_job,
     resolve_toolbox_job,
 )
-from gis_processor.handlers.toolbox_params import parse_choice, parse_int, parse_optional_int
+from gis_processor.handlers.toolbox_params import (
+    parse_choice,
+    parse_int,
+    parse_optional_int,
+)
+from gis_processor.handlers.toolbox_raster_common import gdal_resampling
 from gis_processor.handlers.toolbox_vector_common import (
     REPROJECT_RASTER_SUFFIXES,
     REPROJECT_VECTOR_SUFFIXES,
@@ -60,6 +65,8 @@ DEFAULT_TARGET_SRID = 4490
 MIN_SRID = 2000
 MAX_SRID = 100000
 DEFAULT_ENCODING = "UTF-8"
+DEFAULT_RESAMPLING = "bilinear"
+RESAMPLING_CHOICES: tuple[str, ...] = ("nearest", "bilinear", "cubic", "average")
 SUPPORTED_ENCODINGS: tuple[str, ...] = (
     "UTF-8",
     "GBK",
@@ -122,9 +129,11 @@ class ReprojectToolParams:
 
     data_kind: str
     target_format: str
-    target_srid: int
+    target_srid: int | None
     source_srid: int | None
     encoding: str
+    resampling: str = DEFAULT_RESAMPLING
+    target_crs_name: str | None = None
 
 
 def parse_encoding(raw: Any) -> str:
@@ -166,6 +175,58 @@ def parse_reproject_tool_params(params: Mapping[str, Any]) -> ReprojectToolParam
         target_srid=target_srid,
         source_srid=source_srid,
         encoding=encoding,
+    )
+
+
+def _optional_crs_name(params: Mapping[str, Any]) -> str | None:
+    raw = params.get("targetCrsName", params.get("target_crs_name"))
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise HandlerError("参数 targetCrsName 必须是字符串")
+    text = raw.strip()
+    return text or None
+
+
+def parse_reproject_single_params(params: Any) -> ReprojectToolParams:
+    """解析单职责 ``toolbox_reproject`` 参数；数据类型与输出格式稍后按输入判定。"""
+
+    if not isinstance(params, Mapping):
+        raise HandlerError("toolbox_reproject 参数必须是 JSON 对象")
+    return ReprojectToolParams(
+        data_kind="",
+        target_format="",
+        target_srid=parse_int(
+            params,
+            "targetSrid",
+            DEFAULT_TARGET_SRID,
+            minimum=MIN_SRID,
+            maximum=MAX_SRID,
+        ),
+        source_srid=parse_optional_int(params, "sourceSrid", minimum=MIN_SRID, maximum=MAX_SRID),
+        encoding=DEFAULT_ENCODING,
+        resampling=parse_choice(params, "resampling", DEFAULT_RESAMPLING, RESAMPLING_CHOICES),
+        target_crs_name=_optional_crs_name(params),
+    )
+
+
+def parse_format_convert_params(params: Any) -> ReprojectToolParams:
+    """解析单职责 ``toolbox_format_convert`` 参数（仅格式转换，不做重投影）。"""
+
+    if not isinstance(params, Mapping):
+        raise HandlerError("toolbox_format_convert 参数必须是 JSON 对象")
+    data_kind = parse_choice(params, "dataKind", "vector", ("vector", "raster"))
+    if data_kind == "vector":
+        target_format = parse_choice(params, "targetFormat", "gpkg", VECTOR_FORMAT_CHOICES)
+    else:
+        target_format = parse_choice(params, "targetFormat", "geotiff", RASTER_FORMAT_CHOICES)
+    return ReprojectToolParams(
+        data_kind=data_kind,
+        target_format=target_format,
+        target_srid=None,
+        source_srid=None,
+        encoding=parse_encoding(params.get("encoding")),
+        resampling=DEFAULT_RESAMPLING,
     )
 
 
@@ -251,21 +312,15 @@ def build_vector_command(
     plan: VectorPlan,
     target: TargetFormat,
     output_path: Path,
-    target_srid: int,
+    target_srid: int | None,
     source_srid: int | None,
     encoding: str,
 ) -> list[str]:
     """构造矢量格式转换/重投影的 ``ogr2ogr`` 命令。"""
 
-    command = [
-        "ogr2ogr",
-        "-f",
-        target.driver,
-        str(output_path),
-        str(plan.source),
-        "-t_srs",
-        f"EPSG:{target_srid}",
-    ]
+    command = ["ogr2ogr", "-f", target.driver, str(output_path), str(plan.source)]
+    if target_srid is not None:
+        command += ["-t_srs", f"EPSG:{target_srid}"]
     if source_srid is not None:
         command += ["-s_srs", f"EPSG:{source_srid}"]
     if plan.layer_name is not None:
@@ -282,22 +337,21 @@ def build_raster_warp_command(
     source: Path,
     output: Path,
     output_format: str,
-    target_srid: int,
+    target_srid: int | None,
     source_srid: int | None,
     create_options: Sequence[str] = (),
+    resampling: str | None = None,
 ) -> list[str]:
     """构造 ``gdalwarp`` 重投影命令（参数顺序：源在前、目标在后）。"""
 
-    command = [
-        "gdalwarp",
-        "-overwrite",
-        "-t_srs",
-        f"EPSG:{target_srid}",
-        "-of",
-        output_format,
-    ]
+    command = ["gdalwarp", "-overwrite"]
+    if target_srid is not None:
+        command += ["-t_srs", f"EPSG:{target_srid}"]
+    command += ["-of", output_format]
     if source_srid is not None:
         command += ["-s_srs", f"EPSG:{source_srid}"]
+    if resampling is not None:
+        command += ["-r", resampling]
     for option in create_options:
         command += ["-co", option]
     command += [str(source), str(output)]
@@ -392,13 +446,20 @@ class ToolboxFormatReprojectHandler(JobHandler):
         warnings: list[str],
     ) -> DatasetUpdate:
         target = VECTOR_TARGET_FORMATS[params.target_format]
+        reprojecting = params.target_srid is not None
+        requires_source_crs = reprojecting or target.key == "kml"
         infos: list[VectorInfo] = []
         for source in sources:
             ctx.check_cancelled()
             info = inspect_vector(ctx, source)
-            if params.source_srid is None:
+            if params.source_srid is None and requires_source_crs:
                 missing = [layer.name for layer in info.spatial_layers if not layer.has_crs]
                 if missing:
+                    if target.key == "kml" and not reprojecting:
+                        raise HandlerError(
+                            f"输入文件 {source.name} 缺少坐标系信息，无法转换为 WGS84 的 KML；"
+                            "请通过 sourceSrid 指定源坐标系（EPSG 编码）"
+                        )
                     raise HandlerError(
                         f"输入文件 {source.name} 缺少坐标系信息，无法重投影；"
                         "请通过 sourceSrid 指定源坐标系（EPSG 编码）"
@@ -420,16 +481,26 @@ class ToolboxFormatReprojectHandler(JobHandler):
                 f"目标格式 {params.target_format} 不支持自定义属性编码，"
                 f"encoding={params.encoding} 未生效（实际按 {effective} 写出）"
             )
-        if target.key == "kml" and params.target_srid != WGS84_SRID:
-            warnings.append(
-                f"KML 固定以 WGS84（EPSG:4326）存储，targetSrid={params.target_srid} 未生效；"
-                "输出坐标系为 EPSG:4326"
-            )
+        effective_target_srid = WGS84_SRID if target.key == "kml" else params.target_srid
+        if target.key == "kml":
+            if params.target_srid is None:
+                warnings.append("KML 固定以 WGS84（EPSG:4326）存储，已自动转换到 EPSG:4326")
+            elif params.target_srid != WGS84_SRID:
+                warnings.append(
+                    f"KML 固定以 WGS84（EPSG:4326）存储，targetSrid={params.target_srid} 未生效；"
+                    "输出坐标系为 EPSG:4326"
+                )
         if target.key == "dxf":
-            warnings.append(
-                "DXF 不保存坐标系定义，也不支持一般业务属性字段；坐标已转换到 "
-                f"EPSG:{params.target_srid}，属性字段丢失（几何保留）"
-            )
+            if params.target_srid is not None:
+                warnings.append(
+                    "DXF 不保存坐标系定义，也不支持一般业务属性字段；坐标已转换到 "
+                    f"EPSG:{params.target_srid}，属性字段丢失（几何保留）"
+                )
+            else:
+                warnings.append(
+                    "DXF 不保存坐标系定义，也不支持一般业务属性字段；"
+                    "坐标保持源坐标系，属性字段丢失（几何保留）"
+                )
         plans, plan_warnings = plan_vector_outputs(sources, infos, target)
         warnings.extend(plan_warnings)
         if not plans:
@@ -442,6 +513,7 @@ class ToolboxFormatReprojectHandler(JobHandler):
         total_features = 0
         all_files: list[str] = []
         logical_files: list[str] = []
+        info_by_source = dict(zip(sources, infos, strict=True))
         for index, plan in enumerate(plans):
             ctx.check_cancelled()
             output_path = tb.output_dir / plan.output_name
@@ -449,7 +521,7 @@ class ToolboxFormatReprojectHandler(JobHandler):
                 plan=plan,
                 target=target,
                 output_path=output_path,
-                target_srid=params.target_srid,
+                target_srid=effective_target_srid,
                 source_srid=params.source_srid,
                 encoding=params.encoding,
             )
@@ -489,8 +561,27 @@ class ToolboxFormatReprojectHandler(JobHandler):
             actual_srid = (
                 WGS84_SRID if target.key == "kml" else _layer_srid(out_info.spatial_layers)
             )
-            resolved_srid = actual_srid if actual_srid is not None else params.target_srid
-            resolved_srids.add(resolved_srid)
+            source_spatial = info_by_source[plan.source].spatial_layers
+            source_layer_srid = next(
+                (
+                    layer.srid
+                    for layer in source_spatial
+                    if plan.layer_name is None or layer.name == plan.layer_name
+                    if layer.srid is not None
+                ),
+                None,
+            )
+            resolved_srid = (
+                actual_srid
+                if actual_srid is not None
+                else (
+                    effective_target_srid
+                    if effective_target_srid is not None
+                    else source_layer_srid
+                )
+            )
+            if resolved_srid is not None:
+                resolved_srids.add(resolved_srid)
 
             layer_bboxes: list[BBox | None] = []
             for layer in out_info.spatial_layers:
@@ -499,9 +590,23 @@ class ToolboxFormatReprojectHandler(JobHandler):
                 if target.key == "kml":
                     bbox = transform_extent_to_wgs84(ctx, layer.extent, WGS84_SRID)
                 elif target.key == "dxf":
-                    bbox = transform_extent_to_wgs84(ctx, layer.extent, params.target_srid)
+                    bbox_crs = (
+                        effective_target_srid
+                        if effective_target_srid is not None
+                        else source_layer_srid
+                    )
+                    if bbox_crs is None:
+                        warnings.append(
+                            f"无法确定 DXF 输出 {plan.output_name} 的坐标系，跳过范围换算"
+                        )
+                        continue
+                    bbox = transform_extent_to_wgs84(ctx, layer.extent, bbox_crs)
                 else:
-                    bbox = transform_extent_to_wgs84(ctx, layer.extent, resolved_srid)
+                    bbox_crs = resolved_srid if resolved_srid is not None else source_layer_srid
+                    if bbox_crs is None:
+                        warnings.append(f"无法确定输出 {plan.output_name} 的坐标系，跳过范围换算")
+                        continue
+                    bbox = transform_extent_to_wgs84(ctx, layer.extent, bbox_crs)
                 layer_bboxes.append(bbox)
             output_bbox = union_bboxes(layer_bboxes)
             if output_bbox is not None:
@@ -559,12 +664,19 @@ class ToolboxFormatReprojectHandler(JobHandler):
 
         bbox = union_bboxes(output_bboxes)
         sorted_srids = sorted(resolved_srids)
-        job_srid = sorted_srids[0] if len(sorted_srids) == 1 else params.target_srid
+        job_srid = (
+            sorted_srids[0]
+            if len(sorted_srids) == 1
+            else (effective_target_srid if effective_target_srid is not None else None)
+        )
         summary: dict[str, Any] = {
             "dataKind": "vector",
             "targetFormat": params.target_format,
             "sourceSrid": params.source_srid,
             "targetSrid": params.target_srid,
+            "targetCrsName": params.target_crs_name,
+            "reprojected": reprojecting,
+            "resampling": params.resampling,
             "encoding": params.encoding,
             "effectiveEncoding": effective,
             "inputCount": len(sources),
@@ -602,13 +714,14 @@ class ToolboxFormatReprojectHandler(JobHandler):
         warnings: list[str],
     ) -> DatasetUpdate:
         target = RASTER_TARGET_FORMATS[params.target_format]
+        reprojecting = params.target_srid is not None
         infos: list[RasterInfo] = []
         for source in sources:
             ctx.check_cancelled()
             if source.suffix.lower() == ".vrt":
                 assert_vrt_is_local(source)
             info = inspect_raster(ctx, source)
-            if params.source_srid is None and not info.has_crs:
+            if reprojecting and params.source_srid is None and not info.has_crs:
                 raise HandlerError(
                     f"输入文件 {source.name} 缺少坐标系信息，无法重投影；"
                     "请通过 sourceSrid 指定源坐标系（EPSG 编码）"
@@ -630,6 +743,7 @@ class ToolboxFormatReprojectHandler(JobHandler):
         plans = plan_raster_outputs(sources, target)
         ctx.report_progress(15)
         work_dir = ctx.scratch_dir / "format_reproject"
+        work_dir.mkdir(parents=True, exist_ok=True)
 
         outputs: list[dict[str, Any]] = []
         output_bboxes: list[BBox | None] = []
@@ -637,6 +751,7 @@ class ToolboxFormatReprojectHandler(JobHandler):
         for index, (plan, source_info) in enumerate(zip(plans, infos, strict=True)):
             ctx.check_cancelled()
             output_path = tb.output_dir / plan.output_name
+            warp_resampling = gdal_resampling(params.resampling) if reprojecting else None
             if target.key == "cog":
                 intermediate = work_dir / f"cog_{index:03d}.tif"
                 warp_command = build_raster_warp_command(
@@ -646,6 +761,7 @@ class ToolboxFormatReprojectHandler(JobHandler):
                     target_srid=params.target_srid,
                     source_srid=params.source_srid,
                     create_options=("TILED=YES",),
+                    resampling=warp_resampling,
                 )
                 translate_command: list[str] | None = build_cog_translate_command(
                     source=intermediate, output=output_path
@@ -660,6 +776,7 @@ class ToolboxFormatReprojectHandler(JobHandler):
                     target_srid=params.target_srid,
                     source_srid=params.source_srid,
                     create_options=options,
+                    resampling=warp_resampling,
                 )
                 translate_command = None
             try:
@@ -689,13 +806,22 @@ class ToolboxFormatReprojectHandler(JobHandler):
                     f"输出 {plan.output_name} 未报告 COG 布局（LAYOUT={out_info.layout!r}），"
                     "已按 gdal_translate -of COG 生成，请以 gdalinfo 结果为准"
                 )
-            if out_info.srid is not None and out_info.srid != params.target_srid:
+            if (
+                params.target_srid is not None
+                and out_info.srid is not None
+                and out_info.srid != params.target_srid
+            ):
                 warnings.append(
                     f"输出 {plan.output_name} 实际 SRID={out_info.srid} 与 "
                     f"targetSrid={params.target_srid} 不一致"
                 )
-            resolved_srid = out_info.srid if out_info.srid is not None else params.target_srid
-            resolved_srids.add(resolved_srid)
+            resolved_srid = (
+                out_info.srid
+                if out_info.srid is not None
+                else (params.target_srid if params.target_srid is not None else source_info.srid)
+            )
+            if resolved_srid is not None:
+                resolved_srids.add(resolved_srid)
             if out_info.bbox is not None:
                 output_bboxes.append(out_info.bbox)
             else:
@@ -736,7 +862,11 @@ class ToolboxFormatReprojectHandler(JobHandler):
 
         bbox = union_bboxes(output_bboxes)
         sorted_srids = sorted(resolved_srids)
-        job_srid = sorted_srids[0] if len(sorted_srids) == 1 else params.target_srid
+        job_srid = (
+            sorted_srids[0]
+            if len(sorted_srids) == 1
+            else (params.target_srid if params.target_srid is not None else None)
+        )
         logical_files = [plan.output_name for plan in plans]
         primary_file = logical_files[0]
         summary: dict[str, Any] = {
@@ -744,6 +874,9 @@ class ToolboxFormatReprojectHandler(JobHandler):
             "targetFormat": params.target_format,
             "sourceSrid": params.source_srid,
             "targetSrid": params.target_srid,
+            "targetCrsName": params.target_crs_name,
+            "reprojected": reprojecting,
+            "resampling": params.resampling,
             "encoding": params.encoding,
             "effectiveEncoding": None,
             "inputCount": len(sources),
@@ -765,6 +898,88 @@ class ToolboxFormatReprojectHandler(JobHandler):
         )
 
 
+class ToolboxReprojectHandler(ToolboxFormatReprojectHandler):
+    """单职责坐标系重投影（``toolbox_reproject``）。
+
+    ``targetSrid`` 必填/默认 4490；矢量统一输出 GeoPackage，栅格统一输出 GeoTIFF；
+    输入可为矢量或栅格之一（由实际文件后缀判别），不混合处理。
+    """
+
+    job_type = "toolbox_reproject"
+
+    def run(self, ctx: JobContext) -> DatasetUpdate:
+        ctx.check_cancelled()
+        params = parse_reproject_single_params(ctx.job.params_json)
+        tb = resolve_toolbox_job(ctx)
+        ctx.report_progress(5)
+        roots = expand_toolbox_inputs(ctx, tb)
+        vector_sources = discover_files(roots, REPROJECT_VECTOR_SUFFIXES)
+        raster_sources = discover_files(roots, REPROJECT_RASTER_SUFFIXES)
+        if vector_sources and raster_sources:
+            raise HandlerError(
+                "toolbox_reproject 一次只能重投影一类数据，当前输入同时包含矢量与栅格文件；"
+                "请拆分任务后分别提交"
+            )
+        if not vector_sources and not raster_sources:
+            raise HandlerError(
+                "未找到可重投影的矢量或栅格文件（矢量支持 "
+                + " / ".join(REPROJECT_VECTOR_SUFFIXES)
+                + "；栅格支持 "
+                + " / ".join(REPROJECT_RASTER_SUFFIXES)
+                + "）"
+            )
+        base_name = derive_base_name(tb)
+        warnings: list[str] = []
+        if vector_sources:
+            resolved_params = replace(params, data_kind="vector", target_format="gpkg")
+            return self._run_vector(
+                ctx,
+                tb,
+                resolved_params,
+                vector_sources,
+                base_name=base_name,
+                warnings=warnings,
+            )
+        resolved_params = replace(params, data_kind="raster", target_format="geotiff")
+        return self._run_raster(
+            ctx,
+            tb,
+            resolved_params,
+            raster_sources,
+            base_name=base_name,
+            warnings=warnings,
+        )
+
+
+class ToolboxFormatConvertHandler(ToolboxFormatReprojectHandler):
+    """单职责数据格式转换（``toolbox_format_convert``，不做重投影）。"""
+
+    job_type = "toolbox_format_convert"
+
+    def run(self, ctx: JobContext) -> DatasetUpdate:
+        ctx.check_cancelled()
+        params = parse_format_convert_params(ctx.job.params_json)
+        tb = resolve_toolbox_job(ctx)
+        ctx.report_progress(5)
+        roots = expand_toolbox_inputs(ctx, tb)
+        is_vector = params.data_kind == "vector"
+        suffixes = REPROJECT_VECTOR_SUFFIXES if is_vector else REPROJECT_RASTER_SUFFIXES
+        sources = discover_files(roots, suffixes)
+        if not sources:
+            kind_label = "矢量" if is_vector else "栅格"
+            raise HandlerError(
+                f"未找到可转换的{kind_label}文件（支持 {' / '.join(suffixes)}，"
+                "可放在目录或 ZIP 中）"
+            )
+        base_name = derive_base_name(tb)
+        warnings: list[str] = []
+        if is_vector:
+            return self._run_vector(
+                ctx, tb, params, sources, base_name=base_name, warnings=warnings
+            )
+        return self._run_raster(ctx, tb, params, sources, base_name=base_name, warnings=warnings)
+
+
 __all__ = [
     "RASTER_FORMAT_CHOICES",
     "RASTER_TARGET_FORMATS",
@@ -773,13 +988,17 @@ __all__ = [
     "RasterPlan",
     "ReprojectToolParams",
     "TargetFormat",
+    "ToolboxFormatConvertHandler",
     "ToolboxFormatReprojectHandler",
+    "ToolboxReprojectHandler",
     "VectorPlan",
     "build_cog_translate_command",
     "build_raster_warp_command",
     "build_vector_command",
     "effective_encoding",
     "parse_encoding",
+    "parse_format_convert_params",
+    "parse_reproject_single_params",
     "parse_reproject_tool_params",
     "plan_raster_outputs",
     "plan_vector_outputs",

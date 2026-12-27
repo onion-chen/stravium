@@ -1,4 +1,4 @@
-"""v1.9 工具箱集成辅助测试（不依赖 PostgreSQL/S3/Docker）。
+"""v1.12 数据工坊集成辅助测试（不依赖 PostgreSQL/S3/Docker）。
 
 覆盖 ``scripts/e2e_toolbox.py`` 中可离线验证的部分：任务目录/注册映射、输入数据生成器
 （GeoJSON/OBJ/GLB+b3dm/LAS/ZIP/MBTiles）与校验辅助函数。真实端到端执行由
@@ -22,17 +22,26 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "e2e_toolbox.py"
 
 ALL_JOB_TYPES = {
+    "toolbox_imagery_tiles",
+    "toolbox_imagery_mosaic",
+    "toolbox_imagery_clip",
+    "toolbox_imagery_nodata",
+    "toolbox_terrain_tiles",
+    "toolbox_terrain_mosaic",
+    "toolbox_dem_contour",
+    "toolbox_vector_tiles",
+    "toolbox_vector_simplify",
+    "toolbox_reproject",
+    "toolbox_format_convert",
     "toolbox_white_model_3dtiles",
     "toolbox_model_to_3dtiles",
+    "toolbox_model_convert",
     "toolbox_pointcloud_3dtiles",
     "toolbox_osgb_3dtiles",
     "toolbox_3dtiles_transform",
-    "toolbox_3dtiles_process",
+    "toolbox_3dtiles_merge",
+    "toolbox_3dtiles_compress",
     "toolbox_tiles_package",
-    "toolbox_imagery_process",
-    "toolbox_terrain_tiles",
-    "toolbox_vector_tiles",
-    "toolbox_format_reproject",
 }
 ENV = {
     "S3_MODELS_BUCKET": "gis-models",
@@ -61,7 +70,7 @@ def _files(*paths: str) -> dict[str, object]:
 # job catalog / registrations
 # ---------------------------------------------------------------------------
 def test_job_catalog_matches_console_tool_types(e2e) -> None:
-    assert len(e2e.MAIN_TOOLS) == 11
+    assert len(e2e.MAIN_TOOLS) == 20
     for key, spec in e2e.JOB_DEFS.items():
         assert spec["job_type"] in ALL_JOB_TYPES, key
         assert spec["kind"] in {
@@ -77,7 +86,7 @@ def test_job_catalog_matches_console_tool_types(e2e) -> None:
         assert spec["job_type"] in ALL_JOB_TYPES
     assert e2e.OSGB_DEF["job_type"] == "toolbox_osgb_3dtiles"
     assert e2e.FAILURE_DEF["job_type"] == "toolbox_white_model_3dtiles"
-    # The 11 main operators are all represented, with OSGB kept optional.
+    # The 20 main operators are all represented, with OSGB kept optional.
     main_types = {e2e.JOB_DEFS[key]["job_type"] for key in e2e.MAIN_TOOLS if key in e2e.JOB_DEFS}
     assert main_types == ALL_JOB_TYPES - {"toolbox_osgb_3dtiles"}
 
@@ -86,15 +95,24 @@ def test_console_output_category_mapping(e2e) -> None:
     output_categories = {
         "toolbox_white_model_3dtiles": "tiles3d",
         "toolbox_model_to_3dtiles": "tiles3d",
+        "toolbox_model_convert": "tiles3d",
         "toolbox_pointcloud_3dtiles": "tiles3d",
         "toolbox_osgb_3dtiles": "tiles3d",
         "toolbox_3dtiles_transform": "postprocess",
-        "toolbox_3dtiles_process": "postprocess",
+        "toolbox_3dtiles_merge": "postprocess",
+        "toolbox_3dtiles_compress": "postprocess",
         "toolbox_tiles_package": "postprocess",
-        "toolbox_imagery_process": "imagery",
+        "toolbox_imagery_tiles": "imagery",
+        "toolbox_imagery_mosaic": "imagery",
+        "toolbox_imagery_clip": "imagery",
+        "toolbox_imagery_nodata": "imagery",
         "toolbox_terrain_tiles": "terrain",
+        "toolbox_terrain_mosaic": "terrain",
+        "toolbox_dem_contour": "vector",
         "toolbox_vector_tiles": "vector",
-        "toolbox_format_reproject": "vector",  # default dataKind=vector
+        "toolbox_vector_simplify": "vector",
+        "toolbox_reproject": "vector",
+        "toolbox_format_convert": "vector",
     }
     dataset_category = {
         "tiles3d": "model_3d",
@@ -110,19 +128,28 @@ def test_console_output_category_mapping(e2e) -> None:
         e2e.OSGB_DEF,
         e2e.FAILURE_DEF,
     ]:
-        output_category = e2e.output_category_for(spec["job_type"], spec["params"])
+        output_category = e2e.output_category_for(spec["job_type"], spec["params"], spec)
         expected_output = output_categories[spec["job_type"]]
-        if (
-            spec["job_type"] == "toolbox_format_reproject"
+        if "output_category" in spec:
+            expected_output = spec["output_category"]
+        elif (
+            spec["job_type"] == "toolbox_format_convert"
             and spec["params"].get("dataKind") == "raster"
         ):
             expected_output = "imagery"
         assert output_category == expected_output, spec["job_type"]
         assert dataset_category[output_category] == spec["category"], spec["job_type"]
-    # format_reproject switches both the output folder and the registered dataset category.
-    raster_params = e2e.JOB_DEFS["format_reproject_raster"]["params"]
-    assert e2e.output_category_for("toolbox_format_reproject", raster_params) == "imagery"
-    assert e2e.JOB_DEFS["format_reproject_raster"]["category"] == "imagery"
+    # format_convert/reproject switch both the output folder and the registered dataset category.
+    raster_params = e2e.EXTRA_JOB_DEFS["format_convert_raster"]["params"]
+    assert e2e.output_category_for("toolbox_format_convert", raster_params) == "imagery"
+    assert e2e.EXTRA_JOB_DEFS["format_convert_raster"]["category"] == "imagery"
+    reproject_raster = e2e.EXTRA_JOB_DEFS["reproject_raster"]
+    assert (
+        e2e.output_category_for(
+            reproject_raster["job_type"], reproject_raster["params"], reproject_raster
+        )
+        == "imagery"
+    )
 
 
 def test_registration_mapping_branches(e2e) -> None:
@@ -206,13 +233,13 @@ def test_resolve_params_replaces_inputs_rel(e2e) -> None:
         "clipGeoJsonPath": "{INPUTS_REL}/imagery/clip.geojson",
         "minZoom": 0,
     }
-    resolved = e2e.resolve_params(params, "inputs/e2e_v19_demo")
-    assert resolved["clipGeoJsonPath"] == "inputs/e2e_v19_demo/imagery/clip.geojson"
+    resolved = e2e.resolve_params(params, "inputs/e2e_v20_demo")
+    assert resolved["clipGeoJsonPath"] == "inputs/e2e_v20_demo/imagery/clip.geojson"
     assert resolved["operation"] == "clip" and resolved["minZoom"] == 0
     # The catalog definition must stay reusable across runs.
     assert params["clipGeoJsonPath"] == "{INPUTS_REL}/imagery/clip.geojson"
-    assert e2e.EXTRA_JOB_DEFS["imagery_clip"]["kind"] == "toolbox_prefix"
-    assert e2e.EXTRA_JOB_DEFS["imagery_mosaic"]["kind"] == "toolbox_prefix"
+    assert e2e.JOB_DEFS["imagery_clip"]["kind"] == "cog_tif"
+    assert e2e.JOB_DEFS["imagery_mosaic"]["kind"] == "cog_tif"
     assert e2e.EXTRA_JOB_DEFS["terrain_rgb"]["kind"] == "terrain_root"
     assert e2e.EXTRA_JOB_DEFS["terrain_rgb"]["register"] is False
 

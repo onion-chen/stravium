@@ -14,7 +14,9 @@ from support import FakeStorage, InMemoryRepository, make_settings
 
 from gis_processor.handlers.base import GdalRunner, HandlerError, JobContext
 from gis_processor.handlers.toolbox_core import (
+    TOOLBOX_ACTIVE_JOB_TYPES,
     TOOLBOX_JOB_TYPES,
+    TOOLBOX_LEGACY_JOB_TYPES,
     expand_toolbox_inputs,
     finalize_toolbox_job,
     find_toolbox_files,
@@ -99,7 +101,10 @@ def _write_outputs(output_dir: Path, files: dict[str, bytes | str]) -> None:
 def test_models_job_types_cover_all_toolbox_tools() -> None:
     for name in TOOLBOX_JOB_TYPES:
         assert JobType(name).value == name
-    assert len(TOOLBOX_JOB_TYPES) == 11
+    assert len(TOOLBOX_ACTIVE_JOB_TYPES) == 20
+    assert len(TOOLBOX_LEGACY_JOB_TYPES) == 3
+    assert len(TOOLBOX_JOB_TYPES) == 23
+    assert set(TOOLBOX_ACTIVE_JOB_TYPES).isdisjoint(TOOLBOX_LEGACY_JOB_TYPES)
 
 
 def test_resolve_toolbox_job_parses_workspace_and_tool_params(

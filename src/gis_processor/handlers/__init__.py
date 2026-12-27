@@ -56,15 +56,31 @@ def build_default_registry() -> HandlerRegistry:
     from gis_processor.handlers.probe import ProbeHandler
     from gis_processor.handlers.reproject import ReprojectHandler
     from gis_processor.handlers.simplify import SimplifyHandler
+    from gis_processor.handlers.toolbox_3dtiles_compress import Toolbox3DTilesCompressHandler
+    from gis_processor.handlers.toolbox_3dtiles_merge import Toolbox3DTilesMergeHandler
     from gis_processor.handlers.toolbox_3dtiles_process import Toolbox3DTilesProcessHandler
     from gis_processor.handlers.toolbox_3dtiles_transform import Toolbox3DTilesTransformHandler
-    from gis_processor.handlers.toolbox_format_reproject import ToolboxFormatReprojectHandler
+    from gis_processor.handlers.toolbox_dem_contour import ToolboxDemContourHandler
+    from gis_processor.handlers.toolbox_format_reproject import (
+        ToolboxFormatConvertHandler,
+        ToolboxFormatReprojectHandler,
+        ToolboxReprojectHandler,
+    )
+    from gis_processor.handlers.toolbox_imagery import (
+        ToolboxImageryClipHandler,
+        ToolboxImageryMosaicHandler,
+        ToolboxImageryNodataHandler,
+        ToolboxImageryTilesHandler,
+    )
     from gis_processor.handlers.toolbox_imagery_process import ToolboxImageryProcessHandler
+    from gis_processor.handlers.toolbox_model_convert import ToolboxModelConvertHandler
     from gis_processor.handlers.toolbox_model_to_3dtiles import ToolboxModelTo3DTilesHandler
     from gis_processor.handlers.toolbox_osgb import ToolboxOsgb3DTilesHandler
     from gis_processor.handlers.toolbox_pointcloud import ToolboxPointCloud3DTilesHandler
+    from gis_processor.handlers.toolbox_terrain_mosaic import ToolboxTerrainMosaicHandler
     from gis_processor.handlers.toolbox_terrain_tiles import ToolboxTerrainTilesHandler
     from gis_processor.handlers.toolbox_tiles_package import ToolboxTilesPackageHandler
+    from gis_processor.handlers.toolbox_vector_simplify import ToolboxVectorSimplifyHandler
     from gis_processor.handlers.toolbox_vector_tiles import ToolboxVectorTilesHandler
     from gis_processor.handlers.toolbox_white_model import ToolboxWhiteModel3DTilesHandler
 
@@ -87,15 +103,28 @@ def build_default_registry() -> HandlerRegistry:
     registry.register(ContourHandler())
     registry.register(ClipHandler())
     registry.register(BufferHandler())
+    registry.register(ToolboxImageryTilesHandler())
+    registry.register(ToolboxImageryMosaicHandler())
+    registry.register(ToolboxImageryClipHandler())
+    registry.register(ToolboxImageryNodataHandler())
+    registry.register(ToolboxTerrainTilesHandler())
+    registry.register(ToolboxTerrainMosaicHandler())
+    registry.register(ToolboxDemContourHandler())
+    registry.register(ToolboxVectorTilesHandler())
+    registry.register(ToolboxVectorSimplifyHandler())
+    registry.register(ToolboxReprojectHandler())
+    registry.register(ToolboxFormatConvertHandler())
     registry.register(ToolboxWhiteModel3DTilesHandler())
     registry.register(ToolboxModelTo3DTilesHandler())
+    registry.register(ToolboxModelConvertHandler())
     registry.register(ToolboxPointCloud3DTilesHandler())
     registry.register(ToolboxOsgb3DTilesHandler())
     registry.register(Toolbox3DTilesTransformHandler())
-    registry.register(Toolbox3DTilesProcessHandler())
+    registry.register(Toolbox3DTilesMergeHandler())
+    registry.register(Toolbox3DTilesCompressHandler())
     registry.register(ToolboxTilesPackageHandler())
+    # 已废弃复合算子：仅保留历史任务重试兼容，控制面不再允许新提交。
     registry.register(ToolboxImageryProcessHandler())
-    registry.register(ToolboxTerrainTilesHandler())
-    registry.register(ToolboxVectorTilesHandler())
+    registry.register(Toolbox3DTilesProcessHandler())
     registry.register(ToolboxFormatReprojectHandler())
     return registry

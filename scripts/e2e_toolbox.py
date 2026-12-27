@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""gis-processor v1.9 toolbox end-to-end driver (local integration environment).
+"""gis-processor v1.12 data-workshop end-to-end driver (local integration environment).
 
 What it does
 ------------
-1. Generates minimal, self-contained inputs for the 11 ``toolbox_*`` operators under
-   ``<dataDir>/inputs/e2e_v19_<runId>/`` (GeoJSON, OBJ, GLB/b3dm, LAS, GeoTIFF/DEM,
+1. Generates minimal, self-contained inputs for the 20 active single-purpose
+   ``toolbox_*`` operators under
+``<dataDir>/inputs/e2e_v20_<runId>/`` (GeoJSON, OBJ, GLB/b3dm, LAS, GeoTIFF/DEM,
    XYZ tiles ZIP/MBTiles, optional OSGB sample).
 2. Submits tasks directly into ``gis_core.gis_jobs`` (queue ``heavy``) plus the derived
    ``gis_core.gis_datasets`` row when ``registerAsDataset=true``. This mirrors what
@@ -21,8 +22,9 @@ What it does
 
 It never restarts containers, never writes ``.env`` and never prints DB/S3 secrets.
 Run it with the repository virtualenv (``.venv\\Scripts\\python.exe scripts\\e2e_toolbox.py``).
-The old Worker (18 handlers) must have been replaced by the v1.9 Worker before submitting:
-the script aborts if the running ``gis-processor`` container has no ``TOOLBOX_DATA_DIR`` env.
+The old Worker must have been replaced by the v1.12 Worker before submitting: the script
+aborts unless the running ``gis-processor`` container has the toolbox env and exposes the
+new handlers (the 3 legacy composite operators remain registered only for historical retry).
 
 Examples
 --------
@@ -58,39 +60,64 @@ DEFAULT_DATA_DIR = Path(r"E:\projects\gis-console-server\data\toolbox")
 STATE_FILE = REPO_ROOT / "work" / "e2e_toolbox_last.json"
 REPORT_DIR = REPO_ROOT / "work"
 
-RUN_PREFIX = "e2e_v19"
-ALL_TOOLS = [
+RUN_PREFIX = "e2e_v20"
+MAIN_TOOL_KEYS = [
     "white_model",
     "model_to_3dtiles",
+    "model_convert",
     "pointcloud",
     "osgb",
     "transform",
-    "process_merge",
+    "merge",
+    "compress",
     "tiles_package_zip_dir",
-    "imagery_process",
+    "imagery_tiles",
+    "imagery_mosaic",
+    "imagery_clip",
+    "imagery_nodata",
     "terrain_tiles",
+    "terrain_mosaic",
+    "dem_contour",
     "vector_tiles",
-    "format_reproject_vector",
-    # ---- extras (beyond the 11 main operators) ----
-    "process_upgrade",
-    "tiles_package_mb_zip",
-    "format_reproject_raster",
+    "vector_simplify",
+    "reproject_vector",
+    "format_convert_vector",
 ]
-MAIN_TOOLS = set(ALL_TOOLS[:11])
+EXTRA_TOOL_KEYS = [
+    "tiles_package_mb_zip",
+    "terrain_rgb",
+    "tiles_package_dir_mb",
+    "imagery_mosaic_geotiff",
+    "dem_contour_geojson",
+    "vector_simplify_shp",
+    "reproject_raster",
+    "format_convert_raster",
+]
+ALL_TOOLS = MAIN_TOOL_KEYS + EXTRA_TOOL_KEYS
+MAIN_TOOLS = set(MAIN_TOOL_KEYS)
 # Console output categories (``outputs/<分类>/...``); dataset category is derived from these:
 # tiles3d/postprocess -> model_3d, imagery -> imagery, terrain -> terrain, vector -> vector.
 OUTPUT_CATEGORIES = {
     "toolbox_white_model_3dtiles": "tiles3d",
     "toolbox_model_to_3dtiles": "tiles3d",
+    "toolbox_model_convert": "tiles3d",
     "toolbox_pointcloud_3dtiles": "tiles3d",
     "toolbox_osgb_3dtiles": "tiles3d",
     "toolbox_3dtiles_transform": "postprocess",
-    "toolbox_3dtiles_process": "postprocess",
+    "toolbox_3dtiles_merge": "postprocess",
+    "toolbox_3dtiles_compress": "postprocess",
     "toolbox_tiles_package": "postprocess",
-    "toolbox_imagery_process": "imagery",
+    "toolbox_imagery_tiles": "imagery",
+    "toolbox_imagery_mosaic": "imagery",
+    "toolbox_imagery_clip": "imagery",
+    "toolbox_imagery_nodata": "imagery",
     "toolbox_terrain_tiles": "terrain",
+    "toolbox_terrain_mosaic": "terrain",
+    "toolbox_dem_contour": "vector",
     "toolbox_vector_tiles": "vector",
-    "toolbox_format_reproject": "vector",  # overridden to "imagery" when dataKind=raster
+    "toolbox_vector_simplify": "vector",
+    "toolbox_reproject": "vector",  # spec.output_category overrides for raster inputs
+    "toolbox_format_convert": "vector",  # overridden to "imagery" when dataKind=raster
 }
 
 REQUIRED_RESULT_KEYS = [
@@ -160,6 +187,19 @@ JOB_DEFS: dict[str, dict[str, Any]] = {
             "simplifyRatio": 1.0,
         },
     },
+    "model_convert": {
+        "job_type": "toolbox_model_convert",
+        "category": "model_3d",
+        "kind": "toolbox_prefix",
+        "register": True,
+        "inputs": ["model/box.obj"],
+        "params": {
+            "targetFormat": "glb",
+            "upAxis": "Y",
+            "draco": False,
+            "scale": 1.0,
+        },
+    },
     "pointcloud": {
         "job_type": "toolbox_pointcloud_3dtiles",
         "category": "model_3d",
@@ -191,21 +231,25 @@ JOB_DEFS: dict[str, dict[str, Any]] = {
             "scale": 1.0,
         },
     },
-    "process_merge": {
-        "job_type": "toolbox_3dtiles_process",
+    "merge": {
+        "job_type": "toolbox_3dtiles_merge",
         "category": "model_3d",
         "kind": "models_tileset",
         "register": True,
         "inputs": ["tiles3d/sample_a", "tiles3d/sample_b"],
-        "params": {"action": "merge", "draco": False, "textureFormat": "original"},
+        "params": {"geometricError": 16.0},
     },
-    "process_upgrade": {
-        "job_type": "toolbox_3dtiles_process",
+    "compress": {
+        "job_type": "toolbox_3dtiles_compress",
         "category": "model_3d",
         "kind": "models_tileset",
-        "register": False,
+        "register": True,
         "inputs": ["tiles3d/sample_a"],
-        "params": {"action": "upgrade_1_1", "draco": False, "textureFormat": "original"},
+        "params": {
+            "draco": True,
+            "textureFormat": "webp",
+            "upgradeTo11": True,
+        },
     },
     "tiles_package_zip_dir": {
         "job_type": "toolbox_tiles_package",
@@ -223,19 +267,55 @@ JOB_DEFS: dict[str, dict[str, Any]] = {
         "inputs": ["tiles_package/tiles.mbtiles"],
         "params": {"outputFormat": "zip", "tileScheme": "xyz", "imageFormat": "keep"},
     },
-    "imagery_process": {
-        "job_type": "toolbox_imagery_process",
+    "imagery_tiles": {
+        "job_type": "toolbox_imagery_tiles",
         "category": "imagery",
         "kind": "imagery_tiles",
         "register": True,
         "inputs": ["imagery/beijing_rgb.tif"],
         "params": {
-            "operation": "tile",
             "minZoom": 0,
             "maxZoom": 2,
             "format": "png",
             "outputPackage": "directory",
             "resampling": "bilinear",
+        },
+    },
+    "imagery_mosaic": {
+        "job_type": "toolbox_imagery_mosaic",
+        "category": "imagery",
+        "kind": "cog_tif",
+        "register": True,
+        "inputs": ["imagery/beijing_rgb.tif", "imagery/beijing_rgb_2.tif"],
+        "params": {
+            "outputFormat": "cog",
+            "resampling": "bilinear",
+            "nodata": 0,
+        },
+    },
+    "imagery_clip": {
+        "job_type": "toolbox_imagery_clip",
+        "category": "imagery",
+        "kind": "cog_tif",
+        "register": True,
+        "inputs": ["imagery/beijing_rgb.tif"],
+        "params": {
+            "clipGeoJsonPath": "{INPUTS_REL}/imagery/clip.geojson",
+            "outputFormat": "cog",
+            "cropToCutline": True,
+        },
+    },
+    "imagery_nodata": {
+        "job_type": "toolbox_imagery_nodata",
+        "category": "imagery",
+        "kind": "cog_tif",
+        "register": True,
+        "inputs": ["imagery/beijing_rgb.tif"],
+        "params": {
+            "nodataValue": 0,
+            "tolerance": 5,
+            "outputFormat": "cog",
+            "addAlpha": True,
         },
     },
     "terrain_tiles": {
@@ -253,6 +333,29 @@ JOB_DEFS: dict[str, dict[str, Any]] = {
             "outputPackage": "directory",
         },
     },
+    "terrain_mosaic": {
+        "job_type": "toolbox_terrain_mosaic",
+        "category": "terrain",
+        "kind": "toolbox_prefix",
+        "register": True,
+        "inputs": ["terrain/beijing_dem.tif", "terrain/beijing_dem_2.tif"],
+        "params": {
+            "resampling": "bilinear",
+            "nodata": -9999.0,
+        },
+    },
+    "dem_contour": {
+        "job_type": "toolbox_dem_contour",
+        "category": "vector",
+        "kind": "toolbox_prefix",
+        "register": True,
+        "inputs": ["terrain/beijing_dem.tif"],
+        "params": {
+            "interval": 10.0,
+            "elevationField": "elevation",
+            "outputFormat": "gpkg",
+        },
+    },
     "vector_tiles": {
         "job_type": "toolbox_vector_tiles",
         "category": "vector",
@@ -268,62 +371,53 @@ JOB_DEFS: dict[str, dict[str, Any]] = {
             "simplify": True,
         },
     },
-    "format_reproject_vector": {
-        "job_type": "toolbox_format_reproject",
+    "vector_simplify": {
+        "job_type": "toolbox_vector_simplify",
         "category": "vector",
         "kind": "toolbox_prefix",
-        "register": False,
+        "register": True,
+        "inputs": ["vector/parcels.geojson"],
+        "params": {
+            "tolerance": 0.0001,
+            "preserveTopology": True,
+            "outputFormat": "gpkg",
+        },
+    },
+    "reproject_vector": {
+        "job_type": "toolbox_reproject",
+        "category": "vector",
+        "kind": "toolbox_prefix",
+        "register": True,
+        "inputs": ["vector/parcels.geojson"],
+        "params": {
+            "targetSrid": 4490,
+            "targetCrsName": "CGCS2000 国家大地坐标系 (EPSG:4490)",
+            "resampling": "bilinear",
+        },
+    },
+    "format_convert_vector": {
+        "job_type": "toolbox_format_convert",
+        "category": "vector",
+        "kind": "toolbox_prefix",
+        "register": True,
         "inputs": ["vector/parcels.geojson"],
         "params": {
             "dataKind": "vector",
-            "targetFormat": "gpkg",
-            "targetSrid": 4490,
-            "encoding": "UTF-8",
-        },
-    },
-    "format_reproject_raster": {
-        "job_type": "toolbox_format_reproject",
-        "category": "imagery",
-        "kind": "cog_tif",
-        "register": True,
-        "inputs": ["imagery/beijing_rgb.tif"],
-        "params": {
-            "dataKind": "raster",
-            "targetFormat": "cog",
-            "targetSrid": 3857,
+            "targetFormat": "kml",
             "encoding": "UTF-8",
         },
     },
 }
 
-# Optional extra: imagery mosaic & terrain RGB are exercised only when requested via --extra.
+# 额外变体：同一批单职责工具的不同格式/打包/输入输出类别组合。
 EXTRA_JOB_DEFS: dict[str, dict[str, Any]] = {
-    "imagery_mosaic": {
-        "job_type": "toolbox_imagery_process",
-        "category": "imagery",
+    "tiles_package_mb_zip": {
+        "job_type": "toolbox_tiles_package",
+        "category": "model_3d",
         "kind": "toolbox_prefix",
-        "register": False,
-        "inputs": ["imagery/beijing_rgb.tif", "imagery/beijing_rgb_2.tif"],
-        "params": {
-            "operation": "mosaic",
-            "format": "geotiff",
-            "outputPackage": "file",
-            "resampling": "bilinear",
-        },
-    },
-    "imagery_clip": {
-        "job_type": "toolbox_imagery_process",
-        "category": "imagery",
-        "kind": "toolbox_prefix",
-        "register": False,
-        "inputs": ["imagery/beijing_rgb.tif"],
-        "params": {
-            "operation": "clip",
-            "clipGeoJsonPath": "{INPUTS_REL}/imagery/clip.geojson",
-            "format": "png",
-            "outputPackage": "directory",
-            "resampling": "bilinear",
-        },
+        "register": True,
+        "inputs": ["tiles_package/tiles.mbtiles"],
+        "params": {"outputFormat": "zip", "tileScheme": "xyz", "imageFormat": "keep"},
     },
     "terrain_rgb": {
         "job_type": "toolbox_terrain_tiles",
@@ -347,6 +441,67 @@ EXTRA_JOB_DEFS: dict[str, dict[str, Any]] = {
         "register": False,
         "inputs": ["tiles_package/tiles_xyz"],
         "params": {"outputFormat": "mbtiles", "tileScheme": "xyz", "imageFormat": "keep"},
+    },
+    "imagery_mosaic_geotiff": {
+        "job_type": "toolbox_imagery_mosaic",
+        "category": "imagery",
+        "kind": "toolbox_prefix",
+        "register": False,
+        "inputs": ["imagery/beijing_rgb.tif", "imagery/beijing_rgb_2.tif"],
+        "params": {
+            "outputFormat": "geotiff",
+            "resampling": "cubic",
+        },
+    },
+    "dem_contour_geojson": {
+        "job_type": "toolbox_dem_contour",
+        "category": "vector",
+        "kind": "toolbox_prefix",
+        "register": False,
+        "inputs": ["terrain/beijing_dem.tif"],
+        "params": {
+            "interval": 20.0,
+            "elevationField": "height",
+            "outputFormat": "geojson",
+        },
+    },
+    "vector_simplify_shp": {
+        "job_type": "toolbox_vector_simplify",
+        "category": "vector",
+        "kind": "toolbox_prefix",
+        "register": False,
+        "inputs": ["vector/parcels.geojson"],
+        "params": {
+            "tolerance": 0.0001,
+            "preserveTopology": False,
+            "outputFormat": "shp",
+        },
+    },
+    "reproject_raster": {
+        "job_type": "toolbox_reproject",
+        "category": "imagery",
+        "output_category": "imagery",
+        "kind": "cog_tif",
+        "register": True,
+        "inputs": ["imagery/beijing_rgb.tif"],
+        "params": {
+            "targetSrid": 3857,
+            "targetCrsName": "WGS 84 / Pseudo-Mercator (EPSG:3857)",
+            "resampling": "nearest",
+        },
+    },
+    "format_convert_raster": {
+        "job_type": "toolbox_format_convert",
+        "category": "imagery",
+        "output_category": "imagery",
+        "kind": "cog_tif",
+        "register": True,
+        "inputs": ["imagery/beijing_rgb.tif"],
+        "params": {
+            "dataKind": "raster",
+            "targetFormat": "cog",
+            "encoding": "UTF-8",
+        },
     },
 }
 
@@ -385,7 +540,7 @@ FAILURE_DEF: dict[str, Any] = {
 # source dataset row (status/artifact_key/bbox/srid/meta_json/updated_at) is unchanged.
 DATASET_JOB_DEFS: dict[str, dict[str, Any]] = {
     "dataset_reproject": {
-        "job_type": "toolbox_format_reproject",
+        "job_type": "toolbox_reproject",
         "category": "vector",
         "kind": "toolbox_prefix",
         "register": False,
@@ -393,10 +548,8 @@ DATASET_JOB_DEFS: dict[str, dict[str, Any]] = {
         "source_dataset_id": 40,
         "inputs": [],
         "params": {
-            "dataKind": "vector",
-            "targetFormat": "gpkg",
             "targetSrid": 4490,
-            "encoding": "UTF-8",
+            "resampling": "bilinear",
         },
     },
     "dataset_transform": {
@@ -428,11 +581,14 @@ def log(message: str) -> None:
     print(f"[e2e {datetime.now().strftime('%H:%M:%S')}] {message}", flush=True)
 
 
-def output_category_for(job_type: str, params: dict[str, Any]) -> str:
+def output_category_for(
+    job_type: str, params: dict[str, Any], spec: dict[str, Any] | None = None
+) -> str:
     """Mirror the console's ``outputs/<分类>/`` allocation for a toolbox job."""
-    if (
-        job_type == "toolbox_format_reproject"
-        and str(params.get("dataKind", "vector")).lower() == "raster"
+    if spec is not None and isinstance(spec.get("output_category"), str):
+        return spec["output_category"]
+    if job_type == "toolbox_format_convert" and (
+        str(params.get("dataKind", "vector")).lower() == "raster"
     ):
         return "imagery"
     return OUTPUT_CATEGORIES.get(job_type, "vector")
@@ -525,7 +681,7 @@ AREA = {"w": 116.385, "s": 39.900, "e": 116.405, "n": 39.915}
 def gen_vector_inputs(root: Path) -> None:
     buildings = {
         "type": "FeatureCollection",
-        "name": "e2e_v19_buildings",
+        "name": "e2e_v20_buildings",
         "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
         "features": [
             {
@@ -558,7 +714,7 @@ def gen_vector_inputs(root: Path) -> None:
 
     parcels = {
         "type": "FeatureCollection",
-        "name": "e2e_v19_parcels",
+        "name": "e2e_v20_parcels",
         "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
         "features": [
             {
@@ -591,7 +747,7 @@ def gen_vector_inputs(root: Path) -> None:
 
     clip = {
         "type": "FeatureCollection",
-        "name": "e2e_v19_clip",
+        "name": "e2e_v20_clip",
         "features": [
             {
                 "type": "Feature",
@@ -637,7 +793,7 @@ def cube_geometry() -> tuple[list[tuple[float, float, float]], list[tuple[int, i
 
 def gen_obj(path: Path) -> None:
     vertices, faces = cube_geometry()
-    lines = ["# e2e_v19 cube (metres, Y-up)", "o e2e_box"]
+    lines = ["# e2e_v20 cube (metres, Y-up)", "o e2e_box"]
     lines += [f"v {x:.3f} {y:.3f} {z:.3f}" for x, y, z in vertices]
     lines += ["s off"]
     # OBJ face indices are 1-based; cube_geometry() stays 0-based for the GLB/GLTF writer.
@@ -839,7 +995,7 @@ def gen_tiles_package_inputs(root: Path) -> None:
             """
         )
         metadata = {
-            "name": "e2e_v19_tiles",
+            "name": "e2e_v20_tiles",
             "format": "png",
             "bounds": "-180.0,-85.05112878,180.0,85.05112878",
             "center": "0,0,1",
@@ -988,6 +1144,21 @@ def gen_raster_inputs(root: Path, gdal_dir: str | None, env: dict[str, str]) -> 
             str(terrain / "beijing_dem.tif"),
         ]
     )
+    run_cmd(
+        [
+            gdal_translate,
+            "-q",
+            "-of",
+            "GTiff",
+            "-projwin",
+            "116.397",
+            "39.914",
+            "116.405",
+            "39.902",
+            str(terrain / "beijing_dem.tif"),
+            str(terrain / "beijing_dem_2.tif"),
+        ]
+    )
     vrt_path.unlink(missing_ok=True)
     raw_path.unlink(missing_ok=True)
 
@@ -1066,8 +1237,8 @@ def list_s3_keys(client, bucket: str, prefix: str) -> dict[str, int]:
     return keys
 
 
-def worker_is_v19() -> tuple[bool, str]:
-    """Check the running gis-processor container was started with the toolbox env."""
+def worker_is_v20() -> tuple[bool, str]:
+    """Check the running gis-processor container exposes the 20-tool toolbox."""
     try:
         completed = run_cmd(
             [
@@ -1088,6 +1259,23 @@ def worker_is_v19() -> tuple[bool, str]:
         return False, "container 'gis-processor' has no TOOLBOX_DATA_DIR (old Worker still running)"
     if "TOOLBOX_NODE_MODULES=" not in env_text:
         return False, "container 'gis-processor' has no TOOLBOX_NODE_MODULES"
+    check = (
+        "from gis_processor.handlers import build_default_registry; "
+        "types=set(build_default_registry().job_types()); "
+        "required={'toolbox_imagery_tiles','toolbox_model_convert',"
+        "'toolbox_format_convert','toolbox_3dtiles_merge','toolbox_3dtiles_compress'}; "
+        "raise SystemExit(0 if required <= types else 1)"
+    )
+    probe = run_cmd(
+        ["docker", "exec", "gis-processor", "python", "-c", check],
+        check=False,
+    )
+    if probe.returncode != 0:
+        return (
+            False,
+            "container 'gis-processor' does not expose the v1.12 toolbox handlers "
+            "(old Worker still running)",
+        )
     return True, "toolbox env present"
 
 
@@ -1190,7 +1378,7 @@ def submit_job(
 
     task_name = task_name_override or f"{RUN_PREFIX}_{key}"
     category = spec["category"]
-    output_category = output_category_for(spec["job_type"], spec["params"])
+    output_category = output_category_for(spec["job_type"], spec["params"], spec)
     output_dir = f"outputs/{output_category}/{RUN_PREFIX}_{run_id}_{key}"
     input_mode = str(spec.get("input_mode", "workspace")).lower()
     source_id: int | None = None
@@ -1530,7 +1718,7 @@ def verify_job(
     if not output_dir.is_dir():
         errors.append(f"output directory does not exist: {output_dir}")
         return errors, warnings, evidence
-    output_category = output_category_for(spec["job_type"], spec["params"])
+    output_category = output_category_for(spec["job_type"], spec["params"], spec)
     if not submitted.output_dir.startswith(f"outputs/{output_category}/{RUN_PREFIX}_"):
         errors.append(
             f"outputDir does not follow outputs/{output_category}/{RUN_PREFIX}_*: "
@@ -1949,12 +2137,12 @@ def cleanup_e2e(conn, s3, env: dict[str, str], data_dir: Path) -> dict[str, Any]
         """
         SELECT id, dataset_id, task_name, output_dir, params_json, result_json, job_type
         FROM gis_core.gis_jobs
-        WHERE job_type LIKE 'toolbox_%%' AND task_name LIKE 'e2e_v19%%'
+        WHERE job_type LIKE 'toolbox_%%' AND task_name LIKE 'e2e_v20%%'
         ORDER BY id
         """
     ).fetchall()
     if not jobs:
-        log("cleanup: no e2e_v19 toolbox jobs found")
+        log("cleanup: no e2e_v20 toolbox jobs found")
     dataset_ids: set[int] = set()
     output_dirs: set[str] = set()
     # (bucket, prefix) -> extra single-object keys outside ``prefix/`` (e.g. cog/{id}.tif).
@@ -1983,7 +2171,7 @@ def cleanup_e2e(conn, s3, env: dict[str, str], data_dir: Path) -> dict[str, Any]
     if dataset_ids:
         rows = conn.execute(
             "SELECT id, name, category FROM gis_core.gis_datasets "
-            "WHERE id = ANY(%s) AND name LIKE 'e2e_v19%%'",
+            "WHERE id = ANY(%s) AND name LIKE 'e2e_v20%%'",
             (sorted(dataset_ids),),
         ).fetchall()
         safe_dataset_ids = {int(row["id"]) for row in rows}
@@ -2058,7 +2246,7 @@ def cleanup_e2e(conn, s3, env: dict[str, str], data_dir: Path) -> dict[str, Any]
         report["jobs"] = len(jobs)
     if safe_dataset_ids:
         conn.execute(
-            "DELETE FROM gis_core.gis_datasets WHERE id = ANY(%s) AND name LIKE 'e2e_v19%%'",
+            "DELETE FROM gis_core.gis_datasets WHERE id = ANY(%s) AND name LIKE 'e2e_v20%%'",
             (sorted(safe_dataset_ids),),
         )
         report["datasets"] = len(safe_dataset_ids)
@@ -2101,7 +2289,7 @@ def cleanup_e2e(conn, s3, env: dict[str, str], data_dir: Path) -> dict[str, Any]
 # main
 # ---------------------------------------------------------------------------
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="gis-processor v1.9 toolbox end-to-end driver")
+    parser = argparse.ArgumentParser(description="gis-processor v1.12 data-workshop E2E driver")
     parser.add_argument(
         "--data-dir",
         default=os.environ.get("E2E_DATA_DIR", ""),
@@ -2112,7 +2300,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--only", default="", help="comma separated job keys (default: all main + extras)"
     )
     parser.add_argument(
-        "--extra", default="", help="extra job keys to add, e.g. imagery_mosaic,terrain_rgb"
+        "--extra", default="", help="extra job keys to add, e.g. reproject_raster,terrain_rgb"
     )
     parser.add_argument(
         "--osgb-sample",
@@ -2133,7 +2321,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="remove this run's jobs/datasets/S3 objects/local dirs after verification",
     )
     parser.add_argument(
-        "--cleanup-only", action="store_true", help="only clean previous e2e_v19 data"
+        "--cleanup-only", action="store_true", help="only clean previous e2e_v20 data"
     )
     parser.add_argument(
         "--with-failure-check",
@@ -2236,10 +2424,10 @@ def main(argv: list[str] | None = None) -> int:
 
         # ---------------- preflight ----------------
         if not args.force:
-            ok, detail = worker_is_v19()
+            ok, detail = worker_is_v20()
             if not ok:
                 raise SystemExit(
-                    f"REFUSING to submit: {detail}. Cut over to the v1.9 Worker first "
+                    f"REFUSING to submit: {detail}. Cut over to the v1.12 Worker first "
                     "(scripts/dev_worker_container.ps1 -Action cutover) or pass --force."
                 )
         busy = conn.execute(

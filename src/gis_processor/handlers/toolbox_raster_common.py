@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import sqlite3
+import struct
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -312,6 +313,40 @@ def _nodata_fill(target_type: str) -> float:
     return -9999.0 if target_type in ("Float32", "Float64") else 0.0
 
 
+_INTEGER_RANGES: dict[str, tuple[int, int]] = {
+    "Byte": (0, 255),
+    "Int8": (-128, 127),
+    "UInt16": (0, 65535),
+    "Int16": (-32768, 32767),
+    "UInt32": (0, 4294967295),
+    "Int32": (-2147483648, 2147483647),
+    "UInt64": (0, 18446744073709551615),
+    "Int64": (-9223372036854775808, 9223372036854775807),
+}
+
+
+def _validate_nodata_override(target_type: str, nodata: float) -> float:
+    """校验调用方指定的输出 NoData 是否可被统一后的数据类型表示。"""
+
+    if not math.isfinite(nodata):
+        raise HandlerError("nodata 必须是有限数值")
+    if target_type in _INTEGER_RANGES:
+        minimum, maximum = _INTEGER_RANGES[target_type]
+        if not float(nodata).is_integer() or not minimum <= nodata <= maximum:
+            raise HandlerError(
+                f"nodata={nodata:g} 超出输出数据类型 {target_type} 的可表示范围 "
+                f"[{minimum}, {maximum}]"
+            )
+    elif target_type == "Float32":
+        try:
+            float32 = struct.pack("<f", nodata)
+        except OverflowError as exc:
+            raise HandlerError(f"nodata={nodata:g} 超出 Float32 可表示范围") from exc
+        if not math.isfinite(struct.unpack("<f", float32)[0]):
+            raise HandlerError(f"nodata={nodata:g} 超出 Float32 可表示范围")
+    return nodata
+
+
 def _transform_points(
     ctx: JobContext,
     points: Sequence[tuple[float, float]],
@@ -372,6 +407,7 @@ def build_mosaic(
     output_path: Path,
     *,
     resampling: str = "bilinear",
+    nodata: float | None = None,
     label: str = "栅格",
     warnings: list[str] | None = None,
 ) -> RasterProbe:
@@ -381,6 +417,9 @@ def build_mosaic(
     * 多源：以首个输入的 CRS 为目标（异源 CRS 逐源重投影）、以最细像元尺寸为输出
       分辨率、统一数据类型与 NoData 填充值，经 ``gdalwarp`` 对齐到同一网格后用
       ``gdalbuildvrt`` + ``gdal_translate`` 合成。
+
+    ``nodata`` 非 ``None`` 时作为输出 NoData（同时用于多源对齐时的空值填充）；
+    未指定时沿用按输出数据类型推断的默认值。
     """
 
     if not sources:
@@ -393,15 +432,19 @@ def build_mosaic(
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     if len(probes) == 1:
+        translate_args = [
+            "gdal_translate",
+            "-of",
+            "GTiff",
+            *_GEOTIFF_CREATION_OPTIONS,
+        ]
+        if nodata is not None:
+            checked = _validate_nodata_override(probes[0].data_type, float(nodata))
+            translate_args += ["-a_nodata", format_nodata(checked)]
+            note.append(f"输出 NoData 已设置为 {format_nodata(checked)}")
+        translate_args += [str(probes[0].path), str(destination)]
         ctx.run_gdal(
-            [
-                "gdal_translate",
-                "-of",
-                "GTiff",
-                *_GEOTIFF_CREATION_OPTIONS,
-                str(probes[0].path),
-                str(destination),
-            ],
+            translate_args,
             extra_env=GDAL_ENV,
         )
         return probe_raster(ctx, destination, label=label)
@@ -453,7 +496,11 @@ def build_mosaic(
         note.append(
             f"输入{label}数据类型不一致（{'、'.join(distinct_types)}），已统一为 {target_type}"
         )
-    fill = _nodata_fill(target_type)
+    if nodata is not None:
+        fill = _validate_nodata_override(target_type, float(nodata))
+        note.append(f"输出 NoData 已设置为 {format_nodata(fill)}")
+    else:
+        fill = _nodata_fill(target_type)
     gdal_res = gdal_resampling(resampling)
 
     work_dir = ctx.scratch_dir / "mosaic"
