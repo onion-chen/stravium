@@ -6,8 +6,10 @@ import java.time.OffsetDateTime;
 public record GisJobView(
     Long id,
     Long datasetId,
+    String taskName,
     String jobType,
     String queue,
+    String outputDir,
     String paramsJson,
     String status,
     Integer progress,

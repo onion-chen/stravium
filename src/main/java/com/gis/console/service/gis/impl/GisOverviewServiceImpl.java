@@ -100,8 +100,10 @@ public class GisOverviewServiceImpl implements GisOverviewService {
     return new GisJobView(
         job.getId(),
         job.getDatasetId(),
+        job.getTaskName(),
         job.getJobType(),
         job.getQueue(),
+        job.getOutputDir(),
         job.getParamsJson(),
         job.getStatus(),
         job.getProgress(),

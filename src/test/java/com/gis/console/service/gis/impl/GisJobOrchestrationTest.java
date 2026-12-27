@@ -44,6 +44,7 @@ class GisJobOrchestrationTest {
     GisDataset dataset = new GisDataset();
     dataset.setId(88L);
     dataset.setTenantId(0L);
+    dataset.setName("测试地形");
     when(datasetMapper.selectById(88L)).thenReturn(dataset);
     when(jobMapper.insert(any(GisJob.class)))
         .thenAnswer(inv -> {
@@ -64,6 +65,7 @@ class GisJobOrchestrationTest {
     GisJobView heavy =
         service.submit(new GisJobCreateRequest(88L, "build_terrain", Map.of("maxZoom", 14)));
     assertThat(heavy.queue()).isEqualTo("heavy");
+    assertThat(heavy.taskName()).isEqualTo("测试地形 · 地形切片");
     assertThat(heavy.traceId()).isEqualTo("trace-xyz-123");
 
     ArgumentCaptor<GisOutbox> outboxCaptor = ArgumentCaptor.forClass(GisOutbox.class);

@@ -56,6 +56,27 @@ public class GisJobServiceImpl implements GisJobService {
   private static final Set<String> MODEL_TARGET_FORMATS = Set.of("glb", "gltf", "obj", "3dtiles");
   private static final Set<String> GEOLOGY_INTERPOLATIONS = Set.of("kriging", "rbf", "idw");
 
+  private static final Map<String, String> JOB_TYPE_LABELS =
+      Map.ofEntries(
+          Map.entry("probe", "元数据探测"),
+          Map.entry("ingest_vector", "矢量入库"),
+          Map.entry("build_cog", "栅格影像优化"),
+          Map.entry("build_imagery_tiles", "影像瓦片切片"),
+          Map.entry("ingest_imagery_tiles", "预切片影像入库"),
+          Map.entry("build_terrain", "地形切片"),
+          Map.entry("ingest_terrain_tiles", "预切片地形入库"),
+          Map.entry("package_3dtiles", "打包 3D Tiles"),
+          Map.entry("extrude_3dtiles", "矢量挤出白模"),
+          Map.entry("convert_model_3d", "三维模型转换"),
+          Map.entry("ingest_three_model", "单体模型入库"),
+          Map.entry("ingest_gravity_field", "重力数据入库"),
+          Map.entry("build_geology_model", "三维地质建模"),
+          Map.entry("reproject", "坐标系重投影"),
+          Map.entry("simplify", "矢量抽稀简化"),
+          Map.entry("contour", "提取等高线"),
+          Map.entry("clip", "空间裁剪"),
+          Map.entry("buffer", "缓冲区分析"));
+
   private static final java.util.regex.Pattern FIELD_NAME_PATTERN =
       java.util.regex.Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
 
@@ -146,6 +167,7 @@ public class GisJobServiceImpl implements GisJobService {
     GisJob job = new GisJob();
     job.setTenantId(dataset.getTenantId() == null ? 0L : dataset.getTenantId());
     job.setDatasetId(jobDatasetId);
+    job.setTaskName(buildDefaultTaskName(dataset.getName(), jobType));
     job.setJobType(jobType);
     job.setQueue(queue);
     job.setParamsJson(serializeParams(jobParams));
@@ -581,12 +603,23 @@ public class GisJobServiceImpl implements GisJobService {
     }
   }
 
+  static String buildDefaultTaskName(String datasetName, String jobType) {
+    String typeLabel = JOB_TYPE_LABELS.getOrDefault(jobType, jobType);
+    String name =
+        (datasetName != null && !datasetName.isBlank())
+            ? datasetName.trim() + " · " + typeLabel
+            : typeLabel;
+    return name.length() > 160 ? name.substring(0, 160) : name;
+  }
+
   private static GisJobView toView(GisJob job) {
     return new GisJobView(
         job.getId(),
         job.getDatasetId(),
+        job.getTaskName(),
         job.getJobType(),
         job.getQueue(),
+        job.getOutputDir(),
         job.getParamsJson(),
         job.getStatus(),
         job.getProgress(),
