@@ -5,6 +5,8 @@ import com.gis.console.entity.common.vo.PageResult;
 import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.vo.GisJobView;
 import com.gis.console.service.gis.GisJobService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 管理端 GIS 异步任务接口。 */
+@Tag(name = "异步计算任务 (GDAL)", description = "提交、查询、重试与取消 gis-processor 异步空间计算任务")
 @RestController
 @RequestMapping("/api/v1/admin/jobs")
 public class JobController {
@@ -40,6 +43,7 @@ public class JobController {
     return ApiResponse.ok(jobService.get(id));
   }
 
+  @Operation(summary = "提交 GDAL 异步处理任务")
   @PostMapping
   public ApiResponse<GisJobView> submit(@Valid @RequestBody GisJobCreateRequest request) {
     return ApiResponse.ok(jobService.submit(request));

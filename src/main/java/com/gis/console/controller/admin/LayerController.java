@@ -7,6 +7,7 @@ import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.service.gis.GisLayerService;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 管理端 GIS 图层发布与 Mapnik 样式接口。 */
+@Tag(name = "图层发布与样式 (Mapnik)", description = "管理已发布图层、Mapnik 样式配置与版本号")
 @RestController
 @RequestMapping("/api/v1/admin/layers")
 public class LayerController {

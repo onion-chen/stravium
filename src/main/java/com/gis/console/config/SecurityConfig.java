@@ -18,7 +18,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 /**
  * 安全配置：无状态 JWT 鉴权。
  *
- * <p>公开图层目录、探针、登录、健康检查与接口文档放行；{@code /internal/auth/check-layer} 由控制器内部校验可信网关来源与 JWT/API
+ * <p>公开图层目录、探针、登录、健康检查与 Scalar 接口文档放行；{@code /internal/auth/check-layer} 由控制器内部校验可信网关来源与 JWT/API
  * Key；其余管理接口必须携带有效 Bearer 令牌。
  */
 @Configuration
@@ -67,9 +67,10 @@ public class SecurityConfig {
                     "/internal/auth/check-layer",
                     "/actuator/health",
                     "/actuator/health/**",
+                    "/v3/api-docs",
                     "/v3/api-docs/**",
-                    "/swagger-ui/**",
-                    "/swagger-ui.html")
+                    "/scalar",
+                    "/scalar/**")
                 .permitAll()
                 .anyRequest()
                 .authenticated())
