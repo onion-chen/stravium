@@ -2,8 +2,8 @@ import type { AssetCategory, JobQueue, JobType, ServiceType } from '@/types/doma
 
 export const CATEGORY_LABELS: Record<AssetCategory, string> = {
   vector: '矢量',
-  imagery: '栅格影像',
-  terrain: '栅格地形',
+  imagery: '栅格数据',
+  terrain: '地形数据',
   model_3d: '三维模型',
   gravity_field: '重力数据',
   geology: '地质模型',
@@ -51,12 +51,12 @@ export const DATASET_CATEGORY_PAGES: Record<AssetCategory, DatasetCategoryPageMe
     category: 'imagery',
     route: '/datasets/imagery',
     routeName: 'dataset-imagery',
-    menuLabel: '栅格影像',
-    title: '栅格影像数据集',
+    menuLabel: '栅格数据',
+    title: '栅格数据集',
     code: 'IMAGERY',
     description:
-      'GeoTIFF / 影像 DOM 等栅格影像；生成 COG 后发布 WMS/WMTS 栅格瓦片与影像服务。',
-    fileHint: 'GeoTIFF(.tif/.tiff) / ERDAS IMG / 影像压缩包',
+      'GeoTIFF / 影像 DOM 等栅格数据；生成 COG 或入库预切片瓦片后发布 WMS/WMTS 栅格瓦片与影像服务。',
+    fileHint: '原始影像 GeoTIFF(.tif/.tiff) / ERDAS IMG；预切片瓦片 .zip（{z}/{x}/{y}.png|webp|jpg）',
     fileAccept: '.tif,.tiff,.img,.zip',
     namePlaceholder: '例如：2026_高分影像DOM',
     accentText: 'text-amber-300',
@@ -69,12 +69,12 @@ export const DATASET_CATEGORY_PAGES: Record<AssetCategory, DatasetCategoryPageMe
     category: 'terrain',
     route: '/datasets/terrain',
     routeName: 'dataset-terrain',
-    menuLabel: '栅格地形',
-    title: '栅格地形数据集',
+    menuLabel: '地形数据',
+    title: '地形数据集',
     code: 'TERRAIN',
     description:
       'DEM、高程栅格等地形数据；构建 Quantized-Mesh 地形瓦片与 layer.json 地形服务。',
-    fileHint: 'DEM(.dem) / ASCII Grid(.asc) / SRTM(.hgt) / GeoTIFF',
+    fileHint: '原始 DEM(.dem) / ASCII Grid(.asc) / SRTM(.hgt) / GeoTIFF；预切片瓦片 .zip（含 layer.json 与 .terrain / Terrain-RGB 瓦片 png/webp）',
     fileAccept: '.dem,.asc,.hgt,.tif,.tiff,.zip',
     namePlaceholder: '例如：2026_区域DEM地形',
     accentText: 'text-emerald-300',
@@ -185,6 +185,32 @@ export function model3dAutoJobType(fileNameOrKey?: string | null): JobType {
   return isStandalone ? 'ingest_three_model' : 'package_3dtiles'
 }
 
+/**
+ * 上传后自动投递的任务类型（与后端创建/上传同事务的分派规则一致）：
+ * - imagery：.zip 走 ingest_imagery_tiles，其余走 build_cog；
+ * - terrain：.zip 走 ingest_terrain_tiles，其余走 build_terrain；
+ * - model_3d：沿用 model3dAutoJobType（单体模型后缀 → ingest_three_model，其余 → package_3dtiles）；
+ * - 其他类别沿用固定任务。
+ * 未选文件时上传弹窗应说明分支规则，而不是把空文件名当作「其他」展示默认任务。
+ */
+export function datasetAutoJobType(
+  category: AssetCategory,
+  fileNameOrKey?: string | null,
+): JobType | null {
+  const lower = (fileNameOrKey ?? '').trim().toLowerCase()
+  const isZip = lower.endsWith('.zip')
+  switch (category) {
+    case 'imagery':
+      return isZip ? 'ingest_imagery_tiles' : 'build_cog'
+    case 'terrain':
+      return isZip ? 'ingest_terrain_tiles' : 'build_terrain'
+    case 'model_3d':
+      return model3dAutoJobType(fileNameOrKey)
+    default:
+      return AUTO_JOB_BY_CATEGORY[category] ?? null
+  }
+}
+
 export const SERVICE_TYPE_LABELS: Record<ServiceType, string> = {
   wms_wmts: '栅格瓦片 (WMS/WMTS)',
   wfs: '矢量要素 (WFS)',
@@ -260,9 +286,9 @@ export const CATEGORY_SERVICE_TYPES: Record<AssetCategory, ServiceType[]> = {
 }
 
 /**
- * 上传/创建数据集成功后，后端在同一事务中自动投递的处理任务。
- * model_3d 不固定：控制面按 rawKey 后缀在 ingest_three_model / package_3dtiles 间自动分流，
- * 上传弹窗使用 model3dAutoJobType(fileNameOrKey) 推断并解释分流规则。
+ * 上传/创建数据集成功后，后端在同一事务中自动投递的默认处理任务。
+ * imagery / terrain / model_3d 会按文件名（.zip 或单体模型后缀）分流，
+ * 上传弹窗统一使用 datasetAutoJobType(category, fileNameOrKey) 推断并解释分流规则。
  */
 export const AUTO_JOB_BY_CATEGORY: Partial<Record<AssetCategory, JobType>> = {
   vector: 'ingest_vector',
@@ -274,8 +300,8 @@ export const AUTO_JOB_BY_CATEGORY: Partial<Record<AssetCategory, JobType>> = {
 
 export const CATEGORY_JOB_TYPES: Record<AssetCategory, JobType[]> = {
   vector: ['probe', 'ingest_vector', 'extrude_3dtiles', 'simplify', 'reproject', 'clip', 'buffer'],
-  imagery: ['probe', 'build_cog', 'build_imagery_tiles', 'reproject'],
-  terrain: ['probe', 'build_terrain', 'contour'],
+  imagery: ['probe', 'build_cog', 'build_imagery_tiles', 'ingest_imagery_tiles', 'reproject'],
+  terrain: ['probe', 'build_terrain', 'ingest_terrain_tiles', 'contour'],
   model_3d: ['probe', 'package_3dtiles', 'convert_model_3d', 'ingest_three_model'],
   gravity_field: ['probe', 'ingest_gravity_field'],
   geology: ['probe', 'build_geology_model'],
@@ -306,7 +332,7 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
 export const JOB_TYPE_SHORT_LABELS: Record<string, string> = {
   probe: '元数据探测',
   ingest_vector: '矢量入库',
-  build_cog: '栅格影像优化',
+  build_cog: '栅格数据优化',
   build_imagery_tiles: '影像瓦片切片',
   ingest_imagery_tiles: '预切片影像入库',
   build_terrain: '地形切片',
@@ -341,7 +367,9 @@ export const ALL_JOB_TYPES: JobType[] = [
   'ingest_vector',
   'build_cog',
   'build_imagery_tiles',
+  'ingest_imagery_tiles',
   'build_terrain',
+  'ingest_terrain_tiles',
   'package_3dtiles',
   'extrude_3dtiles',
   'convert_model_3d',
@@ -359,7 +387,9 @@ export const ALL_JOB_TYPES: JobType[] = [
 export const JOB_DATASET_CATEGORY: Partial<Record<JobType, AssetCategory>> = {
   build_cog: 'imagery',
   build_imagery_tiles: 'imagery',
+  ingest_imagery_tiles: 'imagery',
   build_terrain: 'terrain',
+  ingest_terrain_tiles: 'terrain',
   convert_model_3d: 'model_3d',
   extrude_3dtiles: 'model_3d',
   ingest_three_model: 'model_3d',

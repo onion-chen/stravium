@@ -49,8 +49,8 @@ const config = computed<{
 
     case 'category':
       if (val === 'vector') return { label: '矢量', type: 'primary' }
-      if (val === 'imagery') return { label: '栅格影像', type: 'warning' }
-      if (val === 'terrain') return { label: '栅格地形', type: 'success' }
+      if (val === 'imagery') return { label: '栅格数据', type: 'warning' }
+      if (val === 'terrain') return { label: '地形数据', type: 'success' }
       if (val === 'model_3d') return { label: '三维模型', type: 'info' }
       if (val === 'gravity_field') return { label: '重力数据', type: 'warning' }
       if (val === 'geology') return { label: '地质模型', type: 'info' }

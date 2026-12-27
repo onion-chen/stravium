@@ -918,7 +918,7 @@ function fitAllLayers() {
   fitGlobalExtent()
 }
 
-/** 可点查的可见图层：矢量 WMS 与 WFS；栅格影像 WMS、地形、3D Tiles 不参与要素查询 */
+/** 可点查的可见图层：矢量 WMS 与 WFS；栅格数据 WMS、地形、3D Tiles 不参与要素查询 */
 function queryableLayerTargets(): WorkbenchLayerItem[] {
   return visibleLayers.value.filter((layer) => {
     if (layer.serviceType === 'wms_wmts' || layer.serviceType === 'wfs') {

@@ -667,7 +667,7 @@ onMounted(async () => {
             </NButton>
           </NSpace>
           <span class="font-mono-code text-[10px] tracking-wide text-slate-500">
-            推荐：数据工坊 · 6 大组 20 类工具 · 选工具 → 选输入 → 填参数并提交
+            推荐：数据工坊 · 6 大组 17 类工具 · 选工具 → 选输入 → 填参数并提交
           </span>
         </div>
       </div>
@@ -807,13 +807,13 @@ onMounted(async () => {
         <NAlert v-if="isImageryTilesJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
             <span class="font-medium">影像瓦片切片（build_imagery_tiles）</span>：仅适用于 ready
-            状态的 imagery 数据集；后端会自动创建派生影像数据集并输出 Web Mercator XYZ 瓦片。
+            状态的 imagery 数据集；后端会自动创建派生栅格数据集并输出 Web Mercator XYZ 瓦片。
             <code class="font-mono-code">minZoom</code> 0–22 默认 0，
             <code class="font-mono-code">maxZoom</code> 0–22 默认 14 且不小于 minZoom；
             <code class="font-mono-code">format</code> 可选 png / webp / jpg（默认 png），
             <code class="font-mono-code">tileSize</code> 可选 256 / 512（默认 256），
             <code class="font-mono-code">resampling</code> 可选 bilinear / nearest / cubic（默认 bilinear），
-            <code class="font-mono-code">outputName</code> 可选。完成后到「栅格影像数据集」查看并发布。
+            <code class="font-mono-code">outputName</code> 可选。完成后到「栅格数据集」查看并发布。
           </div>
         </NAlert>
 
@@ -858,7 +858,7 @@ onMounted(async () => {
             <code class="font-mono-code">targetSrid</code> 须为 2000–100000 的整数（默认 4490，即 EPSG:4490），
             <code class="font-mono-code">outputName</code> 可选（默认「源名称（EPSG:{targetSrid}）」）。
             后端会自动创建与源同类别的派生数据集（vector → vector，imagery → imagery）；任务完成后到对应类别数据集页（矢量数据集
-            或栅格影像数据集）查看并发布。<code class="font-mono-code">heavy</code> 队列。
+            或栅格数据集）查看并发布。<code class="font-mono-code">heavy</code> 队列。
           </div>
         </NAlert>
 

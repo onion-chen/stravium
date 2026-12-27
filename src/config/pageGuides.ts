@@ -97,7 +97,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-datasets',
     title: '六类数据集管理',
     description:
-      '「数据集管理」按资产类型分为矢量、栅格数据、地形数据、三维模型、重力数据、地质模型六个分类；地质模型把数据集、地质建模与配色贴图合并在同一工作区，通过顶部页签切换。',
+      '「数据集管理」按资产类型分为矢量数据、栅格数据、地形数据、三维模型、重力数据、地质模型六个分类；地质模型把数据集、地质建模与配色贴图合并在同一工作区，通过顶部页签切换。',
     target: '[data-tour="menu-datasets"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true, expandedKeys: ['/datasets'] },
@@ -107,7 +107,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-processing-geology',
     title: '数据工坊与地质建模',
     description:
-      '「数据工坊」把影像处理、地形处理、矢量加工、三维切片、后处理与通用工具收进同一个工作台，分 6 大组、共 20 类工具。进入后选工具、按步骤配置并提交，提交后在「任务中心」查看进度和结果；地质模型的地质建模与配色贴图仍在「数据集管理 → 地质模型」的页签里切换。',
+      '「数据工坊」把影像处理、地形处理、矢量加工、三维切片、后处理与通用工具收进同一个工作台，分 6 大组、共 17 类工具。进入后选工具、按步骤配置并提交，提交后在「任务中心」查看进度和结果；地质模型的地质建模与配色贴图仍在「数据集管理 → 地质模型」的页签里切换。',
     target: '[data-tour="menu-toolbox"]',
     extraTargets: ['[data-tour="menu-dataset-geology"]'],
     highlightFrom: '.n-menu-item-content',
@@ -208,7 +208,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'datasets-upload',
         title: '上传 / 新建当前类别资产',
         description:
-          '当前页面对应一种数据集类别：矢量、影像、地形、模型、重力数据可点击右上角「上传…」，地质模型则点击右上角「地质建模」。进入地质模型后，可在工作区顶部的页签切换数据集、地质建模与配色贴图。',
+          '当前页面对应一种数据集类别：矢量数据、栅格数据、地形数据、三维模型、重力数据可点击右上角「上传…」，地质模型则点击右上角「地质建模」。进入地质模型后，可在工作区顶部的页签切换数据集、地质建模与配色贴图。',
         target: '[data-tour="datasets-upload"]',
         fallbackTargets: ['[data-tour="datasets-hero"]'],
         hint: '左侧「数据集管理」只保留六类资产，地质模型内部再通过页签切换。',
@@ -246,7 +246,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'toolbox-tools',
         title: '第 1 步：选工具',
         description:
-          '工具按「栅格与影像处理、地形数据处理、矢量数据处理、三维数据与模型切片、瓦片与模型后处理、通用工具」6 大组排列，共 20 类工具。找到要用的工具，点卡片上的「开始处理」。',
+          '工具按「栅格与影像处理、地形数据处理、矢量数据处理、三维数据与模型切片、瓦片与模型后处理、通用工具」6 大组排列，共 17 类工具。找到要用的工具，点卡片上的「开始处理」。',
         target: '[data-tour="toolbox-tools"]',
         padding: 6,
       },
@@ -305,7 +305,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-create',
         title: '新建任务入口',
         description:
-          '「新建任务」会前往数据工坊，在 6 大分组、20 类工具里选工具并按步骤提交；需要手写参数时可用「高级自定义任务」直接创建。',
+          '「新建任务」会前往数据工坊，在 6 大组、17 类工具里选工具并按步骤提交；需要手写参数时可用「高级自定义任务」直接创建。',
         target: '[data-tour="jobs-create"]',
         fallbackTargets: ['[data-tour="jobs-hero"]'],
       },

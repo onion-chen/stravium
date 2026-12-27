@@ -28,12 +28,12 @@ import type { AssetCategory, JobType } from '@/types/domain'
 import { message } from '@/utils/discrete'
 import { formatBytes } from '@/utils/format'
 import {
-  AUTO_JOB_BY_CATEGORY,
   CATEGORY_LABELS,
   DATASET_CATEGORY_PAGES,
   MODEL_3D_PACKAGE_EXTENSIONS,
   MODEL_3D_STANDALONE_EXTENSIONS,
-  model3dAutoJobType,
+  datasetAutoJobType,
+  formatJobTypeShortLabel,
 } from '@/utils/gisMeta'
 import { uploadToPresignedUrl } from '@/utils/http'
 
@@ -70,16 +70,20 @@ const isModel3d = computed(() => props.category === 'model_3d')
 const isGeology = computed(() => props.category === 'geology')
 /**
  * 自动任务提示：
- * - model_3d 不固定为单一任务，控制面按 rawKey 后缀在 ingest_three_model / package_3dtiles 间分流；
- *   选中文件后按文件名后缀推断预期任务（与后端分派规则一致），未选文件时只解释分流规则；
- * - 其余类别沿用固定自动任务。
+ * - imagery / terrain 按所选文件是否 .zip 分流：预切片瓦片包走入库任务，其余走原始数据处理；
+ * - model_3d 按文件名后缀在 ingest_three_model / package_3dtiles 间分流；
+ * - 以上类别未选文件时返回 null，由提示文案说明两种分支；其余类别沿用固定自动任务。
  */
 const autoJobType = computed<JobType | null>(() => {
-  if (isModel3d.value) {
-    return selectedFile.value ? model3dAutoJobType(selectedFile.value.name) : null
+  const isDynamic = props.category === 'imagery' || props.category === 'terrain' || isModel3d.value
+  if (isDynamic && !selectedFile.value) {
+    return null
   }
-  return AUTO_JOB_BY_CATEGORY[props.category] ?? null
+  return datasetAutoJobType(props.category, selectedFile.value?.name)
 })
+const autoJobLabel = computed(() =>
+  autoJobType.value ? formatJobTypeShortLabel(autoJobType.value) : '',
+)
 const modelStandaloneSuffixes = MODEL_3D_STANDALONE_EXTENSIONS.join(' / ')
 const modelPackageSuffixes = MODEL_3D_PACKAGE_EXTENSIONS.join(' / ')
 const uploading = ref(false)
@@ -134,9 +138,9 @@ function unsupportedFileMessage(file: File): string {
   const ext = fileExtensionOf(file.name)
   const hint = pageMeta.value.fileHint
   if (!ext) {
-    return `文件名缺少扩展名，无法识别文件类型；请选择：${hint} 格式的文件`
+    return `文件名缺少扩展名，无法识别文件类型；支持的文件格式：${hint}`
   }
-  return `文件类型不受支持（${ext}），请选择：${hint} 格式的文件`
+  return `文件类型不受支持（${ext}）；支持的文件格式：${hint}`
 }
 
 watch(
@@ -374,6 +378,38 @@ async function handleSubmit() {
             支持 ZIP（collar + strata 双表）、XLSX（双 Sheet）或 CSV（单表）钻孔数据；上传登记成功后自动投递
             <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
             进行元数据探测。SRID 需在「地质建模」中显式选择并完成数据校验（质检 / Warning）后再建模。
+          </template>
+          <template v-else-if="category === 'imagery'">
+            <template v-if="autoJobType">
+              栅格数据支持原始影像或预切片瓦片 .zip（{z}/{x}/{y}.png|webp|jpg）。
+              当前文件将自动投递
+              <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
+              （{{ autoJobLabel }}）。进度可在「任务中心」查看。
+            </template>
+            <template v-else>
+              栅格数据支持原始影像（GeoTIFF / ERDAS IMG）或预切片瓦片 .zip（{z}/{x}/{y}.png|webp|jpg）。
+              上传成功后，预切片瓦片 .zip 自动投递
+              <code class="font-mono-code text-cyan-300">ingest_imagery_tiles</code>
+              （预切片影像入库），原始影像自动投递
+              <code class="font-mono-code text-cyan-300">build_cog</code>
+              （栅格数据优化）。进度可在「任务中心」查看。
+            </template>
+          </template>
+          <template v-else-if="category === 'terrain'">
+            <template v-if="autoJobType">
+              地形数据支持原始 DEM 或预切片瓦片 .zip（含 layer.json 与 .terrain / Terrain-RGB 瓦片 png/webp）。
+              当前文件将自动投递
+              <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
+              （{{ autoJobLabel }}）。进度可在「任务中心」查看。
+            </template>
+            <template v-else>
+              地形数据支持原始 DEM 或包含 layer.json 与 .terrain / Terrain-RGB 瓦片（png/webp）的预切片 .zip。
+              上传成功后，预切片瓦片 .zip 自动投递
+              <code class="font-mono-code text-cyan-300">ingest_terrain_tiles</code>
+              （预切片地形入库），原始 DEM 自动投递
+              <code class="font-mono-code text-cyan-300">build_terrain</code>
+              （地形切片）。进度可在「任务中心」查看。
+            </template>
           </template>
           <template v-else>
             上传登记成功后自动投递处理任务
