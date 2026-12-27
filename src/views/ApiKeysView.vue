@@ -118,6 +118,14 @@ const openLayersFolderExample = computed(
   () =>
     `curl -H "X-API-Key: <你的密钥>" "${window.location.origin}/api/v1/open/layers?folderId=<文件夹ID>&includeSubfolders=true"`,
 )
+const openCatalogTreeExample = computed(
+  () =>
+    `curl -H "X-API-Key: <你的密钥>" "${window.location.origin}/api/v1/open/catalog?mode=tree&page=1&size=20"`,
+)
+const openCatalogFlatExample = computed(
+  () =>
+    `curl -H "X-API-Key: <你的密钥>" "${window.location.origin}/api/v1/open/catalog?mode=flat&page=1&size=20&serviceType=wms_wmts&keyword=<关键词>"`,
+)
 
 const cesiumExample = `const resource = new Cesium.Resource({
   url: '<serviceUrl>',
@@ -629,7 +637,7 @@ onMounted(() => {
       <NDrawerContent title="客户端接入指引（QGIS / ArcGIS / Cesium）" closable>
         <div class="space-y-3" data-integration-guide>
           <p class="m-0 text-xs leading-relaxed text-slate-400">
-            在 QGIS / ArcGIS / CesiumJS 或外部脚本中访问私有 OGC、瓦片与 3D 服务时，请在请求头携带
+            在 QGIS / ArcGIS / CesiumJS 或外部脚本中访问公开与私有 OGC、瓦片与 3D 服务时，请在请求头携带
             <code class="font-mono-code text-cyan-300">X-API-Key: &lt;你的密钥&gt;</code>。密钥明文仅在签发成功时展示一次，请先点击「签发密钥」获取并妥善保存。
           </p>
 
@@ -654,9 +662,9 @@ onMounted(() => {
               <NButton
                 size="tiny"
                 quaternary
-                aria-label="复制查看已授权服务的 curl 命令"
+                aria-label="复制查看可访问服务的 curl 命令"
                 class="apikey-guide-code__copy"
-                @click="copyText(openLayersListExample, '查看已授权服务的 curl 命令已复制')"
+                @click="copyText(openLayersListExample, '查看可访问服务的 curl 命令已复制')"
               >
                 <template #icon><NIcon><CopyOutline /></NIcon></template>
               </NButton>
@@ -677,9 +685,9 @@ onMounted(() => {
               </ol>
             </NCollapseItem>
 
-            <NCollapseItem title="查看密钥已授权的服务（open/layers）" name="open-layers">
+            <NCollapseItem title="查看可访问的服务（open/layers）" name="open-layers">
               <ol class="m-0 pl-5 text-xs text-slate-300 space-y-1.5 leading-relaxed">
-                <li>不带筛选参数时，返回该密钥可访问的全部已发布服务。</li>
+                <li>不带筛选参数时，返回该密钥可访问的全部已发布服务（全部公开服务 + 已授权的私有服务）。</li>
                 <li>
                   按文件夹筛选：在地址后加上
                   <code class="text-cyan-300">?folderId=文件夹ID</code>；默认包含其子文件夹，追加
@@ -692,7 +700,7 @@ onMounted(() => {
                   返回的 <code class="text-cyan-300">folders[].id</code> 查看。
                 </li>
                 <li>
-                  只有已授权且在筛选范围内的服务才会返回；如果密钥本身有效但没有访问目标服务的权限，请求该服务会返回
+                  公开服务默认返回；私有服务只有已授权且在筛选范围内才会返回；如果密钥本身有效但没有访问某个私有服务的权限，请求该服务会返回
                   <code class="text-cyan-300">403</code>。
                 </li>
               </ol>
@@ -707,6 +715,70 @@ onMounted(() => {
                   <template #icon><NIcon><CopyOutline /></NIcon></template>
                 </NButton>
                 <pre>{{ openLayersFolderExample }}</pre>
+              </div>
+            </NCollapseItem>
+
+            <NCollapseItem title="按目录浏览服务（open/catalog）" name="open-catalog">
+              <ol class="m-0 pl-5 text-xs text-slate-300 space-y-1.5 leading-relaxed">
+                <li>
+                  用于在外部系统中发现可调用的服务，请求头
+                  <code class="text-cyan-300">X-API-Key</code>
+                  必填。与
+                  <code class="text-cyan-300">open/layers</code>
+                  一样，默认包含全部公开服务，并叠加该密钥已授权的私有服务。
+                </li>
+                <li>
+                  <code class="text-cyan-300">mode=tree</code>（默认）按文件夹树返回，结果在
+                  <code class="text-cyan-300">folders</code>
+                  与
+                  <code class="text-cyan-300">uncategorizedServices</code>
+                  中；
+                  <code class="text-cyan-300">mode=flat</code>
+                  只返回平铺的
+                  <code class="text-cyan-300">services</code>
+                  列表，方便调用方自行整理。
+                </li>
+                <li>
+                  支持分页与筛选：<code class="text-cyan-300">page</code>（默认 1）、
+                  <code class="text-cyan-300">size</code>（默认 20，最大 50）、
+                  <code class="text-cyan-300">folderId</code>、
+                  <code class="text-cyan-300">includeSubfolders</code>（默认包含子文件夹）、
+                  <code class="text-cyan-300">serviceType</code>、
+                  <code class="text-cyan-300">keyword</code>（按服务名称或标识搜索）。
+                </li>
+                <li>
+                  返回结果包含
+                  <code class="text-cyan-300">total</code>、
+                  <code class="text-cyan-300">hasMore</code>
+                  与单页上限
+                  <code class="text-cyan-300">maxSize</code>；当
+                  <code class="text-cyan-300">hasMore=false</code>
+                  时表示已到最后一页。
+                </li>
+              </ol>
+              <div class="apikey-guide-code mt-2">
+                <NButton
+                  size="tiny"
+                  quaternary
+                  aria-label="复制按目录浏览服务的 curl 命令"
+                  class="apikey-guide-code__copy"
+                  @click="copyText(openCatalogTreeExample, '按目录浏览服务的 curl 命令已复制')"
+                >
+                  <template #icon><NIcon><CopyOutline /></NIcon></template>
+                </NButton>
+                <pre>{{ openCatalogTreeExample }}</pre>
+              </div>
+              <div class="apikey-guide-code mt-2">
+                <NButton
+                  size="tiny"
+                  quaternary
+                  aria-label="复制平铺服务列表的 curl 命令"
+                  class="apikey-guide-code__copy"
+                  @click="copyText(openCatalogFlatExample, '平铺服务列表的 curl 命令已复制')"
+                >
+                  <template #icon><NIcon><CopyOutline /></NIcon></template>
+                </NButton>
+                <pre>{{ openCatalogFlatExample }}</pre>
               </div>
             </NCollapseItem>
 
