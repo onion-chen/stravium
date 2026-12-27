@@ -1330,6 +1330,15 @@ onBeforeUnmount(() => {
   --tb-accent: #64748b;
 }
 
+.tb-group + .tb-group {
+  padding-top: 24px;
+  border-top: 1px solid color-mix(in srgb, var(--gis-text-muted) 32%, transparent);
+}
+
+html.light .tb-group + .tb-group {
+  border-top-color: rgba(148, 163, 184, 0.52);
+}
+
 .tb-group--imagery {
   --tb-accent: #f59e0b;
 }
@@ -1385,8 +1394,14 @@ onBeforeUnmount(() => {
 .tb-group-line {
   flex: 1;
   min-width: 32px;
-  height: 1px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tb-accent) 45%, transparent), transparent);
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tb-accent) 75%, transparent),
+    color-mix(in srgb, var(--tb-accent) 24%, transparent) 65%,
+    transparent
+  );
 }
 
 .tb-tool-card {
