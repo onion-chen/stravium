@@ -43,12 +43,9 @@ from gis_processor.storage.s3_client import (
 
 _LOGGER = get_logger(__name__)
 
-# 控制面 ToolboxCatalog 的 20 个现行单职责工具（5 组）；顺序与控制面目录一致。
+# 控制面 ToolboxCatalog 的 17 个现行单职责工具（6 组）；顺序与控制面目录一致。
 TOOLBOX_ACTIVE_JOB_TYPES: tuple[str, ...] = (
     "toolbox_imagery_tiles",
-    "toolbox_imagery_mosaic",
-    "toolbox_imagery_clip",
-    "toolbox_imagery_nodata",
     "toolbox_terrain_tiles",
     "toolbox_terrain_mosaic",
     "toolbox_dem_contour",
@@ -67,9 +64,12 @@ TOOLBOX_ACTIVE_JOB_TYPES: tuple[str, ...] = (
     "toolbox_tiles_package",
 )
 
-# 已废弃的复合算子：控制面不再允许新提交，但历史任务重试仍需 Worker 可执行。
+# 6 个已废弃兼容算子（仅历史任务重试）：控制面不再允许新提交，但 Worker 必须可执行。
 TOOLBOX_LEGACY_JOB_TYPES: tuple[str, ...] = (
     "toolbox_imagery_process",
+    "toolbox_imagery_mosaic",
+    "toolbox_imagery_clip",
+    "toolbox_imagery_nodata",
     "toolbox_3dtiles_process",
     "toolbox_format_reproject",
 )
@@ -889,8 +889,13 @@ def finalize_toolbox_job(
     primary_file: str | None = None,
     parameters: Mapping[str, Any] | None = None,
     meta: Mapping[str, Any] | None = None,
+    result_extra: Mapping[str, Any] | None = None,
 ) -> DatasetUpdate:
-    """写出 ``task-meta.json``、结果摘要，并按需上传注册目标数据集。"""
+    """写出 ``task-meta.json``、结果摘要，并按需上传注册目标数据集。
+
+    ``result_extra`` 为可选的结果附加字段（如 ``toolbox_imagery_tiles`` 回写
+    ``tileSrid``），会合并进 ``result_json`` 与 ``task-meta.json`` 保持两者一致。
+    """
 
     ctx.check_cancelled()
     output_dir = tb.output_dir
@@ -911,6 +916,11 @@ def finalize_toolbox_job(
     warning_list = [str(item) for item in warnings if str(item).strip()]
     inputs_value = _jsonable([dict(item) for item in tb.input_records], path="inputs")
     meta_extra = _jsonable(dict(meta) if meta is not None else {}, path="meta")
+    if result_extra is not None and not isinstance(result_extra, Mapping):
+        raise HandlerError("result_extra 必须是 JSON 对象")
+    result_extra_value = _jsonable(
+        dict(result_extra) if result_extra is not None else {}, path="resultExtra"
+    )
 
     generated_at = _now_iso()
     duration_ms = max(0, int((time.monotonic() - tb.started_monotonic) * 1000))
@@ -953,6 +963,7 @@ def finalize_toolbox_job(
         "summary": summary_value,
         "warnings": warning_list,
     }
+    base_result.update(result_extra_value)
     task_meta = {
         **base_result,
         "inputs": inputs_value,

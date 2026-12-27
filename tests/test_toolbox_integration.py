@@ -1,7 +1,8 @@
-"""v1.12 数据工坊集成辅助测试（不依赖 PostgreSQL/S3/Docker）。
+"""v1.13 数据工坊集成辅助测试（不依赖 PostgreSQL/S3/Docker）。
 
-覆盖 ``scripts/e2e_toolbox.py`` 中可离线验证的部分：任务目录/注册映射、输入数据生成器
-（GeoJSON/OBJ/GLB+b3dm/LAS/ZIP/MBTiles）与校验辅助函数。真实端到端执行由
+覆盖 ``scripts/e2e_toolbox.py`` 中可离线验证的部分：17 个现行工具的任务目录/注册映射、
+输入数据生成器（GeoJSON/OBJ/GLB+b3dm/LAS/ZIP/MBTiles、多幅栅格与黑边栅格）与校验辅助
+函数。依赖真实 GDAL CLI 的生成器用例在缺少 GDAL 时自动跳过。真实端到端执行由
 ``scripts/e2e_toolbox.py`` 在本地联调环境完成（见 README 11.4）。
 """
 
@@ -23,9 +24,6 @@ SCRIPT = REPO_ROOT / "scripts" / "e2e_toolbox.py"
 
 ALL_JOB_TYPES = {
     "toolbox_imagery_tiles",
-    "toolbox_imagery_mosaic",
-    "toolbox_imagery_clip",
-    "toolbox_imagery_nodata",
     "toolbox_terrain_tiles",
     "toolbox_terrain_mosaic",
     "toolbox_dem_contour",
@@ -42,6 +40,18 @@ ALL_JOB_TYPES = {
     "toolbox_3dtiles_merge",
     "toolbox_3dtiles_compress",
     "toolbox_tiles_package",
+}
+# Retired in v1.13: handlers stay registered for historical retries only, not in the catalog.
+RETIRED_JOB_TYPES = {
+    "toolbox_imagery_mosaic",
+    "toolbox_imagery_clip",
+    "toolbox_imagery_nodata",
+}
+RETIRED_TOOL_KEYS = {
+    "imagery_mosaic",
+    "imagery_clip",
+    "imagery_nodata",
+    "imagery_mosaic_geotiff",
 }
 ENV = {
     "S3_MODELS_BUCKET": "gis-models",
@@ -70,7 +80,17 @@ def _files(*paths: str) -> dict[str, object]:
 # job catalog / registrations
 # ---------------------------------------------------------------------------
 def test_job_catalog_matches_console_tool_types(e2e) -> None:
-    assert len(e2e.MAIN_TOOLS) == 20
+    assert len(e2e.MAIN_TOOLS) == 17
+    assert len(e2e.MAIN_TOOL_KEYS) == 17
+    assert len(e2e.EXTRA_TOOL_KEYS) == 8
+    assert len(e2e.ALL_TOOLS) == 25
+    assert e2e.ALL_TOOLS == e2e.MAIN_TOOL_KEYS + e2e.EXTRA_TOOL_KEYS
+    assert not (set(e2e.MAIN_TOOL_KEYS) & set(e2e.EXTRA_TOOL_KEYS))
+    assert set(e2e.EXTRA_JOB_DEFS) == set(e2e.EXTRA_TOOL_KEYS)
+    assert not (RETIRED_TOOL_KEYS & set(e2e.ALL_TOOLS))
+    # JOB_DEFS holds every main operator (OSGB is optional) plus the tiles_package_mb_zip extra.
+    assert set(e2e.MAIN_TOOL_KEYS) - {"osgb"} <= set(e2e.JOB_DEFS)
+    assert set(e2e.JOB_DEFS) - set(e2e.MAIN_TOOL_KEYS) <= set(e2e.EXTRA_TOOL_KEYS)
     for key, spec in e2e.JOB_DEFS.items():
         assert spec["job_type"] in ALL_JOB_TYPES, key
         assert spec["kind"] in {
@@ -82,13 +102,33 @@ def test_job_catalog_matches_console_tool_types(e2e) -> None:
         }
         assert spec["inputs"], key
         assert spec["category"] in {"model_3d", "imagery", "terrain", "vector"}
-    for spec in e2e.EXTRA_JOB_DEFS.values():
-        assert spec["job_type"] in ALL_JOB_TYPES
+    for key, spec in e2e.EXTRA_JOB_DEFS.items():
+        assert key in e2e.EXTRA_TOOL_KEYS, key
+        assert spec["job_type"] in ALL_JOB_TYPES, key
+        assert spec["kind"] in {
+            "models_tileset",
+            "terrain_root",
+            "imagery_tiles",
+            "cog_tif",
+            "toolbox_prefix",
+        }
+        assert spec["inputs"], key
+        assert spec["category"] in {"model_3d", "imagery", "terrain", "vector"}
     assert e2e.OSGB_DEF["job_type"] == "toolbox_osgb_3dtiles"
     assert e2e.FAILURE_DEF["job_type"] == "toolbox_white_model_3dtiles"
-    # The 20 main operators are all represented, with OSGB kept optional.
+    # The 17 active operators are all represented, with OSGB kept optional.
     main_types = {e2e.JOB_DEFS[key]["job_type"] for key in e2e.MAIN_TOOLS if key in e2e.JOB_DEFS}
     assert main_types == ALL_JOB_TYPES - {"toolbox_osgb_3dtiles"}
+    covered_types = {
+        spec["job_type"]
+        for spec in [*e2e.JOB_DEFS.values(), *e2e.EXTRA_JOB_DEFS.values(), e2e.OSGB_DEF]
+    }
+    assert covered_types == ALL_JOB_TYPES
+    retired_in_defs = {
+        spec["job_type"]
+        for spec in [*e2e.JOB_DEFS.values(), *e2e.EXTRA_JOB_DEFS.values(), e2e.OSGB_DEF]
+    } & RETIRED_JOB_TYPES
+    assert not retired_in_defs
 
 
 def test_console_output_category_mapping(e2e) -> None:
@@ -103,9 +143,6 @@ def test_console_output_category_mapping(e2e) -> None:
         "toolbox_3dtiles_compress": "postprocess",
         "toolbox_tiles_package": "postprocess",
         "toolbox_imagery_tiles": "imagery",
-        "toolbox_imagery_mosaic": "imagery",
-        "toolbox_imagery_clip": "imagery",
-        "toolbox_imagery_nodata": "imagery",
         "toolbox_terrain_tiles": "terrain",
         "toolbox_terrain_mosaic": "terrain",
         "toolbox_dem_contour": "vector",
@@ -114,6 +151,10 @@ def test_console_output_category_mapping(e2e) -> None:
         "toolbox_reproject": "vector",
         "toolbox_format_convert": "vector",
     }
+    # v1.13: the output-category table matches exactly the 17 active console tools.
+    assert set(e2e.OUTPUT_CATEGORIES) == ALL_JOB_TYPES
+    assert len(e2e.OUTPUT_CATEGORIES) == 17
+    assert not (RETIRED_JOB_TYPES & set(e2e.OUTPUT_CATEGORIES))
     dataset_category = {
         "tiles3d": "model_3d",
         "postprocess": "model_3d",
@@ -229,19 +270,80 @@ def test_bucket_settings_overrides_and_defaults(e2e) -> None:
 
 def test_resolve_params_replaces_inputs_rel(e2e) -> None:
     params = {
-        "operation": "clip",
-        "clipGeoJsonPath": "{INPUTS_REL}/imagery/clip.geojson",
+        "operation": "custom",
+        "maskPath": "{INPUTS_REL}/imagery/mask.geojson",
         "minZoom": 0,
     }
     resolved = e2e.resolve_params(params, "inputs/e2e_v20_demo")
-    assert resolved["clipGeoJsonPath"] == "inputs/e2e_v20_demo/imagery/clip.geojson"
-    assert resolved["operation"] == "clip" and resolved["minZoom"] == 0
+    assert resolved["maskPath"] == "inputs/e2e_v20_demo/imagery/mask.geojson"
+    assert resolved["operation"] == "custom" and resolved["minZoom"] == 0
     # The catalog definition must stay reusable across runs.
-    assert params["clipGeoJsonPath"] == "{INPUTS_REL}/imagery/clip.geojson"
-    assert e2e.JOB_DEFS["imagery_clip"]["kind"] == "cog_tif"
-    assert e2e.JOB_DEFS["imagery_mosaic"]["kind"] == "cog_tif"
+    assert params["maskPath"] == "{INPUTS_REL}/imagery/mask.geojson"
+    # v1.13: imagery_mosaic/clip/nodata are retired; imagery_tiles is the imagery main job and
+    # the multi-input/4326/nodataColor coverage lives in the EXTRA_JOB_DEFS variant.
+    assert e2e.JOB_DEFS["imagery_tiles"]["kind"] == "imagery_tiles"
+    assert e2e.JOB_DEFS["terrain_mosaic"]["kind"] == "toolbox_prefix"
+    multi = e2e.EXTRA_JOB_DEFS["imagery_tiles_multi_4326"]
+    assert multi["kind"] == "imagery_tiles"
+    assert e2e.resolve_params(multi["params"], "inputs/e2e_v20_demo") == multi["params"]
     assert e2e.EXTRA_JOB_DEFS["terrain_rgb"]["kind"] == "terrain_root"
     assert e2e.EXTRA_JOB_DEFS["terrain_rgb"]["register"] is False
+
+
+def test_imagery_tiles_defs_and_derived_srid(e2e) -> None:
+    main = e2e.JOB_DEFS["imagery_tiles"]
+    assert main["job_type"] == "toolbox_imagery_tiles"
+    assert main["kind"] == "imagery_tiles"
+    assert main["register"] is True
+    assert main["inputs"] == ["imagery/beijing_rgb.tif"]
+    assert main["params"]["minZoom"] == 0 and main["params"]["maxZoom"] == 2
+    assert main["params"]["tileSrid"] == 3857
+    assert main["params"]["nodataColor"] == ""
+    assert main["params"]["nodataTolerance"] == 5
+
+    multi = e2e.EXTRA_JOB_DEFS["imagery_tiles_multi_4326"]
+    assert multi["job_type"] == "toolbox_imagery_tiles"
+    assert multi["category"] == "imagery"
+    assert multi["kind"] == "imagery_tiles"
+    assert multi["register"] is True
+    assert multi["inputs"] == ["imagery/beijing_rgb_border.tif", "imagery/beijing_rgb_2.tif"]
+    assert multi["params"] == {
+        "minZoom": 0,
+        "maxZoom": 1,
+        "tileSrid": 4326,
+        "format": "png",
+        "outputPackage": "directory",
+        "resampling": "bilinear",
+        "nodataColor": "#000000",
+        "nodataTolerance": 5,
+    }
+    # The console pre-creates registered derived datasets from tileSrid/targetSrid (else 4326),
+    # so the script must mirror that before the Worker writes back result_json.srid.
+    assert e2e.derived_dataset_srid(main, main["params"]) == 3857
+    assert e2e.derived_dataset_srid(multi, multi["params"]) == 4326
+    assert e2e.derived_dataset_srid({"job_type": "toolbox_imagery_tiles"}, {}) == 3857
+    reproject = e2e.JOB_DEFS["reproject_vector"]
+    assert e2e.derived_dataset_srid(reproject, reproject["params"]) == 4490
+    raster_reproject = e2e.EXTRA_JOB_DEFS["reproject_raster"]
+    assert e2e.derived_dataset_srid(raster_reproject, raster_reproject["params"]) == 3857
+    raster_convert = e2e.EXTRA_JOB_DEFS["format_convert_raster"]
+    assert e2e.derived_dataset_srid(raster_convert, raster_convert["params"]) == 4326
+    assert e2e.derived_dataset_srid({"job_type": "toolbox_white_model_3dtiles"}, {}) == 4326
+
+
+def test_worker_preflight_requires_v113_taxonomy(e2e) -> None:
+    assert len(e2e.TOOLBOX_ACTIVE_JOB_TYPES) == 17
+    assert len(set(e2e.TOOLBOX_ACTIVE_JOB_TYPES)) == 17
+    assert set(e2e.TOOLBOX_ACTIVE_JOB_TYPES) == ALL_JOB_TYPES
+    script = e2e.worker_probe_script()
+    compile(script, "<worker-preflight>", "exec")
+    assert "build_default_registry" in script
+    assert "TOOLBOX_LEGACY_JOB_TYPES" in script
+    assert "len(legacy) == 6" in script
+    for job_type in ALL_JOB_TYPES:
+        assert job_type in script, job_type
+    for retired in RETIRED_JOB_TYPES:
+        assert retired not in script, retired
 
 
 def test_dataset_mode_job_defs(e2e) -> None:
@@ -385,6 +487,77 @@ def test_las_input(e2e, tmp_path: Path) -> None:
     assert float(cloud.y.min()) >= 39.89 and float(cloud.y.max()) <= 39.92
     assert float(cloud.z.max()) > float(cloud.z.min())
     assert hasattr(cloud, "red") and hasattr(cloud, "blue")
+
+
+def test_generated_imagery_inputs_cover_multi_and_border(
+    e2e, gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    from PIL import Image
+
+    e2e.gen_raster_inputs(tmp_path, str(gdal_bin_dir), ENV)
+    imagery = tmp_path / "imagery"
+    for name in ("beijing_rgb.tif", "beijing_rgb_2.tif", "beijing_rgb_border.tif"):
+        path = imagery / name
+        assert path.is_file(), name
+        assert path.stat().st_size > 0, name
+    for scratch in ("_rgb.png", "_rgb_2.png", "_rgb_border.png"):
+        assert not (imagery / scratch).exists(), scratch
+    # The multi-input/4326 variant needs a pure-black outer frame for nodataColor (#000000).
+    with Image.open(imagery / "beijing_rgb_border.tif") as image:
+        rgb = image.convert("RGB")
+        assert rgb.size == (160, 160)
+        for point in ((0, 0), (159, 0), (0, 159), (159, 159), (10, 80), (80, 10)):
+            assert rgb.getpixel(point) == (0, 0, 0), point
+        assert rgb.getpixel((80, 80)) != (0, 0, 0)
+    # beijing_rgb.tif and beijing_rgb_2.tif overlap in longitude (116.395..116.405) so the
+    # VRT merge has a real overlap rather than two disjoint rasters.
+    assert (tmp_path / "terrain" / "beijing_dem.tif").is_file()
+    assert (tmp_path / "terrain" / "beijing_dem_2.tif").is_file()
+    assert not (tmp_path / "terrain" / "_dem.vrt").exists()
+    assert not (tmp_path / "terrain" / "_dem.raw").exists()
+
+
+def test_gen_only_runs_offline_and_creates_data_dir(e2e, tmp_path: Path, monkeypatch) -> None:
+    data_dir = tmp_path / "work" / "toolbox"
+    generated: dict[str, Path] = {}
+
+    def fake_generate_inputs(root: Path, *, gdal_dir: str | None, env: dict[str, str]) -> None:
+        assert gdal_dir is None  # no --gdal-bin-dir passed
+        assert isinstance(env, dict)
+        generated["root"] = root
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "marker.txt").write_text("ok", encoding="utf-8")
+
+    def fail_connect(_env: dict[str, str]):
+        pytest.fail("--gen-only must not connect to PostgreSQL")
+
+    state_file = tmp_path / "e2e_toolbox_last.json"
+    monkeypatch.setattr(e2e, "generate_inputs", fake_generate_inputs)
+    monkeypatch.setattr(e2e, "connect_db", fail_connect)
+    monkeypatch.setattr(e2e, "STATE_FILE", state_file)
+
+    exit_code = e2e.main(["--gen-only", "--data-dir", str(data_dir), "--run-id", "offline"])
+    assert exit_code == 0
+    assert generated["root"] == data_dir / "inputs" / "e2e_v20_offline"
+    assert (generated["root"] / "marker.txt").is_file()
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    assert state["run_id"] == "offline"
+    assert state["data_dir"] == str(data_dir)
+    assert state["inputs_rel"] == "inputs/e2e_v20_offline"
+
+
+@pytest.mark.parametrize("key", ["imagery_mosaic", "imagery_clip", "imagery_nodata"])
+def test_retired_imagery_job_keys_are_rejected(e2e, tmp_path: Path, monkeypatch, key: str) -> None:
+    monkeypatch.setattr(
+        e2e, "generate_inputs", lambda *args, **kwargs: pytest.fail("must not generate inputs")
+    )
+    monkeypatch.setattr(
+        e2e, "connect_db", lambda *args, **kwargs: pytest.fail("must not connect to PostgreSQL")
+    )
+    with pytest.raises(SystemExit, match="unknown job keys"):
+        e2e.main(["--gen-only", "--data-dir", str(tmp_path), "--run-id", "x", "--only", key])
 
 
 # ---------------------------------------------------------------------------

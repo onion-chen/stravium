@@ -1,18 +1,24 @@
-"""数据工坊影像单职责算子：切片、镶嵌、裁剪与去黑边。
+"""数据工坊影像算子：现行单职责切片算子与已废弃影像算子（仅历史重试兼容）。
 
-控制面 v1.11 将原复合算子 ``toolbox_imagery_process`` 拆分为：
+控制面 v1.13 将影像工具收敛为现行单职责工具：
 
-* ``toolbox_imagery_tiles``：单幅影像切 XYZ 瓦片（directory / zip / mbtiles）；
-* ``toolbox_imagery_mosaic``：多幅影像镶嵌为 GeoTIFF 或 COG；
-* ``toolbox_imagery_clip``：按 GeoJSON 范围裁剪为 GeoTIFF 或 COG；
-* ``toolbox_imagery_nodata``：清除与边界连通的指定颜色黑边，可选生成 Alpha。
+* ``toolbox_imagery_tiles``：单幅/多幅影像切 XYZ 瓦片（directory / zip / mbtiles），
+  支持多输入 ``gdalbuildvrt`` 合并、按颜色 nearblack 去边与 3857/4326 切片坐标系。
 
-旧复合算子仍保留在 :mod:`toolbox_imagery_process` 以兼容历史任务重试；切片与
-单图处理的核心 GDAL 流程在该模块中复用，本模块只补充单职责参数与输出约定。
+以下三个影像算子在 v1.13 已废弃并下线，仅保留 Handler 用于历史任务重试兼容，
+控制面不再允许新提交，也不再作为新任务标准能力：
+
+* ``toolbox_imagery_mosaic``：多幅影像镶嵌为 GeoTIFF 或 COG（已废弃）；
+* ``toolbox_imagery_clip``：按 GeoJSON 范围裁剪为 GeoTIFF 或 COG（已废弃）；
+* ``toolbox_imagery_nodata``：清除与边界连通的指定颜色黑边，可选生成 Alpha（已废弃）。
+
+旧复合算子 ``toolbox_imagery_process`` 同样保留在 :mod:`toolbox_imagery_process`
+以兼容历史任务重试；切片与单图处理的核心 GDAL 流程在该模块中复用。
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -58,9 +64,13 @@ _LOGGER = get_logger(__name__)
 RESAMPLINGS: tuple[str, ...] = ("nearest", "bilinear", "cubic", "average")
 TILE_FORMATS: tuple[str, ...] = ("png", "webp", "jpg")
 TILE_PACKAGES: tuple[str, ...] = ("directory", "mbtiles", "zip")
+TILE_SRIDS: tuple[int, ...] = (3857, 4326)
 RASTER_OUTPUT_FORMATS: tuple[str, ...] = ("geotiff", "cog")
 _FORMAT_ALIASES = {"jpeg": "jpg", "tif": "geotiff", "tiff": "geotiff"}
 _RESAMPLING_ALIASES = {"near": "nearest"}
+_MISSING = object()
+_INT_TEXT_RE = re.compile(r"[+-]?\d+")
+_NODATA_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _COG_OPTIONS: tuple[str, ...] = (
     "COMPRESS=DEFLATE",
     "OVERVIEWS=AUTO",
@@ -81,6 +91,9 @@ class ImageryTileParams:
     image_format: str
     output_package: str
     resampling: str
+    tile_srid: int = 3857
+    nodata_color: str = ""
+    nodata_tolerance: int = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,12 +124,82 @@ def _require_mapping(raw: Any, *, tool: str) -> Mapping[str, Any]:
     return raw
 
 
+def _lookup_param(raw: Mapping[str, Any], key: str, alias: str) -> Any:
+    """按 camelCase 键或 snake_case 别名取值；缺失返回哨兵对象。"""
+
+    if key in raw:
+        return raw[key]
+    if alias in raw:
+        return raw[alias]
+    return _MISSING
+
+
+def _parse_tile_srid(raw: Mapping[str, Any]) -> int:
+    """解析 ``tileSrid``（3857/4326，接受 int、整数字符串与 EPSG: 前缀写法）。"""
+
+    value = _lookup_param(raw, "tileSrid", "tile_srid")
+    if value is _MISSING or value is None:
+        return 3857
+    if isinstance(value, bool):
+        raise HandlerError(
+            f"参数 tileSrid 仅支持 3857 或 4326（EPSG:3857 / EPSG:4326），收到 {value!r}"
+        )
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float) and value.is_integer():
+        number = int(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return 3857
+        upper = text.upper()
+        if upper.startswith("EPSG:"):
+            upper = upper[5:].strip()
+        if not _INT_TEXT_RE.fullmatch(upper):
+            raise HandlerError(
+                f"参数 tileSrid 仅支持 3857 或 4326（EPSG:3857 / EPSG:4326），收到 {value!r}"
+            )
+        number = int(upper)
+    else:
+        raise HandlerError(
+            f"参数 tileSrid 仅支持 3857 或 4326（EPSG:3857 / EPSG:4326），收到 {value!r}"
+        )
+    if number not in TILE_SRIDS:
+        raise HandlerError(
+            f"参数 tileSrid 仅支持 3857 或 4326（EPSG:3857 / EPSG:4326），收到 {value!r}"
+        )
+    return number
+
+
+def _parse_nodata_color(raw: Mapping[str, Any]) -> str:
+    """解析 ``nodataColor``（#RRGGBB，规范为大写；缺失/空白表示不启用）。"""
+
+    value = _lookup_param(raw, "nodataColor", "nodata_color")
+    if value is _MISSING or value is None:
+        return ""
+    if not isinstance(value, str):
+        raise HandlerError(
+            f"参数 nodataColor 必须是 #RRGGBB 格式的十六进制颜色字符串，收到 {value!r}"
+        )
+    text = value.strip()
+    if not text:
+        return ""
+    if not _NODATA_COLOR_RE.fullmatch(text):
+        raise HandlerError(
+            f"参数 nodataColor 必须是 #RRGGBB 格式的十六进制颜色（如 #000000），收到 {value!r}"
+        )
+    return text.upper()
+
+
 def parse_imagery_tile_params(params: Any) -> ImageryTileParams:
     raw = _require_mapping(params, tool="toolbox_imagery_tiles")
     min_zoom = parse_int(raw, "minZoom", 0, minimum=0, maximum=22)
     max_zoom = parse_int(raw, "maxZoom", 16, minimum=0, maximum=22)
     if min_zoom > max_zoom:
         raise HandlerError(f"参数非法: minZoom={min_zoom} 不能大于 maxZoom={max_zoom}")
+    tile_srid = _parse_tile_srid(raw)
+    nodata_color = _parse_nodata_color(raw)
+    nodata_tolerance = parse_int(raw, "nodataTolerance", 5, minimum=0, maximum=50)
     return ImageryTileParams(
         min_zoom=min_zoom,
         max_zoom=max_zoom,
@@ -125,6 +208,9 @@ def parse_imagery_tile_params(params: Any) -> ImageryTileParams:
         resampling=parse_choice(
             raw, "resampling", "bilinear", RESAMPLINGS, aliases=_RESAMPLING_ALIASES
         ),
+        tile_srid=tile_srid,
+        nodata_color=nodata_color,
+        nodata_tolerance=nodata_tolerance,
     )
 
 
@@ -194,7 +280,8 @@ def _prepare_rasters(ctx: JobContext, tb: ToolboxJob, *, single: bool, label: st
     if single and len(files) != 1:
         raise HandlerError(
             f"{label}仅支持单个栅格输入，当前找到 {len(files)} 个；"
-            "多幅影像请使用 toolbox_imagery_mosaic"
+            "该影像算子已废弃，仅用于历史任务重试兼容；"
+            "多幅影像切片请使用 toolbox_imagery_tiles"
         )
     return files
 
@@ -251,7 +338,7 @@ def _summary_base(
 
 
 class ToolboxImageryTilesHandler(JobHandler):
-    """单幅影像切片（``toolbox_imagery_tiles``）。"""
+    """影像切片（``toolbox_imagery_tiles``）：多输入 VRT 合并、按颜色去边与 3857/4326 瓦片。"""
 
     job_type = "toolbox_imagery_tiles"
 
@@ -259,7 +346,7 @@ class ToolboxImageryTilesHandler(JobHandler):
         params = parse_imagery_tile_params(_raw_params(ctx))
         tb = resolve_toolbox_job(ctx)
         ctx.report_progress(4)
-        files = _prepare_rasters(ctx, tb, single=True, label="影像切片")
+        files = _prepare_rasters(ctx, tb, single=False, label="影像切片")
         warnings: list[str] = []
         legacy = ImageryParams(
             operation="tile",
@@ -271,6 +358,9 @@ class ToolboxImageryTilesHandler(JobHandler):
             clip_geojson_path=None,
             black_value=0,
             black_tolerance=0,
+            tile_srid=params.tile_srid,
+            nodata_color=params.nodata_color,
+            nodata_tolerance=params.nodata_tolerance,
         )
         return ToolboxImageryProcessHandler()._run_tile(ctx, tb, legacy, files, warnings)
 
@@ -281,7 +371,10 @@ class ToolboxImageryTilesHandler(JobHandler):
 
 
 class ToolboxImageryMosaicHandler(JobHandler):
-    """多幅影像镶嵌为 GeoTIFF/COG（``toolbox_imagery_mosaic``）。"""
+    """已废弃：多幅影像镶嵌为 GeoTIFF/COG（``toolbox_imagery_mosaic``）。
+
+    v1.13 已从控制面工具目录下线，仅保留 Handler 以兼容历史任务重试，不再作为新任务能力。
+    """
 
     job_type = "toolbox_imagery_mosaic"
 
@@ -364,7 +457,10 @@ class ToolboxImageryMosaicHandler(JobHandler):
 
 
 class ToolboxImageryClipHandler(JobHandler):
-    """按 GeoJSON 范围裁剪单幅影像为 GeoTIFF/COG（``toolbox_imagery_clip``）。"""
+    """已废弃：按 GeoJSON 范围裁剪单幅影像为 GeoTIFF/COG（``toolbox_imagery_clip``）。
+
+    v1.13 已从控制面工具目录下线，仅保留 Handler 以兼容历史任务重试，不再作为新任务能力。
+    """
 
     job_type = "toolbox_imagery_clip"
 
@@ -466,7 +562,10 @@ class ToolboxImageryClipHandler(JobHandler):
 
 
 class ToolboxImageryNodataHandler(JobHandler):
-    """清除边界连通的目标色黑边（``toolbox_imagery_nodata``）。"""
+    """已废弃：清除边界连通的目标色黑边（``toolbox_imagery_nodata``）。
+
+    v1.13 已从控制面工具目录下线，仅保留 Handler 以兼容历史任务重试，不再作为新任务能力。
+    """
 
     job_type = "toolbox_imagery_nodata"
 
@@ -642,6 +741,7 @@ class ToolboxImageryNodataHandler(JobHandler):
 
 
 __all__ = [
+    "TILE_SRIDS",
     "ImageryClipParams",
     "ImageryMosaicParams",
     "ImageryNodataParams",

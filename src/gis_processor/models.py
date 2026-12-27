@@ -53,13 +53,13 @@ class JobType(StrEnum):
     TOOLBOX_POINTCLOUD_3DTILES = "toolbox_pointcloud_3dtiles"
     TOOLBOX_OSGB_3DTILES = "toolbox_osgb_3dtiles"
     TOOLBOX_3DTILES_TRANSFORM = "toolbox_3dtiles_transform"
-    TOOLBOX_3DTILES_PROCESS = "toolbox_3dtiles_process"
+    TOOLBOX_3DTILES_PROCESS = "toolbox_3dtiles_process"  # 已废弃：仅历史任务重试
     TOOLBOX_TILES_PACKAGE = "toolbox_tiles_package"
-    TOOLBOX_IMAGERY_PROCESS = "toolbox_imagery_process"
+    TOOLBOX_IMAGERY_PROCESS = "toolbox_imagery_process"  # 已废弃：仅历史任务重试
     TOOLBOX_IMAGERY_TILES = "toolbox_imagery_tiles"
-    TOOLBOX_IMAGERY_MOSAIC = "toolbox_imagery_mosaic"
-    TOOLBOX_IMAGERY_CLIP = "toolbox_imagery_clip"
-    TOOLBOX_IMAGERY_NODATA = "toolbox_imagery_nodata"
+    TOOLBOX_IMAGERY_MOSAIC = "toolbox_imagery_mosaic"  # 已废弃：仅历史任务重试
+    TOOLBOX_IMAGERY_CLIP = "toolbox_imagery_clip"  # 已废弃：仅历史任务重试
+    TOOLBOX_IMAGERY_NODATA = "toolbox_imagery_nodata"  # 已废弃：仅历史任务重试
     TOOLBOX_TERRAIN_TILES = "toolbox_terrain_tiles"
     TOOLBOX_TERRAIN_MOSAIC = "toolbox_terrain_mosaic"
     TOOLBOX_DEM_CONTOUR = "toolbox_dem_contour"
@@ -67,7 +67,7 @@ class JobType(StrEnum):
     TOOLBOX_VECTOR_SIMPLIFY = "toolbox_vector_simplify"
     TOOLBOX_REPROJECT = "toolbox_reproject"
     TOOLBOX_FORMAT_CONVERT = "toolbox_format_convert"
-    TOOLBOX_FORMAT_REPROJECT = "toolbox_format_reproject"
+    TOOLBOX_FORMAT_REPROJECT = "toolbox_format_reproject"  # 已废弃：仅历史任务重试
     TOOLBOX_MODEL_CONVERT = "toolbox_model_convert"
     TOOLBOX_3DTILES_MERGE = "toolbox_3dtiles_merge"
     TOOLBOX_3DTILES_COMPRESS = "toolbox_3dtiles_compress"

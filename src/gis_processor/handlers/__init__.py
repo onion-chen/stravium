@@ -104,9 +104,6 @@ def build_default_registry() -> HandlerRegistry:
     registry.register(ClipHandler())
     registry.register(BufferHandler())
     registry.register(ToolboxImageryTilesHandler())
-    registry.register(ToolboxImageryMosaicHandler())
-    registry.register(ToolboxImageryClipHandler())
-    registry.register(ToolboxImageryNodataHandler())
     registry.register(ToolboxTerrainTilesHandler())
     registry.register(ToolboxTerrainMosaicHandler())
     registry.register(ToolboxDemContourHandler())
@@ -123,8 +120,12 @@ def build_default_registry() -> HandlerRegistry:
     registry.register(Toolbox3DTilesMergeHandler())
     registry.register(Toolbox3DTilesCompressHandler())
     registry.register(ToolboxTilesPackageHandler())
-    # 已废弃复合算子：仅保留历史任务重试兼容，控制面不再允许新提交。
+    # 已废弃兼容算子（6 个）：仅保留历史任务重试兼容，控制面不再允许新提交。
+    # 影像 mosaic / clip / nodata 在 v1.13 下线，与旧复合算子一同归入 legacy 区。
     registry.register(ToolboxImageryProcessHandler())
+    registry.register(ToolboxImageryMosaicHandler())
+    registry.register(ToolboxImageryClipHandler())
+    registry.register(ToolboxImageryNodataHandler())
     registry.register(Toolbox3DTilesProcessHandler())
     registry.register(ToolboxFormatReprojectHandler())
     return registry

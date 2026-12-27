@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""gis-processor v1.12 data-workshop end-to-end driver (local integration environment).
+"""gis-processor v1.13 data-workshop end-to-end driver (local integration environment).
 
 What it does
 ------------
-1. Generates minimal, self-contained inputs for the 20 active single-purpose
-   ``toolbox_*`` operators under
-``<dataDir>/inputs/e2e_v20_<runId>/`` (GeoJSON, OBJ, GLB/b3dm, LAS, GeoTIFF/DEM,
-   XYZ tiles ZIP/MBTiles, optional OSGB sample).
+1. Generates minimal, self-contained inputs for the 17 active single-purpose
+   ``toolbox_*`` operators under ``<dataDir>/inputs/e2e_v20_<runId>/`` (GeoJSON, OBJ,
+   GLB/b3dm, LAS, GeoTIFF/DEM, XYZ tiles ZIP/MBTiles, optional OSGB sample).
+   Imagery inputs include a second overlapping raster and a black-bordered raster used
+   by the multi-input / 4326 / ``nodataColor`` slicing variant.
 2. Submits tasks directly into ``gis_core.gis_jobs`` (queue ``heavy``) plus the derived
    ``gis_core.gis_datasets`` row when ``registerAsDataset=true``. This mirrors what
    ``gis-console-server`` writes (dataDir/outputDir/inputPaths/registerAsDataset/
@@ -22,13 +23,20 @@ What it does
 
 It never restarts containers, never writes ``.env`` and never prints DB/S3 secrets.
 Run it with the repository virtualenv (``.venv\\Scripts\\python.exe scripts\\e2e_toolbox.py``).
-The old Worker must have been replaced by the v1.12 Worker before submitting: the script
-aborts unless the running ``gis-processor`` container has the toolbox env and exposes the
-new handlers (the 3 legacy composite operators remain registered only for historical retry).
+The old Worker must have been replaced by the v1.13 Worker before submitting: the script
+aborts unless the running ``gis-processor`` container has the toolbox env and exposes all
+17 active toolbox handlers (the 6 legacy composite operators remain registered only for
+historical retries; ``toolbox_imagery_mosaic``/``clip``/``nodata`` are no longer active).
+
+``--gen-only`` is fully offline: it only needs the Python venv and the GDAL CLI, never
+PostgreSQL, S3 or Docker, and creates ``dataDir`` when it does not exist yet. The
+``e2e_v20`` run prefix is kept stable so ``--cleanup``/``--cleanup-only`` still finds
+earlier runs.
 
 Examples
 --------
     .venv\\Scripts\\python.exe scripts\\e2e_toolbox.py --gen-only
+    .venv\\Scripts\\python.exe scripts\\e2e_toolbox.py --gen-only --data-dir work\\e2e_data
     .venv\\Scripts\\python.exe scripts\\e2e_toolbox.py                 # generate + submit + verify
     .venv\\Scripts\\python.exe scripts\\e2e_toolbox.py --only white_model,pointcloud,terrain
     .venv\\Scripts\\python.exe scripts\\e2e_toolbox.py --cleanup       # run, then remove e2e data
@@ -60,7 +68,30 @@ DEFAULT_DATA_DIR = Path(r"E:\projects\gis-console-server\data\toolbox")
 STATE_FILE = REPO_ROOT / "work" / "e2e_toolbox_last.json"
 REPORT_DIR = REPO_ROOT / "work"
 
-RUN_PREFIX = "e2e_v20"
+RUN_PREFIX = "e2e_v20"  # stable prefix: --cleanup/--cleanup-only also match earlier runs
+# The 17 active single-purpose toolbox handlers of the v1.13 catalog (6 groups / 17 tools).
+# Kept in sync with the console ToolboxCatalog and the Worker's TOOLBOX_ACTIVE_JOB_TYPES;
+# the 3 retired imaging tools (mosaic/clip/nodata) are legacy-only and not exercised here.
+TOOLBOX_ACTIVE_JOB_TYPES: tuple[str, ...] = (
+    "toolbox_imagery_tiles",
+    "toolbox_terrain_tiles",
+    "toolbox_terrain_mosaic",
+    "toolbox_dem_contour",
+    "toolbox_vector_tiles",
+    "toolbox_vector_simplify",
+    "toolbox_reproject",
+    "toolbox_format_convert",
+    "toolbox_white_model_3dtiles",
+    "toolbox_model_to_3dtiles",
+    "toolbox_model_convert",
+    "toolbox_pointcloud_3dtiles",
+    "toolbox_osgb_3dtiles",
+    "toolbox_3dtiles_transform",
+    "toolbox_3dtiles_merge",
+    "toolbox_3dtiles_compress",
+    "toolbox_tiles_package",
+)
+TOOLBOX_LEGACY_COUNT = 6  # retired toolbox handlers kept only for retrying historical jobs
 MAIN_TOOL_KEYS = [
     "white_model",
     "model_to_3dtiles",
@@ -72,9 +103,6 @@ MAIN_TOOL_KEYS = [
     "compress",
     "tiles_package_zip_dir",
     "imagery_tiles",
-    "imagery_mosaic",
-    "imagery_clip",
-    "imagery_nodata",
     "terrain_tiles",
     "terrain_mosaic",
     "dem_contour",
@@ -87,7 +115,7 @@ EXTRA_TOOL_KEYS = [
     "tiles_package_mb_zip",
     "terrain_rgb",
     "tiles_package_dir_mb",
-    "imagery_mosaic_geotiff",
+    "imagery_tiles_multi_4326",
     "dem_contour_geojson",
     "vector_simplify_shp",
     "reproject_raster",
@@ -108,9 +136,6 @@ OUTPUT_CATEGORIES = {
     "toolbox_3dtiles_compress": "postprocess",
     "toolbox_tiles_package": "postprocess",
     "toolbox_imagery_tiles": "imagery",
-    "toolbox_imagery_mosaic": "imagery",
-    "toolbox_imagery_clip": "imagery",
-    "toolbox_imagery_nodata": "imagery",
     "toolbox_terrain_tiles": "terrain",
     "toolbox_terrain_mosaic": "terrain",
     "toolbox_dem_contour": "vector",
@@ -276,46 +301,13 @@ JOB_DEFS: dict[str, dict[str, Any]] = {
         "params": {
             "minZoom": 0,
             "maxZoom": 2,
+            # v1.13 defaults, always filled by the console: Web Mercator tiles, no nearblack.
+            "tileSrid": 3857,
+            "nodataColor": "",
+            "nodataTolerance": 5,
             "format": "png",
             "outputPackage": "directory",
             "resampling": "bilinear",
-        },
-    },
-    "imagery_mosaic": {
-        "job_type": "toolbox_imagery_mosaic",
-        "category": "imagery",
-        "kind": "cog_tif",
-        "register": True,
-        "inputs": ["imagery/beijing_rgb.tif", "imagery/beijing_rgb_2.tif"],
-        "params": {
-            "outputFormat": "cog",
-            "resampling": "bilinear",
-            "nodata": 0,
-        },
-    },
-    "imagery_clip": {
-        "job_type": "toolbox_imagery_clip",
-        "category": "imagery",
-        "kind": "cog_tif",
-        "register": True,
-        "inputs": ["imagery/beijing_rgb.tif"],
-        "params": {
-            "clipGeoJsonPath": "{INPUTS_REL}/imagery/clip.geojson",
-            "outputFormat": "cog",
-            "cropToCutline": True,
-        },
-    },
-    "imagery_nodata": {
-        "job_type": "toolbox_imagery_nodata",
-        "category": "imagery",
-        "kind": "cog_tif",
-        "register": True,
-        "inputs": ["imagery/beijing_rgb.tif"],
-        "params": {
-            "nodataValue": 0,
-            "tolerance": 5,
-            "outputFormat": "cog",
-            "addAlpha": True,
         },
     },
     "terrain_tiles": {
@@ -442,15 +434,24 @@ EXTRA_JOB_DEFS: dict[str, dict[str, Any]] = {
         "inputs": ["tiles_package/tiles_xyz"],
         "params": {"outputFormat": "mbtiles", "tileScheme": "xyz", "imageFormat": "keep"},
     },
-    "imagery_mosaic_geotiff": {
-        "job_type": "toolbox_imagery_mosaic",
+    # Multi-raster + WGS84 geodetic (4326) XYZ tiles with nearblack transparency: combines
+    # ``inputPaths`` (black-bordered + overlapping east raster), ``tileSrid``, ``nodataColor``
+    # and ``nodataTolerance`` in one registered job so the derived dataset srid is 4326.
+    "imagery_tiles_multi_4326": {
+        "job_type": "toolbox_imagery_tiles",
         "category": "imagery",
-        "kind": "toolbox_prefix",
-        "register": False,
-        "inputs": ["imagery/beijing_rgb.tif", "imagery/beijing_rgb_2.tif"],
+        "kind": "imagery_tiles",
+        "register": True,
+        "inputs": ["imagery/beijing_rgb_border.tif", "imagery/beijing_rgb_2.tif"],
         "params": {
-            "outputFormat": "geotiff",
-            "resampling": "cubic",
+            "minZoom": 0,
+            "maxZoom": 1,
+            "tileSrid": 4326,
+            "format": "png",
+            "outputPackage": "directory",
+            "resampling": "bilinear",
+            "nodataColor": "#000000",
+            "nodataTolerance": 5,
         },
     },
     "dem_contour_geojson": {
@@ -605,6 +606,25 @@ def resolve_params(params: dict[str, Any], inputs_rel: str) -> dict[str, Any]:
     return resolved
 
 
+def derived_dataset_srid(spec: dict[str, Any], params: dict[str, Any]) -> int:
+    """Mirror the srid the console pre-creates the derived dataset with.
+
+    ``ToolboxServiceImpl`` starts from 4326 and overrides it when a reproject job carries an
+    integer ``targetSrid`` or an imagery-tiles job carries an integer ``tileSrid`` (the console
+    fills ``tileSrid=3857`` first, so the main imagery job is pre-created with 3857 as well).
+    """
+    job_type = spec.get("job_type")
+    if job_type == "toolbox_imagery_tiles":
+        value = params.get("tileSrid", 3857)
+    elif job_type == "toolbox_reproject":
+        value = params.get("targetSrid", 4326)
+    else:
+        return 4326
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return 4326
+
+
 def read_env_file(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     if not path.is_file():
@@ -744,22 +764,6 @@ def gen_vector_inputs(root: Path) -> None:
         ],
     }
     write_json(root / "vector" / "parcels.geojson", parcels)
-
-    clip = {
-        "type": "FeatureCollection",
-        "name": "e2e_v20_clip",
-        "features": [
-            {
-                "type": "Feature",
-                "properties": {"name": "clip"},
-                "geometry": {
-                    "type": "Polygon",
-                    "coordinates": [rect(116.3890, 39.9035, 0.0100, 0.0080)],
-                },
-            }
-        ],
-    }
-    write_json(root / "imagery" / "clip.geojson", clip)
 
 
 def cube_geometry() -> tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]:
@@ -1044,6 +1048,24 @@ def _make_imagery_png(path: Path, *, variant: int) -> None:
     image.save(path, format="PNG")
 
 
+def _make_imagery_border_png(path: Path, *, border: int = 24) -> None:
+    """RGB imagery with a solid black outer frame (exercises ``nodataColor``/nearblack)."""
+    from PIL import Image
+
+    width = height = 160
+    image = Image.new("RGB", (width, height), (0, 0, 0))
+    pixels = image.load()
+    for row in range(border, height - border):
+        for col in range(border, width - border):
+            pixels[col, row] = (
+                40 + int(180 * col / width),
+                90 + int(140 * row / height),
+                60 + int(120 * ((col + row) % 64) / 64),
+            )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, format="PNG")
+
+
 def gen_raster_inputs(root: Path, gdal_dir: str | None, env: dict[str, str]) -> None:
     import numpy as np
 
@@ -1055,6 +1077,7 @@ def gen_raster_inputs(root: Path, gdal_dir: str | None, env: dict[str, str]) -> 
 
     _make_imagery_png(imagery / "_rgb.png", variant=1)
     _make_imagery_png(imagery / "_rgb_2.png", variant=2)
+    _make_imagery_border_png(imagery / "_rgb_border.png")
     run_cmd(
         [
             gdal_translate,
@@ -1097,8 +1120,30 @@ def gen_raster_inputs(root: Path, gdal_dir: str | None, env: dict[str, str]) -> 
             str(imagery / "beijing_rgb_2.tif"),
         ]
     )
+    run_cmd(
+        [
+            gdal_translate,
+            "-q",
+            "-of",
+            "GTiff",
+            "-a_srs",
+            "EPSG:4326",
+            "-a_ullr",
+            str(AREA["w"]),
+            str(AREA["n"]),
+            str(AREA["e"]),
+            str(AREA["s"]),
+            "-co",
+            "COMPRESS=DEFLATE",
+            "-co",
+            "TILED=YES",
+            str(imagery / "_rgb_border.png"),
+            str(imagery / "beijing_rgb_border.tif"),
+        ]
+    )
     (imagery / "_rgb.png").unlink(missing_ok=True)
     (imagery / "_rgb_2.png").unlink(missing_ok=True)
+    (imagery / "_rgb_border.png").unlink(missing_ok=True)
 
     # DEM: Float32 raw grid wrapped by a VRT, then translated to GeoTIFF.
     nx = ny = 65
@@ -1237,8 +1282,31 @@ def list_s3_keys(client, bucket: str, prefix: str) -> dict[str, int]:
     return keys
 
 
+def worker_probe_script() -> str:
+    """Python snippet proving the Worker exposes the v1.13 toolbox taxonomy.
+
+    It requires the Worker's active list to equal the 17-tool catalog, all of them to be
+    registered, and exactly 6 legacy handlers to remain registered for historical retries.
+    """
+    required = sorted(TOOLBOX_ACTIVE_JOB_TYPES)
+    return (
+        "from gis_processor.handlers import build_default_registry; "
+        "from gis_processor.handlers.toolbox_core import TOOLBOX_ACTIVE_JOB_TYPES as active, "
+        "TOOLBOX_LEGACY_JOB_TYPES as legacy; "
+        "types=set(build_default_registry().job_types()); "
+        f"required={required!r}; "
+        "ok=(set(active) == set(required) and set(required) <= types "
+        f"and len(legacy) == {TOOLBOX_LEGACY_COUNT}); "
+        "raise SystemExit(0 if ok else 1)"
+    )
+
+
 def worker_is_v20() -> tuple[bool, str]:
-    """Check the running gis-processor container exposes the 20-tool toolbox."""
+    """Check the running gis-processor container exposes the 17-tool v1.13 toolbox.
+
+    The function name is kept for backward compatibility with external callers; ``v20`` is
+    the historical script/run-name prefix, not the toolbox generation.
+    """
     try:
         completed = run_cmd(
             [
@@ -1259,24 +1327,17 @@ def worker_is_v20() -> tuple[bool, str]:
         return False, "container 'gis-processor' has no TOOLBOX_DATA_DIR (old Worker still running)"
     if "TOOLBOX_NODE_MODULES=" not in env_text:
         return False, "container 'gis-processor' has no TOOLBOX_NODE_MODULES"
-    check = (
-        "from gis_processor.handlers import build_default_registry; "
-        "types=set(build_default_registry().job_types()); "
-        "required={'toolbox_imagery_tiles','toolbox_model_convert',"
-        "'toolbox_format_convert','toolbox_3dtiles_merge','toolbox_3dtiles_compress'}; "
-        "raise SystemExit(0 if required <= types else 1)"
-    )
     probe = run_cmd(
-        ["docker", "exec", "gis-processor", "python", "-c", check],
+        ["docker", "exec", "gis-processor", "python", "-c", worker_probe_script()],
         check=False,
     )
     if probe.returncode != 0:
         return (
             False,
-            "container 'gis-processor' does not expose the v1.12 toolbox handlers "
-            "(old Worker still running)",
+            "container 'gis-processor' does not expose the v1.13 toolbox taxonomy "
+            f"(17 active / {TOOLBOX_LEGACY_COUNT} legacy handlers; old Worker still running)",
         )
-    return True, "toolbox env present"
+    return True, "v1.13 toolbox env present"
 
 
 def bucket_settings(env: dict[str, str]) -> dict[str, str]:
@@ -1437,14 +1498,15 @@ def submit_job(
         )
     target_id: int | None = None
     if register:
+        derived_srid = derived_dataset_srid(spec, resolved_params)
         row = conn.execute(
             """
             INSERT INTO gis_core.gis_datasets
                 (tenant_id, name, category, raw_key, srid, status, meta_json)
-            VALUES (0, %s, %s, %s, 4326, 'processing', '{}'::jsonb)
+            VALUES (0, %s, %s, %s, %s, 'processing', '{}'::jsonb)
             RETURNING id
             """,
-            (task_name, category, f"toolbox/{output_dir}"),
+            (task_name, category, f"toolbox/{output_dir}", derived_srid),
         ).fetchone()
         target_id = int(row["id"])
     params: dict[str, Any] = dict(resolved_params)
@@ -1850,6 +1912,46 @@ def verify_job(
         if len(rel_paths) < 2:
             errors.append("imagery tile output has fewer than 2 tiles")
         evidence["tile_count"] = len(rel_paths)
+        # v1.13 slicing contract: result_json.tileSrid mirrors the request (default 3857),
+        # top-level srid equals it, and the summary records the image/nodata parameters.
+        expected_tile_srid = spec["params"].get("tileSrid", 3857)
+        if result.get("tileSrid") != expected_tile_srid:
+            errors.append(
+                f"result_json.tileSrid={result.get('tileSrid')!r} != {expected_tile_srid!r}"
+            )
+        if srid != expected_tile_srid:
+            errors.append(f"result_json.srid={srid!r} != expected tileSrid {expected_tile_srid!r}")
+        summary = result.get("summary") if isinstance(result.get("summary"), dict) else {}
+        expected_nodata_color = spec["params"].get("nodataColor", "")
+        expected_input_count = len(submitted.input_paths)
+        for key, expected_value in (
+            ("tileSrid", expected_tile_srid),
+            ("inputCount", expected_input_count),
+            ("nodataColor", expected_nodata_color),
+            ("nodataTolerance", spec["params"].get("nodataTolerance", 5)),
+        ):
+            if summary.get(key) != expected_value:
+                errors.append(
+                    f"result_json.summary[{key!r}]={summary.get(key)!r} != {expected_value!r}"
+                )
+        if summary.get("merged") is not (expected_input_count > 1):
+            errors.append(
+                f"result_json.summary.merged={summary.get('merged')!r} is wrong for "
+                f"{expected_input_count} input(s)"
+            )
+        if summary.get("nodataApplied") is not bool(expected_nodata_color):
+            errors.append(
+                f"result_json.summary.nodataApplied={summary.get('nodataApplied')!r} is wrong "
+                f"for nodataColor={expected_nodata_color!r}"
+            )
+        if not isinstance(summary.get("projection"), str) or not summary["projection"]:
+            errors.append("result_json.summary.projection must be a non-empty string")
+        evidence["imagery_tiles"] = {
+            "tile_srid": expected_tile_srid,
+            "input_count": expected_input_count,
+            "merged": expected_input_count > 1,
+            "nodata_color": expected_nodata_color,
+        }
     elif spec["kind"] == "cog_tif":
         if len(rel_paths) != 1 or not rel_paths[0].lower().endswith((".tif", ".tiff")):
             errors.append(f"raster reproject output must be a single .tif, got {rel_paths[:5]}")
@@ -2289,7 +2391,7 @@ def cleanup_e2e(conn, s3, env: dict[str, str], data_dir: Path) -> dict[str, Any]
 # main
 # ---------------------------------------------------------------------------
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="gis-processor v1.12 data-workshop E2E driver")
+    parser = argparse.ArgumentParser(description="gis-processor v1.13 data-workshop E2E driver")
     parser.add_argument(
         "--data-dir",
         default=os.environ.get("E2E_DATA_DIR", ""),
@@ -2313,7 +2415,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="directory containing gdal_translate (defaults to .env GDAL_BIN_DIR)",
     )
     parser.add_argument(
-        "--gen-only", action="store_true", help="only generate inputs, do not touch the database"
+        "--gen-only",
+        action="store_true",
+        help="only generate inputs (offline: no PostgreSQL/S3/Docker; creates dataDir if needed)",
     )
     parser.add_argument(
         "--cleanup",
@@ -2357,9 +2461,59 @@ def main(argv: list[str] | None = None) -> int:
     run_id = args.run_id.strip() or datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     inputs_rel = f"inputs/{RUN_PREFIX}_{run_id}"
 
+    def resolve_selection() -> tuple[list[str], dict[str, dict[str, Any]]]:
+        selected = [item.strip() for item in args.only.split(",") if item.strip()]
+        if not selected:
+            selected = list(ALL_TOOLS)
+        extras = [item.strip() for item in args.extra.split(",") if item.strip()]
+        for key in extras:
+            if key not in selected:
+                selected.append(key)
+        defs: dict[str, dict[str, Any]] = {**JOB_DEFS, **EXTRA_JOB_DEFS, **DATASET_JOB_DEFS}
+        unknown = [key for key in selected if key not in defs and key != "osgb"]
+        if unknown:
+            raise SystemExit(f"unknown job keys: {unknown}")
+        return selected, defs
+
+    def prepare_inputs(*, create_data_dir: bool) -> tuple[Path, bool]:
+        """Generate workspace inputs (+ optional OSGB sample) without touching DB/S3/Docker."""
+        if create_data_dir:
+            data_dir.mkdir(parents=True, exist_ok=True)
+        elif not data_dir.is_dir():
+            raise SystemExit(f"dataDir does not exist: {data_dir}")
+        inputs_dir = data_dir / inputs_rel
+        generate_inputs(inputs_dir, gdal_dir=args.gdal_bin_dir.strip() or None, env=env)
+        osgb_available = False
+        if args.osgb_sample:
+            sample = Path(args.osgb_sample).expanduser().resolve()
+            if not (sample / "metadata.xml").is_file():
+                raise SystemExit(f"--osgb-sample must contain metadata.xml at its root: {sample}")
+            shutil.copytree(sample, inputs_dir / "osgb", dirs_exist_ok=True)
+            osgb_available = True
+            log(f"OSGB sample copied from {sample}")
+        return inputs_dir, osgb_available
+
     conn = None
     s3 = None
     try:
+        if args.gen_only:
+            # --gen-only is fully offline: validate keys, generate inputs and record the state
+            # file without connecting to PostgreSQL/S3 or probing Docker.
+            resolve_selection()
+            inputs_dir, _ = prepare_inputs(create_data_dir=True)
+            log(f"gen-only finished; inputs under {inputs_dir}; run_id={run_id}")
+            STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            write_json(
+                STATE_FILE,
+                {
+                    "run_id": run_id,
+                    "data_dir": str(data_dir),
+                    "inputs_rel": inputs_rel,
+                    "generated_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            return 0
+
         conn = connect_db(env)
         # If no explicit dataDir was given, prefer the console toolbox settings row when present.
         if not data_dir_text:
@@ -2386,48 +2540,15 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"dataDir does not exist: {data_dir}")
 
         # ---------------- generate inputs ----------------
-        inputs_dir = data_dir / inputs_rel
-        generate_inputs(inputs_dir, gdal_dir=args.gdal_bin_dir.strip() or None, env=env)
-        osgb_available = False
-        if args.osgb_sample:
-            sample = Path(args.osgb_sample).expanduser().resolve()
-            if not (sample / "metadata.xml").is_file():
-                raise SystemExit(f"--osgb-sample must contain metadata.xml at its root: {sample}")
-            shutil.copytree(sample, inputs_dir / "osgb", dirs_exist_ok=True)
-            osgb_available = True
-            log(f"OSGB sample copied from {sample}")
-
-        selected = [item.strip() for item in args.only.split(",") if item.strip()]
-        if not selected:
-            selected = list(ALL_TOOLS)
-        extras = [item.strip() for item in args.extra.split(",") if item.strip()]
-        for key in extras:
-            if key not in selected:
-                selected.append(key)
-        defs: dict[str, dict[str, Any]] = {**JOB_DEFS, **EXTRA_JOB_DEFS, **DATASET_JOB_DEFS}
-        unknown = [key for key in selected if key not in defs and key != "osgb"]
-        if unknown:
-            raise SystemExit(f"unknown job keys: {unknown}")
-        if args.gen_only:
-            log(f"gen-only finished; inputs under {inputs_dir}; run_id={run_id}")
-            STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-            write_json(
-                STATE_FILE,
-                {
-                    "run_id": run_id,
-                    "data_dir": str(data_dir),
-                    "inputs_rel": inputs_rel,
-                    "generated_at": datetime.now(UTC).isoformat(),
-                },
-            )
-            return 0
+        selected, defs = resolve_selection()
+        inputs_dir, osgb_available = prepare_inputs(create_data_dir=False)
 
         # ---------------- preflight ----------------
         if not args.force:
             ok, detail = worker_is_v20()
             if not ok:
                 raise SystemExit(
-                    f"REFUSING to submit: {detail}. Cut over to the v1.12 Worker first "
+                    f"REFUSING to submit: {detail}. Cut over to the v1.13 Worker first "
                     "(scripts/dev_worker_container.ps1 -Action cutover) or pass --force."
                 )
         busy = conn.execute(

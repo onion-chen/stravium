@@ -1,7 +1,9 @@
 """数据工坊单职责影像算子测试：参数校验 + 真实 GDAL 端到端。
 
-覆盖 ``toolbox_imagery_tiles``、``toolbox_imagery_mosaic``、``toolbox_imagery_clip`` 与
-``toolbox_imagery_nodata``；旧复合算子回归仍在 ``test_toolbox_imagery.py``。
+覆盖 ``toolbox_imagery_tiles``（多输入 VRT 合并、4326 geodetic 切片、``nodataColor``
+边界透明化）以及已废弃但保留历史重试能力的 ``toolbox_imagery_mosaic`` /
+``toolbox_imagery_clip`` / ``toolbox_imagery_nodata``；旧复合算子回归仍在
+``test_toolbox_imagery.py``。
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from PIL import Image
 from support import FakeStorage, InMemoryRepository, make_settings
 from test_toolbox_imagery import (
     _gdalinfo,
@@ -115,13 +118,29 @@ def _write_polygon(path: Path, ring: list[list[float]]) -> Path:
     return path
 
 
+def _tile_rgba(path: Path) -> np.ndarray:
+    """读取瓦片为 ``HxWx4`` 的 RGBA 数组（PNG/WebP 保留 Alpha）。"""
+
+    with Image.open(path) as image:
+        return np.asarray(image.convert("RGBA"), dtype=np.uint8)
+
+
 # ----------------------------------------------------------------------
 # 参数解析
 # ----------------------------------------------------------------------
 
 
 def test_parse_new_imagery_params_defaults_and_aliases() -> None:
-    assert parse_imagery_tile_params({}) == ImageryTileParams(0, 16, "png", "directory", "bilinear")
+    assert parse_imagery_tile_params({}) == ImageryTileParams(
+        min_zoom=0,
+        max_zoom=16,
+        image_format="png",
+        output_package="directory",
+        resampling="bilinear",
+        tile_srid=3857,
+        nodata_color="",
+        nodata_tolerance=5,
+    )
     tile = parse_imagery_tile_params(
         {
             "minZoom": "1",
@@ -131,6 +150,7 @@ def test_parse_new_imagery_params_defaults_and_aliases() -> None:
             "resampling": "CUBIC",
         }
     )
+    # 新字段带默认值：只传原有 5 个字段的构造结果仍应与解析结果相等。
     assert tile == ImageryTileParams(1, 4, "jpg", "zip", "cubic")
     assert parse_imagery_mosaic_params({}) == ImageryMosaicParams("geotiff", "bilinear", None)
     mosaic = parse_imagery_mosaic_params(
@@ -155,6 +175,32 @@ def test_parse_new_imagery_params_defaults_and_aliases() -> None:
     assert nodata2 == ImageryNodataParams(12, 0, "cog", False)
 
 
+def test_parse_imagery_tile_params_accepts_v113_fields() -> None:
+    assert parse_imagery_tile_params({"tileSrid": 4326}).tile_srid == 4326
+    assert parse_imagery_tile_params({"tileSrid": "4326"}).tile_srid == 4326
+    assert parse_imagery_tile_params({"tileSrid": "EPSG:4326"}).tile_srid == 4326
+    assert parse_imagery_tile_params({"tileSrid": 3857}).tile_srid == 3857
+    assert parse_imagery_tile_params({"tileSrid": "EPSG:3857"}).tile_srid == 3857
+
+    white = parse_imagery_tile_params({"nodataColor": "#ffffff", "nodataTolerance": "12"})
+    assert white.nodata_color == "#FFFFFF"
+    assert white.nodata_tolerance == 12
+    mixed = parse_imagery_tile_params({"nodataColor": "#aBcD01"})
+    assert (mixed.nodata_color, mixed.nodata_tolerance) == ("#ABCD01", 5)
+    for blank in ("", "   "):
+        disabled = parse_imagery_tile_params({"nodataColor": blank})
+        assert (disabled.nodata_color, disabled.nodata_tolerance) == ("", 5)
+    assert parse_imagery_tile_params({"nodataTolerance": 0}).nodata_tolerance == 0
+    assert parse_imagery_tile_params({"nodataTolerance": 50}).nodata_tolerance == 50
+
+    snake = parse_imagery_tile_params(
+        {"tile_srid": "EPSG:4326", "nodata_color": "#abcdef", "nodata_tolerance": "7"}
+    )
+    assert snake.tile_srid == 4326
+    assert snake.nodata_color == "#ABCDEF"
+    assert snake.nodata_tolerance == 7
+
+
 @pytest.mark.parametrize(
     ("parser", "raw", "keyword"),
     [
@@ -163,6 +209,20 @@ def test_parse_new_imagery_params_defaults_and_aliases() -> None:
         (parse_imagery_tile_params, {"format": "geotiff"}, "format"),
         (parse_imagery_tile_params, {"outputPackage": "file"}, "outputPackage"),
         (parse_imagery_tile_params, {"resampling": "lanczos"}, "resampling"),
+        (parse_imagery_tile_params, {"tileSrid": 4490}, "tileSrid"),
+        (parse_imagery_tile_params, {"tileSrid": "EPSG:4490"}, "tileSrid"),
+        (parse_imagery_tile_params, {"tileSrid": "abc"}, "tileSrid"),
+        (parse_imagery_tile_params, {"tileSrid": True}, "tileSrid"),
+        (parse_imagery_tile_params, {"tileSrid": 0}, "tileSrid"),
+        (parse_imagery_tile_params, {"nodataColor": "black"}, "nodataColor"),
+        (parse_imagery_tile_params, {"nodataColor": "#000"}, "nodataColor"),
+        (parse_imagery_tile_params, {"nodataColor": "#GGGGGG"}, "nodataColor"),
+        (parse_imagery_tile_params, {"nodataColor": "#1234567"}, "nodataColor"),
+        (parse_imagery_tile_params, {"nodataColor": 123}, "nodataColor"),
+        (parse_imagery_tile_params, {"nodataTolerance": -1}, "nodataTolerance"),
+        (parse_imagery_tile_params, {"nodataTolerance": 51}, "nodataTolerance"),
+        (parse_imagery_tile_params, {"nodataTolerance": "x"}, "nodataTolerance"),
+        (parse_imagery_tile_params, {"nodataTolerance": True}, "nodataTolerance"),
         (parse_imagery_mosaic_params, {"outputFormat": "png"}, "outputFormat"),
         (parse_imagery_mosaic_params, {"nodata": "nan"}, "nodata"),
         (parse_imagery_clip_params, {}, "clipGeoJsonPath"),
@@ -217,6 +277,15 @@ def test_imagery_tiles_directory_uses_new_tool_identity(
     assert tile_files and len(tile_files) == summary["tileCount"]
     assert "metadata.json" not in result["files"]
     assert result["result"]["srid"] == 3857
+    assert summary["tileSrid"] == 3857
+    assert summary["projection"] == "EPSG:3857"
+    assert summary["merged"] is False
+    assert summary["inputCount"] == 1
+    assert summary["nodataApplied"] is False
+    assert summary["nodataColor"] == ""
+    assert summary["nodataTolerance"] == 5
+    assert result["result"]["tileSrid"] == 3857
+    assert result["meta"]["tileSrid"] == 3857
 
 
 def test_imagery_tiles_mbtiles_metadata_uses_new_generator(
@@ -246,6 +315,260 @@ def test_imagery_tiles_mbtiles_metadata_uses_new_generator(
     assert "toolbox_imagery_tiles" in metadata["description"]
     assert metadata["scheme"] == "tms"
     assert result["result"]["summary"]["primaryFile"] == "tiles.mbtiles"
+
+
+def test_imagery_tiles_merges_multiple_inputs_before_slicing(
+    gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "left.tif",
+        bounds=(116.0, 39.0, 116.5, 40.0),
+        color=(210, 120, 60),
+    )
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "right.tif",
+        bounds=(116.5, 39.0, 117.0, 40.0),
+        color=(80, 160, 220),
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_multi",
+        ["inputs/left.tif", "inputs/right.tif"],
+        minZoom=9,
+        maxZoom=9,
+        format="png",
+        outputPackage="directory",
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    summary = result["result"]["summary"]
+    assert summary["inputCount"] == 2
+    assert summary["merged"] is True
+    assert summary["tileSrid"] == 3857
+    assert summary["projection"] == "EPSG:3857"
+    assert summary["nodataApplied"] is False
+    assert result["result"]["tileSrid"] == 3857
+    assert result["result"]["srid"] == 3857
+    assert result["result"]["bbox"] == pytest.approx([116.0, 39.0, 117.0, 40.0], abs=1e-6)
+    assert result["meta"]["tileSrid"] == 3857
+
+    # 并集 bbox (116..117, 39..40) 在 Web Mercator z=9 覆盖 x 420..422、y 193..195。
+    expected_tiles = {
+        f"9/{tile_x}/{tile_y}.png" for tile_x in range(420, 423) for tile_y in range(193, 196)
+    }
+    tile_files = {name for name in result["files"] if _TILE_RE.match(name)}
+    assert tile_files == expected_tiles
+    assert len(tile_files) == summary["tileCount"] == 9
+    assert summary["tilesPerZoom"] == {"9": 9}
+    assert summary["minZoom"] == 9 and summary["maxZoom"] == 9
+
+    left = np.array([210, 120, 60], dtype=np.int16)
+    right = np.array([80, 160, 220], dtype=np.int16)
+    seen_left = seen_right = False
+    opaque_columns: set[int] = set()
+    for name in sorted(expected_tiles):
+        _, x_text, _ = name.split("/")
+        with Image.open(result["output_dir"] / name) as image:
+            tile = np.asarray(image.convert("RGBA"), dtype=np.int16)
+        opaque = tile[..., 3] >= 250
+        if not opaque.any():
+            continue
+        opaque_columns.add(int(x_text))
+        rgb = tile[..., :3][opaque]
+        seen_left = seen_left or bool((np.abs(rgb - left) <= 8).all(axis=1).any())
+        seen_right = seen_right or bool((np.abs(rgb - right) <= 8).all(axis=1).any())
+    assert seen_left, "合并切片结果应保留左侧影像颜色 (210, 120, 60)"
+    assert seen_right, "合并切片结果应保留右侧影像颜色 (80, 160, 220)"
+    assert {421, 422} <= opaque_columns
+
+
+def test_imagery_tiles_geodetic_4326_uses_two_columns_per_zoom(
+    gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    quadrants = np.empty((64, 64, 3), dtype=np.uint8)
+    quadrants[:32, :32] = (240, 40, 40)  # 西北
+    quadrants[:32, 32:] = (40, 200, 40)  # 东北
+    quadrants[32:, :32] = (40, 40, 220)  # 西南
+    quadrants[32:, 32:] = (240, 200, 40)  # 东南
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "world.tif",
+        bounds=(-179.0, -89.0, 179.0, 89.0),
+        array=quadrants,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_4326",
+        ["inputs/world.tif"],
+        minZoom=2,
+        maxZoom=2,
+        format="png",
+        outputPackage="directory",
+        tileSrid=4326,
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    # geodetic：z=2 为 2^(2+1)=8 列 × 2^2=4 行，y=0 在最北；每块跨度 180/2^2=45°。
+    expected_tiles = {f"2/{tile_x}/{tile_y}.png" for tile_x in range(8) for tile_y in range(4)}
+    tile_files = {name for name in result["files"] if _TILE_RE.match(name)}
+    assert tile_files == expected_tiles
+    summary = result["result"]["summary"]
+    assert summary["tileCount"] == 32
+    assert summary["tilesPerZoom"] == {"2": 32}
+    assert summary["minZoom"] == 2 and summary["maxZoom"] == 2
+    assert summary["projection"] == "EPSG:4326"
+    assert summary["tileSrid"] == 4326
+    assert summary["merged"] is False
+    assert summary["inputCount"] == 1
+    assert result["result"]["tileSrid"] == 4326
+    assert result["result"]["srid"] == 4326
+    assert result["result"]["bbox"] == pytest.approx([-179.0, -89.0, 179.0, 89.0], abs=1e-6)
+    assert result["meta"]["tileSrid"] == 4326
+
+    # 用四象限配色验证 geodetic 的行列方向：x 向东递增、y=0 在北。
+    centers = {
+        "2/3/1.png": (240, 40, 40),  # 西北
+        "2/4/1.png": (40, 200, 40),  # 东北
+        "2/3/2.png": (40, 40, 220),  # 西南
+        "2/4/2.png": (240, 200, 40),  # 东南
+    }
+    for name, expected_rgb in centers.items():
+        rgba = _tile_rgba(result["output_dir"] / name).astype(np.int16)
+        center = rgba[128, 128]
+        assert center[3] == 255, name
+        assert np.abs(center[:3] - np.array(expected_rgb)).max() <= 4, name
+
+
+def test_imagery_tiles_nodata_color_clears_border_only(gdal_bin_dir: Path, tmp_path: Path) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    array = _black_border_array()
+    # 影像内部放一块不与边界连通的纯黑区域（避开源中心与边界）：nearblack 只应清理
+    # 边界连通像素。
+    array[11:15, 11:15, :] = 0
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "border.tif",
+        bounds=(0.0, 0.0, 180.0, 90.0),
+        array=array,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_nodata",
+        ["inputs/border.tif"],
+        minZoom=0,
+        maxZoom=0,
+        format="png",
+        outputPackage="directory",
+        tileSrid=4326,
+        nodataColor="#000000",
+        nodataTolerance=5,
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    # geodetic z=0 为 2 列×1 行；bbox (0..180, 0..90) 只落在东侧 0/1/0。
+    assert result["files"] == ["0/1/0.png"]
+    summary = result["result"]["summary"]
+    assert summary["tileSrid"] == 4326
+    assert summary["projection"] == "EPSG:4326"
+    assert summary["merged"] is False
+    assert summary["inputCount"] == 1
+    assert summary["nodataApplied"] is True
+    assert summary["nodataColor"] == "#000000"
+    assert summary["nodataTolerance"] == 5
+    assert result["result"]["tileSrid"] == 4326
+    assert result["result"]["srid"] == 4326
+
+    rgba = _tile_rgba(result["output_dir"] / "0/1/0.png")
+    assert rgba.shape == (256, 256, 4)
+    # 与源左/上边框连通的近黑像素转为透明（角点与左上内缩点）。
+    assert rgba[0, 0, 3] == 0
+    assert rgba[3, 3, 3] == 0
+    # 源范围（lat 0..90）之外的瓦片下半部分同样透明。
+    assert rgba[200, 128, 3] == 0
+    # 源中心 (200, 100, 50) 保持不透明且 RGB 不变。
+    assert rgba[64, 128, 3] == 255
+    assert tuple(int(value) for value in rgba[64, 128, :3]) == (200, 100, 50)
+    # 内部同色黑块不透明、颜色不变，证明只清理边界连通区域。
+    assert rgba[96, 192, 3] == 255
+    assert tuple(int(value) for value in rgba[96, 192, :3]) == (0, 0, 0)
+
+
+def test_imagery_tiles_nodata_color_jpg_flattens_to_black_with_warning(
+    gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "border.tif",
+        bounds=(0.0, 0.0, 180.0, 90.0),
+        array=_black_border_array(),
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_nodata_jpg",
+        ["inputs/border.tif"],
+        minZoom=0,
+        maxZoom=0,
+        format="jpg",
+        outputPackage="directory",
+        tileSrid=4326,
+        nodataColor="#000000",
+        nodataTolerance=5,
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    assert result["files"] == ["0/1/0.jpg"]
+    summary = result["result"]["summary"]
+    assert summary["nodataApplied"] is True
+    assert summary["nodataColor"] == "#000000"
+    assert summary["nodataTolerance"] == 5
+    warnings = result["result"]["warnings"]
+    assert any(
+        ("透明" in item or "黑底" in item or "黑色背景" in item)
+        and ("jpg" in item.lower() or "jpeg" in item.lower())
+        for item in warnings
+    ), warnings
+
+    with Image.open(result["output_dir"] / "0/1/0.jpg") as image:
+        rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+    assert rgb.shape == (256, 256, 3)
+    # 透明区域在 JPG 中合成到黑色背景；源内部保持原色。
+    assert rgb[0, 0].max() <= 40
+    center = rgb[64, 128]
+    assert abs(int(center[0]) - 200) <= 25
+    assert abs(int(center[1]) - 100) <= 25
+    assert abs(int(center[2]) - 50) <= 25
+
+
+@pytest.mark.parametrize(
+    ("override", "keyword"),
+    [
+        ({"tileSrid": 4490}, "tileSrid"),
+        ({"nodataColor": "black"}, "nodataColor"),
+        ({"nodataTolerance": 51}, "nodataTolerance"),
+    ],
+)
+def test_imagery_tiles_handler_rejects_invalid_v113_params(
+    gdal_bin_dir: Path,
+    tmp_path: Path,
+    override: dict[str, Any],
+    keyword: str,
+) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(gdal_bin_dir, data_dir / "inputs" / "rgb.tif")
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_invalid",
+        ["inputs/rgb.tif"],
+        **override,
+    )
+    with pytest.raises(HandlerError, match=keyword):
+        _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
 
 
 # ----------------------------------------------------------------------

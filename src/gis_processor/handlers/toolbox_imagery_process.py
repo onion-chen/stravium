@@ -1,4 +1,8 @@
-"""``toolbox_imagery_process`` 算子：影像镶嵌、裁剪、去黑边与 Web Mercator XYZ 切片。
+"""``toolbox_imagery_process`` 算子：已废弃复合影像算子（仅历史任务重试兼容）。
+
+保留影像镶嵌、裁剪、去黑边与 XYZ 切片实现，供 ``toolbox_imagery_tiles`` 与旧复合算子
+（``operation=tile|mosaic|clip|nodata_clean``）复用；v1.13 起控制面仅保留
+``toolbox_imagery_tiles`` 等现行单职责工具，本模块的复合算子仅用于历史任务重试。
 
 参数（均为可选，camelCase 为主，兼容 snake_case 别名）：
 
@@ -11,6 +15,15 @@
   （仅接受 Polygon / MultiPolygon 几何，经 ``safe_param_path`` 校验）；
 * ``blackValue`` / ``blackTolerance``：``nodata_clean`` 的黑色判定值（默认 0）与容差（默认 0）。
 
+切片（``_run_tile``，由 ``toolbox_imagery_tiles`` 传入）扩展参数：
+
+* ``tileSrid``：切片坐标系，仅支持 ``3857``（Web Mercator，默认）或 ``4326``（WGS84
+  geodetic；zoom 0 为 2 列×1 行，zoom z 时 x∈[0, 2^(z+1)-1]、y∈[0, 2^z-1]，y=0 在北）；
+* ``nodataColor``（``#RRGGBB``，空串表示不启用）与 ``nodataTolerance``（0..50，默认 5）：
+  启用时在 8-bit RGB/RGBA 切片源上调用 ``nearblack -setalpha`` 把与边界连通的近似目标色
+  转为透明；JPG 不支持透明，透明区域按黑色合成并写 warning；
+* 多幅输入时先用 ``gdalbuildvrt -overwrite`` 合并为临时 VRT 再统一切片（单幅直接处理）。
+
 处理流程：
 
 1. 先做纯参数校验，再经 ``resolve_toolbox_job`` / ``expand_toolbox_inputs`` 准备输入；
@@ -21,7 +34,8 @@
      单源直接压缩转存；
    * ``clip``：校验并规范化裁剪 GeoJSON 后 ``gdalwarp -cutline -crop_to_cutline -dstalpha``；
    * ``nodata_clean``：``nearblack -setalpha`` 把与边界连通的黑色像素置为透明（仅 Byte RGB/RGBA）；
-   * ``tile``：优先 ``gdal2tiles --xyz --profile=mercator``，缺失时逐瓦片 ``gdalwarp`` 回退；
+   * ``tile``：优先 ``gdal2tiles --xyz --profile=mercator|geodetic``，缺失时逐瓦片
+     ``gdalwarp`` 回退；
      8-bit RGB/RGBA 之外的输入先转成 8-bit 渲染源，瓦片统一为 256×256 PNG（再经 Pillow 转
      webp/jpg），NoData/越界为透明；
 
@@ -59,6 +73,7 @@ from gis_processor.handlers.terrain_tiles import (
     TILE_SIZE,
     WEB_MERCATOR_HALF_WORLD,
     WEB_MERCATOR_WORLD,
+    TileRange,
     tile_range_for_bbox,
 )
 from gis_processor.handlers.toolbox_core import (
@@ -90,6 +105,7 @@ FORMATS: tuple[str, ...] = ("png", "webp", "jpg", "geotiff")
 PACKAGES: tuple[str, ...] = ("directory", "mbtiles", "zip", "file")
 RESAMPLINGS: tuple[str, ...] = ("nearest", "bilinear", "cubic", "average")
 RASTER_SUFFIXES: tuple[str, ...] = (".tif", ".tiff", ".img", ".jp2", ".vrt")
+TILE_SRIDS: tuple[int, ...] = (3857, 4326)
 
 DEFAULT_MIN_ZOOM = 0
 DEFAULT_MAX_ZOOM = 16
@@ -102,6 +118,9 @@ _IMAGE_EXTENSIONS = {"png": "png", "webp": "webp", "jpg": "jpg", "geotiff": "tif
 _FORMAT_ALIASES = {"jpeg": "jpg", "tif": "geotiff", "tiff": "geotiff"}
 _SINGLE_OUTPUT_HINTS = "mosaic / clip / nodata_clean 请使用 outputPackage=directory、file 或 zip"
 _FEATURE_TYPES = ("Polygon", "MultiPolygon")
+_BOUNDARY_EPS = 1e-9
+_TILE_PROFILES = {3857: "mercator", 4326: "geodetic"}
+_TILE_TARGET_SRS = {3857: "EPSG:3857", 4326: "EPSG:4326"}
 
 
 # ----------------------------------------------------------------------
@@ -122,6 +141,9 @@ class ImageryParams:
     clip_geojson_path: str | None = None
     black_value: int = 0
     black_tolerance: int = 0
+    tile_srid: int = 3857
+    nodata_color: str = ""
+    nodata_tolerance: int = 5
 
 
 def _first_param(params: Mapping[str, Any], *names: str) -> Any:
@@ -292,8 +314,13 @@ def plan_imagery_zooms(
     min_zoom: int,
     max_zoom: int,
     max_tiles: int,
+    tile_srid: int = 3857,
 ) -> ImageryZoomPlan:
-    """规划实际生成的缩放级别：总瓦片数超过 ``max_tiles`` 时逐级降低 ``max_zoom``。"""
+    """规划实际生成的缩放级别：总瓦片数超过 ``max_tiles`` 时逐级降低 ``max_zoom``。
+
+    ``tile_srid=3857`` 按 Web Mercator XYZ 网格计算，``tile_srid=4326`` 按 WGS84
+    geodetic 网格计算（zoom 0 为 2 列×1 行，zoom z 为 2^(z+1) 列×2^z 行）。
+    """
 
     if not isinstance(max_tiles, bool) and isinstance(max_tiles, int) and max_tiles >= 1:
         pass
@@ -301,8 +328,11 @@ def plan_imagery_zooms(
         raise ValueError(f"max_tiles 必须是正整数: {max_tiles!r}")
     if min_zoom < 0 or max_zoom > MAX_ZOOM or min_zoom > max_zoom:
         raise ValueError(f"非法缩放范围: minZoom={min_zoom}, maxZoom={max_zoom}")
+    if tile_srid not in TILE_SRIDS:
+        raise ValueError(f"不支持的 tile_srid: {tile_srid!r}（仅支持 3857 或 4326）")
     counts: dict[int, int] = {
-        zoom: tile_range_for_bbox(bbox, zoom).count for zoom in range(min_zoom, max_zoom + 1)
+        zoom: _tile_range_for_srid(bbox, zoom, tile_srid).count
+        for zoom in range(min_zoom, max_zoom + 1)
     }
     total = sum(counts.values())
     effective_max = max_zoom
@@ -332,6 +362,54 @@ def plan_imagery_zooms(
         tiles_per_zoom=counts,
         warnings=tuple(warnings),
     )
+
+
+def geodetic_tile_range_for_bbox(bbox: tuple[float, float, float, float], zoom: int) -> TileRange:
+    """计算与 WGS84 ``bbox`` 相交的 EPSG:4326 geodetic XYZ 瓦片范围。
+
+    与 ``gdal2tiles --profile=geodetic --xyz`` / Cesium ``GeographicTilingScheme`` 一致：
+    zoom 0 为 2 列×1 行（每瓦片 180°×180°）；zoom z 时 x∈[0, 2^(z+1)-1]、
+    y∈[0, 2^z-1]（y=0 在北），瓦片经纬跨度均为 ``180/2^z`` 度。
+    """
+
+    if isinstance(zoom, bool) or not isinstance(zoom, int) or zoom < 0 or zoom > MAX_ZOOM:
+        raise ValueError(f"非法缩放级别: {zoom!r}")
+    try:
+        min_lon, min_lat, max_lon, max_lat = (float(value) for value in bbox)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("bbox 必须是 4 个数值 [minLng, minLat, maxLng, maxLat]") from exc
+    if not all(math.isfinite(value) for value in (min_lon, min_lat, max_lon, max_lat)):
+        raise ValueError("bbox 含非有限数值，无法计算瓦片范围")
+    if min_lon > max_lon or min_lat > max_lat:
+        raise ValueError(f"bbox 最小值大于最大值: {bbox!r}")
+    min_lon = max(-180.0, min(180.0, min_lon))
+    max_lon = max(-180.0, min(180.0, max_lon))
+    min_lat = max(-90.0, min(90.0, min_lat))
+    max_lat = max(-90.0, min(90.0, max_lat))
+    x_limit = 1 << (zoom + 1)
+    y_limit = 1 << zoom
+    span = 180.0 / float(y_limit)
+    x_min = math.floor((min_lon + 180.0) / span + _BOUNDARY_EPS)
+    x_max = math.ceil((max_lon + 180.0) / span - _BOUNDARY_EPS) - 1
+    y_min = math.floor((90.0 - max_lat) / span + _BOUNDARY_EPS)
+    y_max = math.ceil((90.0 - min_lat) / span - _BOUNDARY_EPS) - 1
+    x_min = min(x_limit - 1, max(0, int(x_min)))
+    x_max = min(x_limit - 1, max(x_min, int(x_max)))
+    y_min = min(y_limit - 1, max(0, int(y_min)))
+    y_max = min(y_limit - 1, max(y_min, int(y_max)))
+    return TileRange(zoom=zoom, x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max)
+
+
+def _tile_range_for_srid(
+    bbox: tuple[float, float, float, float], zoom: int, tile_srid: int
+) -> TileRange:
+    """按切片坐标系选择 XYZ 瓦片范围计算（3857 Web Mercator / 4326 geodetic）。"""
+
+    if tile_srid == 4326:
+        return geodetic_tile_range_for_bbox(bbox, zoom)
+    if tile_srid == 3857:
+        return tile_range_for_bbox(bbox, zoom)
+    raise ValueError(f"不支持的 tile_srid: {tile_srid!r}（仅支持 3857 或 4326）")
 
 
 # ----------------------------------------------------------------------
@@ -730,6 +808,23 @@ def _tile_extent_mercator(zoom: int, tile_x: int, tile_y: int) -> tuple[float, f
     return (min_x, min_y, max_x, max_y)
 
 
+def _tile_extent_geodetic(zoom: int, tile_x: int, tile_y: int) -> tuple[float, float, float, float]:
+    """返回 geodetic XYZ 瓦片对应的 EPSG:4326 范围 ``(minx, miny, maxx, maxy)``（度）。"""
+
+    span = 180.0 / float(1 << zoom)
+    min_x = -180.0 + tile_x * span
+    max_x = min_x + span
+    max_y = 90.0 - tile_y * span
+    min_y = max_y - span
+    return (min_x, min_y, max_x, max_y)
+
+
+def _check_tile_srid(tile_srid: int) -> int:
+    if tile_srid not in TILE_SRIDS:
+        raise HandlerError(f"不支持的切片坐标系 tileSrid={tile_srid!r}，仅支持 3857 或 4326")
+    return tile_srid
+
+
 def _generate_tiles_gdalwarp(
     ctx: JobContext,
     *,
@@ -741,15 +836,20 @@ def _generate_tiles_gdalwarp(
     resampling: str,
     bbox: tuple[float, float, float, float],
     only_missing: bool = False,
+    tile_srid: int = 3857,
 ) -> dict[int, int]:
     """逐瓦片 ``gdalwarp`` 回退（缺少 gdal2tiles 或补齐其遗漏瓦片时使用）。
 
     ``only_missing=True`` 时跳过磁盘上已存在的瓦片，用于补齐 gdal2tiles 在小范围
     数据/低缩放级别下未写出的瓦片。
+    ``tile_srid=3857`` 输出 Web Mercator XYZ 瓦片（米），``tile_srid=4326`` 输出
+    WGS84 geodetic XYZ 瓦片（度，zoom 0 为 2 列×1 行）。
     """
 
+    tile_srid = _check_tile_srid(tile_srid)
     ext = _IMAGE_EXTENSIONS[image_format]
     gdal_res = gdal_resampling(resampling)
+    target_srs = _TILE_TARGET_SRS[tile_srid]
     tmp_dir = work_dir / "warp_tmp"
     if tmp_dir.exists():
         shutil.rmtree(tmp_dir)
@@ -758,16 +858,19 @@ def _generate_tiles_gdalwarp(
     total = plan.tile_count
     processed = 0
     for zoom in range(plan.min_zoom, plan.max_zoom + 1):
-        tile_range = tile_range_for_bbox(bbox, zoom)
+        tile_range = _tile_range_for_srid(bbox, zoom, tile_srid)
         for tile_x, tile_y in tile_range.iter_tiles():
             ctx.check_cancelled()
-            min_x, min_y, max_x, max_y = _tile_extent_mercator(zoom, tile_x, tile_y)
+            if tile_srid == 4326:
+                min_x, min_y, max_x, max_y = _tile_extent_geodetic(zoom, tile_x, tile_y)
+            else:
+                min_x, min_y, max_x, max_y = _tile_extent_mercator(zoom, tile_x, tile_y)
             tmp_png = tmp_dir / f"{zoom}_{tile_x}_{tile_y}.png"
             command = [
                 "gdalwarp",
                 "-overwrite",
                 "-t_srs",
-                "EPSG:3857",
+                target_srs,
                 "-te",
                 f"{min_x:.12f}",
                 f"{min_y:.12f}",
@@ -818,16 +921,21 @@ def _generate_tiles_gdal2tiles(
     image_format: str,
     resampling: str,
     allowed_tiles: set[tuple[int, int, int]],
+    tile_srid: int = 3857,
 ) -> dict[int, int]:
     """调用 ``gdal2tiles`` 生成 XYZ PNG 瓦片，再按需经 Pillow 转为 webp/jpg。
 
     只接收规划范围内的瓦片（``allowed_tiles`` 为 ``(z, x, y)`` 集合），多余的瓦片会被
     忽略；遗漏的瓦片由调用方用 ``gdalwarp`` 补齐（gdal2tiles 对小于单个像元的数据范围
     在低缩放级别下可能不输出任何瓦片）。
+    ``tile_srid=3857`` 使用 ``--profile=mercator``；``tile_srid=4326`` 使用
+    ``--profile=geodetic``（x 上限为 ``2^(z+1)``、y 上限为 ``2^z``）。
     """
 
+    tile_srid = _check_tile_srid(tile_srid)
     ext = _IMAGE_EXTENSIONS[image_format]
     gdal_res = gdal_resampling(resampling)
+    profile = _TILE_PROFILES[tile_srid]
     raw_root = work_dir / "gdal2tiles_raw"
     if raw_root.exists():
         shutil.rmtree(raw_root)
@@ -835,7 +943,7 @@ def _generate_tiles_gdal2tiles(
     command = [
         tool,
         "--xyz",
-        "--profile=mercator",
+        f"--profile={profile}",
         f"--resampling={gdal_res}",
         f"--zoom={plan.min_zoom}-{plan.max_zoom}",
         f"--tilesize={TILE_SIZE}",
@@ -870,8 +978,9 @@ def _generate_tiles_gdal2tiles(
             continue
         tile_x = int(x_text)
         tile_y = int(y_text[:-4])
-        limit = 1 << zoom
-        if not (0 <= tile_x < limit and 0 <= tile_y < limit):
+        x_limit = (1 << (zoom + 1)) if tile_srid == 4326 else (1 << zoom)
+        y_limit = 1 << zoom
+        if not (0 <= tile_x < x_limit and 0 <= tile_y < y_limit):
             continue
         if (zoom, tile_x, tile_y) not in allowed_tiles:
             continue
@@ -886,6 +995,136 @@ def _generate_tiles_gdal2tiles(
             _pillow_convert_png(path, target, image_format)
         counts[zoom] = counts.get(zoom, 0) + 1
     return counts
+
+
+# ----------------------------------------------------------------------
+# 切片输入准备（多输入 VRT / 按颜色去边）
+# ----------------------------------------------------------------------
+
+
+def _prepare_tile_input(ctx: JobContext, files: Sequence[Path], work_dir: Path) -> Path:
+    """返回切片输入：单幅直接使用原文件；多幅先 ``gdalbuildvrt`` 合并为临时 VRT。
+
+    VRT 仅合并而不重投影（保持输入顺序），后续 ``probe_raster`` 与切片均作用于合并后的
+    VRT；合并失败或未生成有效文件时抛出中文 :class:`HandlerError`。
+    """
+
+    if len(files) == 1:
+        return files[0]
+    merged_vrt = work_dir / "merged.vrt"
+    if merged_vrt.exists():
+        merged_vrt.unlink()
+    command = [
+        "gdalbuildvrt",
+        "-overwrite",
+        str(merged_vrt),
+        *[str(path) for path in files],
+    ]
+    try:
+        ctx.run_gdal(command, extra_env=GDAL_ENV)
+    except (GdalCommandError, GdalNotFoundError) as exc:
+        raise HandlerError(f"多幅影像合并（gdalbuildvrt）失败，无法生成切片源: {exc}") from exc
+    if not merged_vrt.is_file() or merged_vrt.stat().st_size <= 0:
+        raise HandlerError("多幅影像合并（gdalbuildvrt）未生成有效的 VRT 文件")
+    _LOGGER.info("toolbox_imagery.merged_vrt", sources=len(files), vrt=merged_vrt.name)
+    return merged_vrt
+
+
+def _parse_hex_color(value: str) -> tuple[int, int, int]:
+    """把已校验的 ``#RRGGBB`` 颜色转换为 ``(r, g, b)``。"""
+
+    text = value.lstrip("#")
+    return (int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16))
+
+
+def _ensure_nearblack_source(
+    ctx: JobContext,
+    tile_source: Path,
+    *,
+    source_probe: RasterProbe,
+    work_dir: Path,
+    warnings: list[str],
+) -> Path:
+    """确保 nearblack 输入为 8-bit 3/4 波段 RGB/RGBA 源。
+
+    ``_prepare_tile_source`` 会让 Byte 的 2 波段灰度+Alpha 源原样通过；此时按
+    ``_render_band_selection`` 规则用 ``gdal_translate`` 扩展为 RGBA 后再去边。
+    """
+
+    if tile_source == source_probe.path:
+        render_probe = source_probe
+    else:
+        render_probe = probe_raster(ctx, tile_source, label="8-bit 切片渲染源")
+    if render_probe.band_count in (3, 4):
+        return tile_source
+    selection, notes = _render_band_selection(render_probe)
+    warnings.extend(notes)
+    target = work_dir / "nodata_rgb_source.tif"
+    if target.exists():
+        target.unlink()
+    command = ["gdal_translate", "-of", "GTiff", "-ot", "Byte"]
+    for band in selection:
+        command.extend(["-b", str(band)])
+    command.extend(
+        [
+            "-colorinterp",
+            "red,green,blue,alpha" if len(selection) == 4 else "red,green,blue",
+            "-co",
+            "COMPRESS=DEFLATE",
+            "-co",
+            "TILED=YES",
+            str(tile_source),
+            str(target),
+        ]
+    )
+    ctx.run_gdal(command, extra_env=GDAL_ENV)
+    if not target.is_file() or target.stat().st_size <= 0:
+        raise HandlerError("生成去黑边所需 8-bit RGB/RGBA 源失败（gdal_translate 输出为空）")
+    return target
+
+
+def _apply_nodata_color(
+    ctx: JobContext,
+    tile_source: Path,
+    *,
+    source_probe: RasterProbe,
+    params: ImageryParams,
+    work_dir: Path,
+    warnings: list[str],
+) -> Path:
+    """按 ``nodataColor``/``nodataTolerance`` 调用 nearblack 将边界连通目标色转为透明。"""
+
+    nearblack_source = _ensure_nearblack_source(
+        ctx,
+        tile_source,
+        source_probe=source_probe,
+        work_dir=work_dir,
+        warnings=warnings,
+    )
+    red, green, blue = _parse_hex_color(params.nodata_color)
+    target = work_dir / "nodata_tile_source.tif"
+    if target.exists():
+        target.unlink()
+    command = [
+        "nearblack",
+        "-of",
+        "GTiff",
+        "-nb",
+        "0",
+        "-near",
+        str(params.nodata_tolerance),
+        "-color",
+        f"{red},{green},{blue}",
+        "-setalpha",
+        *translate_geotiff_options(),
+        "-o",
+        str(target),
+        str(nearblack_source),
+    ]
+    ctx.run_gdal(command, extra_env=GDAL_ENV)
+    if not target.is_file() or target.stat().st_size <= 0:
+        raise HandlerError("按颜色去边（nearblack）未生成有效结果")
+    return target
 
 
 # ----------------------------------------------------------------------
@@ -940,7 +1179,19 @@ class ToolboxImageryProcessHandler(JobHandler):
         files: Sequence[Path],
         warnings: list[str],
     ) -> DatasetUpdate:
-        probe = probe_raster(ctx, files[0], label="影像栅格")
+        tile_srid = _check_tile_srid(params.tile_srid)
+        nodata_color = params.nodata_color
+        nodata_tolerance = params.nodata_tolerance
+        work_dir = ctx.scratch_dir / "imagery_tiles"
+        if work_dir.exists():
+            shutil.rmtree(work_dir)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        ctx.check_cancelled()
+
+        merged = len(files) > 1
+        source_path = _prepare_tile_input(ctx, files, work_dir)
+        ctx.report_progress(8)
+        probe = probe_raster(ctx, source_path, label="影像栅格")
         warnings.extend(probe.warnings)
         bbox = probe.bbox
         assert bbox is not None  # probe_raster 已校验
@@ -951,17 +1202,25 @@ class ToolboxImageryProcessHandler(JobHandler):
             min_zoom=params.min_zoom,
             max_zoom=params.max_zoom,
             max_tiles=int(ctx.settings.max_terrain_tiles),
+            tile_srid=tile_srid,
         )
         warnings.extend(plan.warnings)
         for message in plan.warnings:
             _LOGGER.warning("toolbox_imagery.zoom_warning", jobId=tb.job_id, message=message)
         ctx.check_cancelled()
 
-        work_dir = ctx.scratch_dir / "imagery_tiles"
-        if work_dir.exists():
-            shutil.rmtree(work_dir)
-        work_dir.mkdir(parents=True, exist_ok=True)
-        tile_source = _prepare_tile_source(ctx, files[0], probe, work_dir, warnings)
+        tile_source = _prepare_tile_source(ctx, source_path, probe, work_dir, warnings)
+        if nodata_color:
+            tile_source = _apply_nodata_color(
+                ctx,
+                tile_source,
+                source_probe=probe,
+                params=params,
+                work_dir=work_dir,
+                warnings=warnings,
+            )
+            if params.image_format == "jpg":
+                warnings.append("输出格式 jpg 不支持透明通道，去黑边产生的透明区域将按黑色合成")
         ctx.report_progress(20)
 
         image_format = params.image_format
@@ -977,7 +1236,7 @@ class ToolboxImageryProcessHandler(JobHandler):
 
         planned_tiles: set[tuple[int, int, int]] = set()
         for zoom in range(plan.min_zoom, plan.max_zoom + 1):
-            for tile_x, tile_y in tile_range_for_bbox(bbox, zoom).iter_tiles():
+            for tile_x, tile_y in _tile_range_for_srid(bbox, zoom, tile_srid).iter_tiles():
                 planned_tiles.add((zoom, tile_x, tile_y))
 
         tiles_per_zoom: dict[int, int] = {}
@@ -995,6 +1254,7 @@ class ToolboxImageryProcessHandler(JobHandler):
                     image_format=image_format,
                     resampling=params.resampling,
                     allowed_tiles=planned_tiles,
+                    tile_srid=tile_srid,
                 )
             except (GdalCommandError, GdalNotFoundError) as exc:
                 warnings.append(f"gdal2tiles 执行失败，已回退为逐瓦片 gdalwarp 生成瓦片: {exc}")
@@ -1026,6 +1286,7 @@ class ToolboxImageryProcessHandler(JobHandler):
                     resampling=params.resampling,
                     bbox=bbox,
                     only_missing=True,
+                    tile_srid=tile_srid,
                 )
                 fallback_tiles = sum(filled.values())
                 for zoom, count in filled.items():
@@ -1040,6 +1301,7 @@ class ToolboxImageryProcessHandler(JobHandler):
                 image_format=image_format,
                 resampling=params.resampling,
                 bbox=bbox,
+                tile_srid=tile_srid,
             )
             fallback_tiles = sum(tiles_per_zoom.values())
         if gdal2tiles_tiles > 0 and fallback_tiles > 0:
@@ -1077,6 +1339,7 @@ class ToolboxImageryProcessHandler(JobHandler):
         summary: dict[str, Any] = {
             "operation": "tile",
             "inputCount": len(files),
+            "merged": merged,
             "format": image_format,
             "outputFormat": ext,
             "outputPackage": params.output_package,
@@ -1089,7 +1352,8 @@ class ToolboxImageryProcessHandler(JobHandler):
             "tilesPerZoom": {str(zoom): count for zoom, count in tiles_per_zoom.items()},
             "tileSize": TILE_SIZE,
             "tileScheme": "xyz",
-            "projection": "EPSG:3857",
+            "tileSrid": tile_srid,
+            "projection": f"EPSG:{tile_srid}",
             "tileUrlTemplate": tile_template,
             "engine": engine,
             "usedGdal2tiles": gdal2tiles_tiles > 0,
@@ -1097,8 +1361,11 @@ class ToolboxImageryProcessHandler(JobHandler):
             "gdal2tilesTileCount": gdal2tiles_tiles,
             "fallbackTileCount": fallback_tiles,
             "sourceSrid": probe.srid,
-            "srid": 3857,
+            "srid": tile_srid,
             "bbox": [float(value) for value in bbox],
+            "nodataColor": nodata_color,
+            "nodataTolerance": nodata_tolerance,
+            "nodataApplied": bool(nodata_color),
             "georeferenced": True,
         }
 
@@ -1123,13 +1390,15 @@ class ToolboxImageryProcessHandler(JobHandler):
                 "type": "baselayer",
                 "version": "1.0.0",
                 "description": (
-                    f"XYZ imagery tiles ({image_format}, EPSG:3857) generated by "
+                    f"XYZ imagery tiles ({image_format}, EPSG:{tile_srid}) generated by "
                     f"gis-processor {tb.tool_type}; stored as TMS rows per MBTiles spec."
                 ),
                 "generator": tb.tool_type,
                 "tileSize": str(TILE_SIZE),
                 "scheme": "tms",
                 "tileFormat": image_format,
+                "tileSrid": str(tile_srid),
+                "srid": str(tile_srid),
                 "tileCount": str(tile_count),
                 "tilesPerZoom": json.dumps(
                     {str(zoom): count for zoom, count in tiles_per_zoom.items()}
@@ -1144,6 +1413,7 @@ class ToolboxImageryProcessHandler(JobHandler):
                 metadata=metadata_rows,
                 tile_extension=ext,
                 source_scheme="xyz",
+                tile_grid="geographic" if tile_srid == 4326 else "square",
             )
             if stats.tile_count != tile_count:
                 raise HandlerError(
@@ -1177,9 +1447,10 @@ class ToolboxImageryProcessHandler(JobHandler):
             tb,
             summary=summary,
             bbox=bbox,
-            srid=3857,
+            srid=tile_srid,
             warnings=list(dict.fromkeys(warnings)),
             primary_file=primary,
+            result_extra={"tileSrid": tile_srid},
         )
 
     # ---- mosaic / clip / nodata_clean ----
@@ -1475,10 +1746,12 @@ __all__ = [
     "PACKAGES",
     "RASTER_SUFFIXES",
     "RESAMPLINGS",
+    "TILE_SRIDS",
     "ClipMaskInfo",
     "ImageryParams",
     "ImageryZoomPlan",
     "ToolboxImageryProcessHandler",
+    "geodetic_tile_range_for_bbox",
     "parse_imagery_params",
     "plan_imagery_zooms",
     "validate_clip_geojson",

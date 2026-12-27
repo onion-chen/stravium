@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from support import FakeStorage, InMemoryRepository, make_settings
 
+from gis_processor.handlers import build_default_registry
 from gis_processor.handlers.base import GdalRunner, HandlerError, JobContext
 from gis_processor.handlers.toolbox_core import (
     TOOLBOX_ACTIVE_JOB_TYPES,
@@ -101,10 +102,40 @@ def _write_outputs(output_dir: Path, files: dict[str, bytes | str]) -> None:
 def test_models_job_types_cover_all_toolbox_tools() -> None:
     for name in TOOLBOX_JOB_TYPES:
         assert JobType(name).value == name
-    assert len(TOOLBOX_ACTIVE_JOB_TYPES) == 20
-    assert len(TOOLBOX_LEGACY_JOB_TYPES) == 3
+    # v1.13：控制面目录收敛为 6 组 17 个现行工具 + 6 个历史重试兜底工具。
+    assert len(TOOLBOX_ACTIVE_JOB_TYPES) == 17
+    assert len(TOOLBOX_LEGACY_JOB_TYPES) == 6
     assert len(TOOLBOX_JOB_TYPES) == 23
     assert set(TOOLBOX_ACTIVE_JOB_TYPES).isdisjoint(TOOLBOX_LEGACY_JOB_TYPES)
+    assert set(TOOLBOX_JOB_TYPES) == set(TOOLBOX_ACTIVE_JOB_TYPES) | set(TOOLBOX_LEGACY_JOB_TYPES)
+
+
+def test_retired_imagery_tools_are_legacy_only_and_still_registered() -> None:
+    retired = {
+        "toolbox_imagery_mosaic",
+        "toolbox_imagery_clip",
+        "toolbox_imagery_nodata",
+    }
+    # 三个旧影像工具已从现行目录下线，仅作为历史任务重试兜底保留。
+    assert retired.isdisjoint(TOOLBOX_ACTIVE_JOB_TYPES)
+    assert "toolbox_imagery_tiles" in TOOLBOX_ACTIVE_JOB_TYPES
+    assert set(TOOLBOX_LEGACY_JOB_TYPES) == {
+        "toolbox_imagery_process",
+        "toolbox_imagery_mosaic",
+        "toolbox_imagery_clip",
+        "toolbox_imagery_nodata",
+        "toolbox_3dtiles_process",
+        "toolbox_format_reproject",
+    }
+    assert retired <= set(TOOLBOX_LEGACY_JOB_TYPES)
+
+    registry = build_default_registry()
+    job_types = set(registry.job_types())
+    assert len(job_types) == 41
+    assert set(TOOLBOX_JOB_TYPES) <= job_types
+    assert set(TOOLBOX_LEGACY_JOB_TYPES) <= job_types
+    # 废弃 Handler 仍在默认注册表内，历史任务重试可执行。
+    assert retired <= job_types
 
 
 def test_resolve_toolbox_job_parses_workspace_and_tool_params(
