@@ -4,12 +4,11 @@ import {
   NAlert,
   NButton,
   NColorPicker,
-  NDrawer,
-  NDrawerContent,
   NEmpty,
   NIcon,
   NInput,
   NInputNumber,
+  NModal,
   NRadio,
   NRadioGroup,
   NSelect,
@@ -17,7 +16,13 @@ import {
   NTag,
   type SelectOption,
 } from 'naive-ui'
-import { CloseOutline, FolderOpenOutline } from '@vicons/ionicons5'
+import {
+  ArrowBackOutline,
+  ArrowForwardOutline,
+  CheckmarkOutline,
+  CloseOutline,
+  FolderOpenOutline,
+} from '@vicons/ionicons5'
 import { listDatasets } from '@/api/datasets'
 import { createToolboxJob } from '@/api/toolbox'
 import CrsSelect from '@/components/CrsSelect.vue'
@@ -58,6 +63,36 @@ const emit = defineEmits<{
   (e: 'update:show', value: boolean): void
   (e: 'submitted', job: ToolboxJob): void
 }>()
+
+/* --------------------------------- 步骤定义 --------------------------------- */
+
+interface WizardStepDef {
+  index: number
+  title: string
+  short: string
+  description: string
+}
+
+const WIZARD_STEPS: WizardStepDef[] = [
+  { index: 1, title: '选择输入', short: '选输入', description: '选文件或平台数据集' },
+  { index: 2, title: '处理参数', short: '设参数', description: '按需调整工具参数' },
+  { index: 3, title: '输出与命名', short: '定输出', description: '任务名称与存放位置' },
+  { index: 4, title: '确认提交', short: '确认', description: '核对信息后开始处理' },
+]
+
+const currentStep = ref(1)
+
+const wizardSteps = computed(() =>
+  WIZARD_STEPS.map((item) => ({
+    ...item,
+    state:
+      item.index < currentStep.value
+        ? 'done'
+        : item.index === currentStep.value
+          ? 'current'
+          : 'upcoming',
+  })),
+)
 
 /* --------------------------------- 表单状态 --------------------------------- */
 
@@ -105,12 +140,11 @@ const datasetsLoaded = ref(false)
 const datasetOptions = computed(() => {
   const toolType = props.tool?.toolType ?? ''
   const allowed = toolboxDatasetCategories(toolType)
-  const kind = String(paramValues.dataKind ?? 'vector')
   return datasets.value
     .filter((ds) => {
       if (toolType === 'toolbox_format_convert') {
-        // 格式转换按数据类型匹配：矢量→矢量数据集，栅格→栅格数据集。
-        return ds.category === (kind === 'raster' ? 'imagery' : 'vector')
+        // 第 1 步同时展示已就绪的矢量和栅格数据集；选中后自动同步数据类型与目标格式。
+        return ds.category === 'vector' || ds.category === 'imagery'
       }
       if (allowed.length === 0) return true
       return allowed.includes(ds.category)
@@ -120,6 +154,12 @@ const datasetOptions = computed(() => {
       value: ds.id,
     }))
 })
+
+const selectedDataset = computed(() =>
+  selectedDatasetId.value == null
+    ? null
+    : (datasets.value.find((ds) => ds.id === selectedDatasetId.value) ?? null),
+)
 
 function alignFormatConvertKindToDataset(dataset: GisDataset | undefined): void {
   if (!dataset || props.tool?.toolType !== 'toolbox_format_convert') return
@@ -211,6 +251,10 @@ function optionsFor(field: ToolboxParamField): SelectOption[] {
   return toolboxParamOptions(field, paramValues) as SelectOption[]
 }
 
+function isWideField(field: ToolboxParamField): boolean {
+  return field.control === 'switch' || field.control === 'file' || field.control === 'crs'
+}
+
 function setParamValue(field: ToolboxParamField, value: unknown): void {
   if (field.control === 'switch') {
     paramValues[field.key] = Boolean(value)
@@ -228,7 +272,74 @@ function setParamValue(field: ToolboxParamField, value: unknown): void {
   }
 }
 
-/* --------------------------------- 校验与提交 -------------------------------- */
+/* --------------------------------- 确认页摘要 -------------------------------- */
+
+interface ParamSummaryItem {
+  key: string
+  label: string
+  display: string
+  color?: string
+}
+
+const paramSummaryItems = computed<ParamSummaryItem[]>(() =>
+  visibleFields.value.map((field) => {
+    const raw = paramValues[field.key]
+    if (field.control === 'switch') {
+      return {
+        key: field.key,
+        label: field.label,
+        display: raw ? '开启' : '关闭',
+      }
+    }
+    const empty = raw == null || (typeof raw === 'string' && raw.trim() === '')
+    if (empty) {
+      return {
+        key: field.key,
+        label: field.label,
+        display: field.optional ? '未填写（沿用默认）' : '未填写',
+      }
+    }
+    if (field.control === 'select') {
+      const matched = toolboxParamOptions(field, paramValues).find(
+        (opt) => String(opt.value) === String(raw),
+      )
+      return {
+        key: field.key,
+        label: field.label,
+        display: matched ? matched.label : String(raw),
+      }
+    }
+    if (field.control === 'color') {
+      const hex = String(raw).toUpperCase()
+      return {
+        key: field.key,
+        label: field.label,
+        display: hex,
+        color: hex,
+      }
+    }
+    if (field.control === 'crs') {
+      return {
+        key: field.key,
+        label: field.label,
+        display: `EPSG:${raw}`,
+      }
+    }
+    return {
+      key: field.key,
+      label: field.label,
+      display: String(raw).trim(),
+    }
+  }),
+)
+
+const displayTaskName = computed(() => {
+  const trimmed = taskName.value.trim()
+  if (trimmed) return trimmed
+  return props.tool ? `${props.tool.name}（默认）` : '沿用工具名称'
+})
+
+/* --------------------------------- 分步校验与跳转 ------------------------------ */
 
 function validateParamField(
   field: ToolboxParamField,
@@ -253,6 +364,108 @@ function validateParamField(
   }
   return field.validate ? field.validate(raw, values) : null
 }
+
+function validateStep1(): boolean {
+  delete fieldErrors.inputs
+  const tool = props.tool
+  if (!tool) return false
+  if (inputMode.value === 'workspace') {
+    if (selectedInputs.value.length === 0) {
+      fieldErrors.inputs = '请先选择数据目录里的输入文件或文件夹'
+      return false
+    }
+    if (!tool.supportsMultiInput && selectedInputs.value.length > 1) {
+      fieldErrors.inputs = '当前工具一次只能选择一个输入项'
+      return false
+    }
+    return true
+  }
+  if (selectedDatasetId.value == null) {
+    fieldErrors.inputs = '请选择一个平台数据集'
+    return false
+  }
+  return true
+}
+
+function validateStep2(): boolean {
+  for (const field of allFields.value) {
+    delete fieldErrors[field.key]
+  }
+  let valid = true
+  for (const field of visibleFields.value) {
+    let messageText = validateParamField(field, paramValues[field.key], paramValues)
+    if (!messageText && field.control === 'crs') {
+      const instance = Array.isArray(crsSelectRef.value)
+        ? crsSelectRef.value[0]
+        : crsSelectRef.value
+      const state = instance?.getState()
+      if (state && !state.valid) {
+        messageText = '请输入 2000–100000 之间的坐标系编号，或切回选择标准坐标系'
+      }
+    }
+    if (messageText) {
+      fieldErrors[field.key] = messageText
+      valid = false
+    }
+  }
+  return valid
+}
+
+function validateStep3(): boolean {
+  delete fieldErrors.taskName
+  delete fieldErrors.outputSubdir
+  let valid = true
+  const taskNameError = validateToolboxTaskName(taskName.value)
+  if (taskNameError) {
+    fieldErrors.taskName = taskNameError
+    valid = false
+  }
+  const subdirError = validateToolboxOutputSubdir(outputSubdir.value)
+  if (subdirError) {
+    fieldErrors.outputSubdir = subdirError
+    valid = false
+  }
+  return valid
+}
+
+function validateStep(step: number): boolean {
+  if (step === 1) return validateStep1()
+  if (step === 2) return validateStep2()
+  if (step === 3) return validateStep3()
+  return true
+}
+
+function goPrev(): void {
+  if (submitting.value || currentStep.value <= 1) return
+  submitError.value = ''
+  currentStep.value -= 1
+}
+
+function goNext(): void {
+  if (submitting.value || currentStep.value >= 4) return
+  submitError.value = ''
+  if (!validateStep(currentStep.value)) return
+  currentStep.value += 1
+}
+
+function goToStep(target: number): void {
+  if (submitting.value || target === currentStep.value || target < 1 || target > 4) return
+  submitError.value = ''
+  if (target < currentStep.value) {
+    currentStep.value = target
+    return
+  }
+  // 向前跳步时依次校验前置步骤
+  for (let s = currentStep.value; s < target; s += 1) {
+    if (!validateStep(s)) {
+      currentStep.value = s
+      return
+    }
+  }
+  currentStep.value = target
+}
+
+/* --------------------------------- 提交任务 --------------------------------- */
 
 function buildParams(): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -286,53 +499,20 @@ async function handleSubmit(): Promise<void> {
   const tool = props.tool
   if (!tool || submitting.value) return
   submitError.value = ''
-  clearFieldErrors()
-  let valid = true
 
-  const taskNameError = validateToolboxTaskName(taskName.value)
-  if (taskNameError) {
-    fieldErrors.taskName = taskNameError
-    valid = false
+  if (!validateStep1()) {
+    currentStep.value = 1
+    submitError.value = '请先完成输入数据的选择。'
+    return
   }
-
-  if (inputMode.value === 'workspace') {
-    if (selectedInputs.value.length === 0) {
-      fieldErrors.inputs = '请先选择数据目录里的输入文件或文件夹'
-      valid = false
-    } else if (!tool.supportsMultiInput && selectedInputs.value.length > 1) {
-      fieldErrors.inputs = '当前工具一次只能选择一个输入项'
-      valid = false
-    }
-  } else if (selectedDatasetId.value == null) {
-    fieldErrors.inputs = '请选择一个平台数据集'
-    valid = false
+  if (!validateStep2()) {
+    currentStep.value = 2
+    submitError.value = '有些参数还需要检查，请按红色提示修改后再提交。'
+    return
   }
-
-  const subdirError = validateToolboxOutputSubdir(outputSubdir.value)
-  if (subdirError) {
-    fieldErrors.outputSubdir = subdirError
-    valid = false
-  }
-
-  for (const field of visibleFields.value) {
-    let messageText = validateParamField(field, paramValues[field.key], paramValues)
-    if (!messageText && field.control === 'crs') {
-      const instance = Array.isArray(crsSelectRef.value)
-        ? crsSelectRef.value[0]
-        : crsSelectRef.value
-      const state = instance?.getState()
-      if (state && !state.valid) {
-        messageText = '请输入 2000–100000 之间的坐标系编号，或切回选择标准坐标系'
-      }
-    }
-    if (messageText) {
-      fieldErrors[field.key] = messageText
-      valid = false
-    }
-  }
-
-  if (!valid) {
-    submitError.value = '有些内容还需要检查，请按红色提示补充或修改后再提交。'
+  if (!validateStep3()) {
+    currentStep.value = 3
+    submitError.value = '任务名称或输出位置有误，请按红色提示修改后再提交。'
     return
   }
 
@@ -363,7 +543,7 @@ async function handleSubmit(): Promise<void> {
     resetForm()
   } catch {
     // 具体失败原因已由全局提示展示；这里给出留在表单里的补救提示。
-    submitError.value = '提交失败：请检查上面填写的内容，或稍后再试（详细原因见页面提示）。'
+    submitError.value = '提交失败：请检查填写的内容，或稍后再试（详细原因见页面提示）。'
   } finally {
     submitting.value = false
   }
@@ -425,7 +605,7 @@ function clearSelected(): void {
   selectedInputs.value = []
 }
 
-function handleDrawerUpdate(value: boolean): void {
+function handleModalUpdate(value: boolean): void {
   if (submitting.value && !value) return
   emit('update:show', value)
 }
@@ -439,6 +619,7 @@ function close(): void {
 
 function resetForm(): void {
   const tool = props.tool
+  currentStep.value = 1
   taskName.value = ''
   outputSubdir.value = ''
   registerAsDataset.value = false
@@ -505,297 +686,278 @@ watch(
   () => paramValues.dataKind,
   () => {
     if (inputMode.value !== 'dataset' || selectedDatasetId.value == null) return
-    // 数据集列表尚未返回时下拉选项为空，不能在这个阶段把深链带入的数据集清掉；
-    // 列表加载完成后 loadDatasets 会按数据类型复核一次。
+    // 格式转换已同时展示矢量与栅格数据集；切换数据类型时仅复核是否仍匹配。
     if (datasetsLoading.value || !datasetsLoaded.value) return
-    const stillAvailable = datasetOptions.value.some(
-      (option) => option.value === selectedDatasetId.value,
-    )
-    if (!stillAvailable) selectedDatasetId.value = null
+    const selected = datasets.value.find((ds) => ds.id === selectedDatasetId.value)
+    if (!selected) {
+      selectedDatasetId.value = null
+      return
+    }
+    if (props.tool?.toolType === 'toolbox_format_convert') {
+      const expected = paramValues.dataKind === 'raster' ? 'imagery' : 'vector'
+      if (selected.category !== expected) selectedDatasetId.value = null
+    }
   },
 )
 </script>
 
 <template>
-  <NDrawer
+  <NModal
     :show="show"
-    width="min(620px, 100vw)"
-    placement="right"
-    @update:show="handleDrawerUpdate"
+    preset="card"
+    :title="tool ? `开始处理 · ${tool.name}` : '开始处理'"
+    :style="{ width: 'min(680px, calc(100vw - 24px))' }"
+    content-style="max-height: calc(100vh - 230px); overflow-y: auto;"
+    :bordered="false"
+    :mask-closable="!submitting"
+    :closable="!submitting"
+    :close-on-esc="!submitting"
+    @update:show="handleModalUpdate"
   >
-    <NDrawerContent
-      :title="tool ? `开始处理 · ${tool.name}` : '开始处理'"
-      :closable="!submitting"
-      :mask-closable="!submitting"
-      data-testid="toolbox-create-drawer"
-    >
-      <div v-if="tool" class="tbf-wrap">
-        <!-- 工具简介 -->
-        <div class="tbf-intro">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <NTag size="tiny" :bordered="false" type="info" round>{{ tool.groupLabel }}</NTag>
-            <NTag
-              v-for="mode in tool.supportedInputModes"
-              :key="mode"
-              size="tiny"
-              :bordered="false"
-              round
-            >
-              {{ TOOLBOX_INPUT_MODE_LABELS[mode] || mode }}
-            </NTag>
-            <NTag v-if="tool.supportsMultiInput" size="tiny" :bordered="false" type="success" round>
-              可多选
-            </NTag>
-          </div>
-          <p class="tbf-intro-desc">{{ tool.description }}</p>
+    <div v-if="tool" class="tbf-wrap" data-testid="toolbox-create-drawer">
+      <!-- 工具简介（紧凑） -->
+      <div class="tbf-intro">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <NTag size="tiny" :bordered="false" type="info" round>{{ tool.groupLabel }}</NTag>
+          <NTag
+            v-for="mode in tool.supportedInputModes"
+            :key="mode"
+            size="tiny"
+            :bordered="false"
+            round
+          >
+            {{ TOOLBOX_INPUT_MODE_LABELS[mode] || mode }}
+          </NTag>
+          <NTag v-if="tool.supportsMultiInput" size="tiny" :bordered="false" type="success" round>
+            可多选
+          </NTag>
         </div>
+        <p class="tbf-intro-desc">{{ tool.description }}</p>
+      </div>
 
-        <NAlert
-          v-if="submitError"
-          type="error"
-          :bordered="false"
-          :show-icon="true"
-          class="mb-4"
-          data-testid="toolbox-submit-error"
-        >
-          <span class="text-xs">{{ submitError }}</span>
-        </NAlert>
-
-        <form class="tbf-form" novalidate @submit.prevent="handleSubmit">
-          <!-- 1. 任务名称 -->
-          <section class="tbf-section">
-            <h4 class="tbf-section-title">
-              <span class="tbf-step">1</span>
-              任务名称
-            </h4>
-            <div class="tbf-field">
-              <div class="tbf-field-label">任务名称（可选）</div>
-              <NInput
-                :value="taskName"
-                :maxlength="160"
-                show-count
-                clearable
-                placeholder="留空则使用工具名称，例如「建筑白模切片」"
-                data-testid="toolbox-task-name"
-                aria-label="任务名称"
-                @update:value="handleTaskNameInput"
-              />
-              <div v-if="fieldErrors.taskName" class="tbf-field-error" role="alert">
-                {{ fieldErrors.taskName }}
-              </div>
-            </div>
-          </section>
-
-          <!-- 2. 输入数据 -->
-          <section class="tbf-section">
-            <h4 class="tbf-section-title">
-              <span class="tbf-step">2</span>
-              输入数据
-            </h4>
-            <div class="tbf-field">
-              <div class="tbf-field-label">输入来源</div>
-              <NRadioGroup
-                :value="inputMode"
-                data-testid="toolbox-input-mode"
-                aria-label="输入来源"
-                @update:value="handleModeChange"
-              >
-                <NRadio
-                  v-for="mode in tool.supportedInputModes"
-                  :key="mode"
-                  :value="mode"
-                  :data-testid="`toolbox-input-mode-${mode}`"
-                >
-                  {{ TOOLBOX_INPUT_MODE_LABELS[mode] || mode }}
-                </NRadio>
-              </NRadioGroup>
-              <div class="tbf-field-hint">
-                {{
-                  inputMode === 'workspace'
-                    ? '从数据工作目录里挑一个文件或文件夹；也可以直接选文件夹。'
-                    : '直接使用平台里已经就绪的数据集。'
-                }}
-              </div>
-            </div>
-
-            <!-- 数据目录输入 -->
-            <div v-if="inputMode === 'workspace'" class="tbf-field">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="tbf-field-label">
-                  选择文件或文件夹 <span class="tbf-required">*</span>
-                </div>
-                <NButton
-                  size="small"
-                  secondary
-                  type="primary"
-                  data-testid="toolbox-pick-input"
-                  :disabled="submitting"
-                  @click="openPicker"
-                >
-                  <template #icon><NIcon><FolderOpenOutline /></NIcon></template>
-                  {{ selectedInputs.length ? '继续选择' : '选择输入' }}
-                </NButton>
-              </div>
-
-              <div
-                v-if="selectedInputs.length"
-                class="tbf-selected-list"
-                data-testid="toolbox-selected-input"
-              >
-                <div
-                  v-for="entry in selectedInputs"
-                  :key="entry.relativePath"
-                  class="tbf-selected-item"
-                  :data-path="entry.relativePath"
-                >
-                  <span class="tbf-selected-path font-mono-code" :title="entry.relativePath">
-                    {{ entry.relativePath }}
-                  </span>
-                  <NTag v-if="entry.directory" size="tiny" :bordered="false" round>文件夹</NTag>
-                  <NButton
-                    size="tiny"
-                    quaternary
-                    circle
-                    :disabled="submitting"
-                    aria-label="移除这个输入"
-                    title="移除"
-                    data-testid="toolbox-selected-remove"
-                    @click="removeSelected(entry.relativePath)"
-                  >
-                    <template #icon><NIcon><CloseOutline /></NIcon></template>
-                  </NButton>
-                </div>
-              </div>
-              <div v-else class="tbf-empty-hint">
-                {{
-                  tool.supportsMultiInput
-                    ? '还没有选择输入；可以一次选多个文件或文件夹。'
-                    : '还没有选择输入；文件或文件夹都可以。'
-                }}
-              </div>
-
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span class="tbf-field-hint">
-                  支持格式：{{ acceptedExtensionsText || '文件或文件夹' }}；文件夹也可以直接作为输入。
+      <!-- 4 步进度条 -->
+      <nav class="tbf-stepbar" aria-label="创建处理任务步骤">
+        <ol class="tbf-stepbar__list">
+          <li
+            v-for="item in wizardSteps"
+            :key="item.index"
+            class="tbf-stepbar__item"
+            :class="`is-${item.state}`"
+            :data-step-index="item.index"
+            :data-step-state="item.state"
+            :aria-current="item.state === 'current' ? 'step' : undefined"
+          >
+            <button
+              type="button"
+              class="tbf-stepbar__btn"
+              :disabled="submitting || item.index > currentStep"
+              @click="goToStep(item.index)"
+            >
+              <span class="tbf-stepbar__marker" aria-hidden="true">
+                <NIcon v-if="item.state === 'done'" size="14"><CheckmarkOutline /></NIcon>
+                <span v-else>{{ String(item.index).padStart(2, '0') }}</span>
+              </span>
+              <span class="tbf-stepbar__text">
+                <span class="tbf-stepbar__title">
+                  <span class="tbf-stepbar__title-full">{{ item.title }}</span>
+                  <span class="tbf-stepbar__title-short">{{ item.short }}</span>
                 </span>
+                <span class="tbf-stepbar__desc">{{ item.description }}</span>
+              </span>
+            </button>
+          </li>
+        </ol>
+      </nav>
+
+      <NAlert
+        v-if="submitError"
+        type="error"
+        :bordered="false"
+        :show-icon="true"
+        class="mb-3"
+        data-testid="toolbox-submit-error"
+      >
+        <span class="text-xs">{{ submitError }}</span>
+      </NAlert>
+
+      <form class="tbf-form" novalidate @submit.prevent="currentStep < 4 ? goNext() : handleSubmit()">
+        <!-- 第 1 步：选择输入 -->
+        <section v-if="currentStep === 1" class="tbf-section" data-testid="toolbox-step-1">
+          <div class="tbf-step-head">
+            <h4 class="tbf-section-title">选择要处理的数据</h4>
+            <p class="tbf-form-note">先决定从哪里挑选输入数据，选好后点「下一步」。</p>
+          </div>
+
+          <div class="tbf-field">
+            <div class="tbf-field-label">输入来源</div>
+            <NRadioGroup
+              :value="inputMode"
+              data-testid="toolbox-input-mode"
+              aria-label="输入来源"
+              @update:value="handleModeChange"
+            >
+              <NRadio
+                v-for="mode in tool.supportedInputModes"
+                :key="mode"
+                :value="mode"
+                :data-testid="`toolbox-input-mode-${mode}`"
+              >
+                {{ TOOLBOX_INPUT_MODE_LABELS[mode] || mode }}
+              </NRadio>
+            </NRadioGroup>
+            <div class="tbf-field-hint">
+              {{
+                inputMode === 'workspace'
+                  ? '从数据工作目录里挑一个文件或文件夹；也可以直接选文件夹。'
+                  : '直接使用平台里已经就绪的数据集。'
+              }}
+            </div>
+          </div>
+
+          <!-- 数据目录输入 -->
+          <div v-if="inputMode === 'workspace'" class="tbf-field">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="tbf-field-label">
+                选择文件或文件夹 <span class="tbf-required">*</span>
+              </div>
+              <NButton
+                size="small"
+                secondary
+                type="primary"
+                data-testid="toolbox-pick-input"
+                :disabled="submitting"
+                @click="openPicker"
+              >
+                <template #icon><NIcon><FolderOpenOutline /></NIcon></template>
+                {{ selectedInputs.length ? '继续选择' : '选择输入' }}
+              </NButton>
+            </div>
+
+            <div
+              v-if="selectedInputs.length"
+              class="tbf-selected-list"
+              data-testid="toolbox-selected-input"
+            >
+              <div
+                v-for="entry in selectedInputs"
+                :key="entry.relativePath"
+                class="tbf-selected-item"
+                :data-path="entry.relativePath"
+              >
+                <span class="tbf-selected-path font-mono-code" :title="entry.relativePath">
+                  {{ entry.relativePath }}
+                </span>
+                <NTag v-if="entry.directory" size="tiny" :bordered="false" round>文件夹</NTag>
                 <NButton
-                  v-if="selectedInputs.length > 1"
                   size="tiny"
                   quaternary
-                  type="primary"
+                  circle
                   :disabled="submitting"
-                  data-testid="toolbox-selected-clear"
-                  @click="clearSelected"
+                  aria-label="移除这个输入"
+                  title="移除"
+                  data-testid="toolbox-selected-remove"
+                  @click="removeSelected(entry.relativePath)"
                 >
-                  清空已选
+                  <template #icon><NIcon><CloseOutline /></NIcon></template>
                 </NButton>
-              </div>
-              <div v-if="fieldErrors.inputs" class="tbf-field-error" role="alert">
-                {{ fieldErrors.inputs }}
               </div>
             </div>
+            <div v-else class="tbf-empty-hint">
+              {{
+                tool.supportsMultiInput
+                  ? '还没有选择输入；可以一次选多个文件或文件夹。'
+                  : '还没有选择输入；文件或文件夹都可以。'
+              }}
+            </div>
 
-            <!-- 平台数据集输入 -->
-            <div v-else class="tbf-field">
-              <div class="tbf-field-label">
-                选择平台数据集 <span class="tbf-required">*</span>
-              </div>
-              <NSelect
-                :value="selectedDatasetId"
-                :options="datasetOptions"
-                filterable
-                clearable
-                :loading="datasetsLoading"
-                placeholder="搜索并选择已就绪的数据集"
-                data-testid="toolbox-dataset-select"
-                aria-label="选择平台数据集"
-                @update:value="handleDatasetChange"
-              />
-              <div v-if="datasetsError" class="tbf-field-error flex flex-wrap items-center gap-2">
-                <span>{{ datasetsError }}</span>
-                <NButton
-                  size="tiny"
-                  secondary
-                  data-testid="toolbox-datasets-retry"
-                  @click="loadDatasets(true)"
-                >
-                  重试
-                </NButton>
-              </div>
-              <div
-                v-else-if="!datasetsLoading && datasetOptions.length === 0"
-                class="tbf-empty-hint"
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span class="tbf-field-hint">
+                支持格式：{{ acceptedExtensionsText || '文件或文件夹' }}；文件夹也可以直接作为输入。
+              </span>
+              <NButton
+                v-if="selectedInputs.length > 1"
+                size="tiny"
+                quaternary
+                type="primary"
+                :disabled="submitting"
+                data-testid="toolbox-selected-clear"
+                @click="clearSelected"
               >
-                {{
-                  datasets.length === 0
-                    ? '平台里还没有已就绪的数据集，可以先上传并等它处理完成。'
-                    : '没有符合当前工具类型要求的已就绪数据集。'
-                }}
-              </div>
-              <div v-else class="tbf-field-hint">
-                只列出已处理完成且类型匹配的数据集；一个任务使用一个数据集。
-              </div>
-              <div v-if="fieldErrors.inputs" class="tbf-field-error" role="alert">
-                {{ fieldErrors.inputs }}
-              </div>
+                清空已选
+              </NButton>
             </div>
-          </section>
+            <div v-if="fieldErrors.inputs" class="tbf-field-error" role="alert">
+              {{ fieldErrors.inputs }}
+            </div>
+          </div>
 
-          <!-- 3. 输出位置 -->
-          <section class="tbf-section">
-            <h4 class="tbf-section-title">
-              <span class="tbf-step">3</span>
-              输出位置
-            </h4>
-            <div class="tbf-field">
-              <div class="tbf-field-label">输出子目录名（可选）</div>
-              <NInput
-                :value="outputSubdir"
-                :maxlength="200"
-                clearable
-                placeholder="留空自动按时间生成，例如 园区白模_2026"
-                data-testid="toolbox-output-subdir"
-                aria-label="输出子目录名"
-                @update:value="handleOutputSubdirInput"
-              />
-              <div class="tbf-field-hint">
-                成果会存放在
-                <span class="font-mono-code tbf-path">{{ outputPreview }}</span>
-                ；同一位置已有内容时请换一个名字。
-              </div>
-              <div v-if="fieldErrors.outputSubdir" class="tbf-field-error" role="alert">
-                {{ fieldErrors.outputSubdir }}
-              </div>
+          <!-- 平台数据集输入 -->
+          <div v-else class="tbf-field">
+            <div class="tbf-field-label">
+              选择平台数据集 <span class="tbf-required">*</span>
             </div>
-            <div class="tbf-switch-row">
-              <div class="min-w-0">
-                <div class="tbf-field-label">同时登记为平台数据集</div>
-                <div class="tbf-field-hint">
-                  完成后自动生成一条数据集记录，方便直接预览或发布图层。
-                </div>
-              </div>
-              <NSwitch
-                :value="registerAsDataset"
-                data-testid="toolbox-register-dataset"
-                aria-label="同时登记为平台数据集"
-                @update:value="(value) => (registerAsDataset = value)"
-              />
+            <NSelect
+              :value="selectedDatasetId"
+              :options="datasetOptions"
+              filterable
+              clearable
+              :loading="datasetsLoading"
+              placeholder="搜索并选择已就绪的数据集"
+              data-testid="toolbox-dataset-select"
+              aria-label="选择平台数据集"
+              @update:value="handleDatasetChange"
+            />
+            <div v-if="datasetsError" class="tbf-field-error flex flex-wrap items-center gap-2">
+              <span>{{ datasetsError }}</span>
+              <NButton
+                size="tiny"
+                secondary
+                data-testid="toolbox-datasets-retry"
+                @click="loadDatasets(true)"
+              >
+                重试
+              </NButton>
             </div>
-          </section>
+            <div
+              v-else-if="!datasetsLoading && datasetOptions.length === 0"
+              class="tbf-empty-hint"
+            >
+              {{
+                datasets.length === 0
+                  ? '平台里还没有已就绪的数据集，可以先上传并等它处理完成。'
+                  : '没有符合当前工具类型要求的已就绪数据集。'
+              }}
+            </div>
+            <div v-else class="tbf-field-hint">
+              只列出已处理完成且类型匹配的数据集；一个任务使用一个数据集。
+            </div>
+            <div v-if="fieldErrors.inputs" class="tbf-field-error" role="alert">
+              {{ fieldErrors.inputs }}
+            </div>
+          </div>
+        </section>
 
-          <!-- 4. 处理参数 -->
-          <section class="tbf-section">
-            <h4 class="tbf-section-title">
-              <span class="tbf-step">4</span>
-              处理参数
-            </h4>
+        <!-- 第 2 步：处理参数 -->
+        <section v-else-if="currentStep === 2" class="tbf-section" data-testid="toolbox-step-2">
+          <div class="tbf-step-head">
+            <h4 class="tbf-section-title">调整处理参数</h4>
             <p class="tbf-form-note">
               带 <span class="tbf-required">*</span> 的为必填项，其余可以沿用默认值。
             </p>
+          </div>
 
+          <div v-if="visibleFields.length === 0" class="tbf-empty-hint">
+            当前工具无需额外参数，直接点击下一步即可。
+          </div>
+
+          <div v-else class="tbf-param-grid">
             <template v-for="field in visibleFields" :key="field.key">
               <!-- 开关 -->
-              <div v-if="field.control === 'switch'" class="tbf-switch-row" :data-param="field.key">
+              <div
+                v-if="field.control === 'switch'"
+                class="tbf-switch-row tbf-span-full"
+                :data-param="field.key"
+              >
                 <div class="min-w-0">
                   <div class="tbf-field-label">{{ field.label }}</div>
                   <div v-if="field.hint" class="tbf-field-hint">{{ field.hint }}</div>
@@ -809,8 +971,13 @@ watch(
                 />
               </div>
 
-              <!-- 文本框 / 数字 / 下拉 / 颜色 -->
-              <div v-else class="tbf-field" :data-param="field.key">
+              <!-- 文本框 / 数字 / 下拉 / 颜色 / 文件 / 坐标系 -->
+              <div
+                v-else
+                class="tbf-field"
+                :class="{ 'tbf-span-full': isWideField(field) }"
+                :data-param="field.key"
+              >
                 <div class="tbf-field-label">
                   {{ field.label }} <span v-if="!field.optional" class="tbf-required">*</span>
                 </div>
@@ -894,29 +1061,208 @@ watch(
                 </div>
               </div>
             </template>
-          </section>
-
-          <div class="tbf-actions">
-            <NButton secondary :disabled="submitting" data-testid="toolbox-cancel" @click="close">
-              取消
-            </NButton>
-            <NButton
-              type="primary"
-              attr-type="submit"
-              :loading="submitting"
-              data-testid="toolbox-submit"
-            >
-              {{ submitting ? '正在提交…' : '提交任务' }}
-            </NButton>
           </div>
-        </form>
-      </div>
+        </section>
 
-      <div v-else class="py-16">
-        <NEmpty description="请先选择一个工具" />
+        <!-- 第 3 步：输出与命名 -->
+        <section v-else-if="currentStep === 3" class="tbf-section" data-testid="toolbox-step-3">
+          <div class="tbf-step-head">
+            <h4 class="tbf-section-title">设置名称与输出位置</h4>
+            <p class="tbf-form-note">以下两项都可以留空，系统会自动起名并按时间生成保存位置。</p>
+          </div>
+
+          <div class="tbf-field">
+            <div class="tbf-field-label">任务名称（可选）</div>
+            <NInput
+              :value="taskName"
+              :maxlength="160"
+              show-count
+              clearable
+              placeholder="留空则使用工具名称，例如「建筑白模切片」"
+              data-testid="toolbox-task-name"
+              aria-label="任务名称"
+              @update:value="handleTaskNameInput"
+            />
+            <div v-if="fieldErrors.taskName" class="tbf-field-error" role="alert">
+              {{ fieldErrors.taskName }}
+            </div>
+          </div>
+
+          <div class="tbf-field">
+            <div class="tbf-field-label">输出子目录名（可选）</div>
+            <NInput
+              :value="outputSubdir"
+              :maxlength="200"
+              clearable
+              placeholder="留空自动按时间生成，例如 园区白模_2026"
+              data-testid="toolbox-output-subdir"
+              aria-label="输出子目录名"
+              @update:value="handleOutputSubdirInput"
+            />
+            <div class="tbf-field-hint">
+              成果会存放在
+              <span class="font-mono-code tbf-path">{{ outputPreview }}</span>
+              ；同一位置已有内容时请换一个名字。
+            </div>
+            <div v-if="fieldErrors.outputSubdir" class="tbf-field-error" role="alert">
+              {{ fieldErrors.outputSubdir }}
+            </div>
+          </div>
+
+          <div class="tbf-switch-row">
+            <div class="min-w-0">
+              <div class="tbf-field-label">同时登记为平台数据集</div>
+              <div class="tbf-field-hint">
+                完成后自动生成一条数据集记录，方便直接预览或发布图层。
+              </div>
+            </div>
+            <NSwitch
+              :value="registerAsDataset"
+              data-testid="toolbox-register-dataset"
+              aria-label="同时登记为平台数据集"
+              @update:value="(value) => (registerAsDataset = value)"
+            />
+          </div>
+        </section>
+
+        <!-- 第 4 步：确认提交 -->
+        <section v-else class="tbf-summary-stack" data-testid="toolbox-step-4">
+          <div class="tbf-step-head">
+            <h4 class="tbf-section-title">核对配置并提交</h4>
+            <p class="tbf-form-note">确认无误后点击「确认提交」；需要调整可以点每块右上角的「修改」。</p>
+          </div>
+
+          <!-- 摘要 1：输入数据 -->
+          <div class="tbf-summary-card">
+            <div class="tbf-summary-head">
+              <span class="tbf-summary-title">输入数据</span>
+              <NButton size="tiny" quaternary type="primary" @click="goToStep(1)">修改</NButton>
+            </div>
+            <div class="tbf-summary-row">
+              <span class="tbf-summary-label">输入来源</span>
+              <span class="tbf-summary-value">
+                {{ TOOLBOX_INPUT_MODE_LABELS[inputMode] || inputMode }}
+              </span>
+            </div>
+            <div v-if="inputMode === 'workspace'" class="tbf-summary-row">
+              <span class="tbf-summary-label">已选文件</span>
+              <div class="tbf-summary-value tbf-summary-paths">
+                <div
+                  v-for="entry in selectedInputs"
+                  :key="entry.relativePath"
+                  class="font-mono-code text-xs"
+                >
+                  {{ entry.relativePath }}
+                </div>
+              </div>
+            </div>
+            <div v-else class="tbf-summary-row">
+              <span class="tbf-summary-label">平台数据集</span>
+              <span class="tbf-summary-value">
+                {{
+                  selectedDataset
+                    ? `${selectedDataset.name}（${TOOLBOX_DATASET_CATEGORY_LABELS[selectedDataset.category] ?? selectedDataset.category}，#${selectedDataset.id}）`
+                    : `数据集 #${selectedDatasetId}`
+                }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 摘要 2：处理参数 -->
+          <div class="tbf-summary-card">
+            <div class="tbf-summary-head">
+              <span class="tbf-summary-title">处理参数</span>
+              <NButton size="tiny" quaternary type="primary" @click="goToStep(2)">修改</NButton>
+            </div>
+            <div v-if="paramSummaryItems.length === 0" class="tbf-field-hint">
+              无需额外参数，按默认方式处理。
+            </div>
+            <div v-else class="tbf-summary-grid">
+              <div
+                v-for="item in paramSummaryItems"
+                :key="item.key"
+                class="tbf-summary-kv"
+              >
+                <span class="tbf-summary-label">{{ item.label }}</span>
+                <span class="tbf-summary-value">
+                  <span
+                    v-if="item.color"
+                    class="tbf-color-swatch"
+                    :style="{ backgroundColor: item.color }"
+                    aria-hidden="true"
+                  />
+                  {{ item.display }}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 摘要 3：输出与命名 -->
+          <div class="tbf-summary-card">
+            <div class="tbf-summary-head">
+              <span class="tbf-summary-title">输出与命名</span>
+              <NButton size="tiny" quaternary type="primary" @click="goToStep(3)">修改</NButton>
+            </div>
+            <div class="tbf-summary-row">
+              <span class="tbf-summary-label">任务名称</span>
+              <span class="tbf-summary-value">{{ displayTaskName }}</span>
+            </div>
+            <div class="tbf-summary-row">
+              <span class="tbf-summary-label">存放位置</span>
+              <span class="tbf-summary-value font-mono-code tbf-path">{{ outputPreview }}</span>
+            </div>
+            <div class="tbf-summary-row">
+              <span class="tbf-summary-label">登记为数据集</span>
+              <span class="tbf-summary-value">{{ registerAsDataset ? '是，完成后自动登记' : '否' }}</span>
+            </div>
+          </div>
+        </section>
+      </form>
+    </div>
+
+    <div v-else class="py-12">
+      <NEmpty description="请先选择一个工具" />
+    </div>
+
+    <template #footer>
+      <div v-if="tool" class="tbf-footer">
+        <span class="tbf-footer-step">第 {{ currentStep }} / 4 步</span>
+        <div class="tbf-footer-actions">
+          <NButton secondary :disabled="submitting" data-testid="toolbox-cancel" @click="close">
+            取消
+          </NButton>
+          <NButton
+            v-if="currentStep > 1"
+            secondary
+            :disabled="submitting"
+            data-testid="toolbox-step-prev"
+            @click="goPrev"
+          >
+            <template #icon><NIcon><ArrowBackOutline /></NIcon></template>
+            上一步
+          </NButton>
+          <NButton
+            v-if="currentStep < 4"
+            type="primary"
+            data-testid="toolbox-step-next"
+            @click="goNext"
+          >
+            下一步
+            <template #icon><NIcon><ArrowForwardOutline /></NIcon></template>
+          </NButton>
+          <NButton
+            v-else
+            type="primary"
+            :loading="submitting"
+            data-testid="toolbox-submit"
+            @click="handleSubmit"
+          >
+            {{ submitting ? '正在提交…' : '确认提交' }}
+          </NButton>
+        </div>
       </div>
-    </NDrawerContent>
-  </NDrawer>
+    </template>
+  </NModal>
 
   <ToolboxFilePicker
     v-model:show="pickerShow"
@@ -942,69 +1288,217 @@ watch(
 </template>
 
 <style>
-/* 创建抽屉样式：全部使用 --gis-* 主题 token，兼容深浅主题；前缀 tbf- 避免与其他组件冲突。 */
+/* 创建任务分步向导弹窗样式：全部使用 --gis-* 主题 token，兼容深浅主题；前缀 tbf-。 */
 .tbf-wrap {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .tbf-intro {
-  padding: 12px 14px;
-  margin-bottom: 16px;
-  border-radius: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
   border: 1px solid var(--gis-border);
   background: color-mix(in srgb, var(--gis-bg) 38%, transparent);
 }
 
 .tbf-intro-desc {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   font-size: 12px;
-  line-height: 1.75;
+  line-height: 1.65;
   color: var(--gis-text-secondary);
 }
 
+/* 4 步进度条（对齐 GeologyWizardStepBar 视觉语言） */
+.tbf-stepbar {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.tbf-stepbar__list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tbf-stepbar__item {
+  position: relative;
+  min-width: 0;
+}
+
+.tbf-stepbar__item:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 15px;
+  left: calc(50% + 19px);
+  width: calc(100% - 38px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gis-border);
+  z-index: 0;
+  transition: background-color 200ms ease;
+}
+
+.tbf-stepbar__item.is-done:not(:last-child)::after {
+  background: var(--gis-health-ok-border);
+}
+
+.tbf-stepbar__item.is-current:not(:last-child)::after {
+  background: linear-gradient(90deg, var(--gis-accent), var(--gis-border));
+}
+
+.tbf-stepbar__btn {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tbf-stepbar__btn:disabled {
+  cursor: default;
+}
+
+.tbf-stepbar__marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid var(--gis-border);
+  background: var(--gis-card);
+  color: var(--gis-text-muted);
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.tbf-stepbar__item.is-current .tbf-stepbar__marker {
+  border-color: var(--gis-accent);
+  background: var(--gis-accent);
+  color: #06121f;
+  box-shadow: 0 0 0 4px var(--gis-accent-soft);
+}
+
+html.light .tbf-stepbar__item.is-current .tbf-stepbar__marker {
+  color: #ffffff;
+}
+
+.tbf-stepbar__item.is-done .tbf-stepbar__marker {
+  border-color: var(--gis-health-ok-border);
+  background: var(--gis-health-ok-bg);
+  color: var(--gis-health-ok-text);
+}
+
+.tbf-stepbar__text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tbf-stepbar__title {
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--gis-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tbf-stepbar__item.is-current .tbf-stepbar__title {
+  color: var(--gis-text);
+  font-weight: 600;
+}
+
+.tbf-stepbar__item.is-done .tbf-stepbar__title {
+  color: var(--gis-text);
+}
+
+.tbf-stepbar__title-short {
+  display: none;
+}
+
+.tbf-stepbar__desc {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--gis-text-muted);
+}
+
+.tbf-stepbar__item.is-current .tbf-stepbar__desc {
+  color: var(--gis-text-secondary);
+}
+
+/* 单步表单区域 */
 .tbf-form {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
 }
 
 .tbf-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
+  gap: 14px;
+  padding: 16px;
   border-radius: 12px;
   border: 1px solid var(--gis-border);
   background: color-mix(in srgb, var(--gis-card-elevated) 55%, transparent);
   min-width: 0;
 }
 
-.tbf-section-title {
-  margin: 0;
+.tbf-step-head {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--gis-text);
-  line-height: 1.5;
+  flex-direction: column;
+  gap: 3px;
 }
 
-.tbf-step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  border-radius: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+.tbf-section-title {
+  margin: 0;
+  font-size: 14px;
   font-weight: 600;
-  color: var(--gis-accent);
-  background: var(--gis-accent-soft);
-  border: 1px solid var(--gis-border-strong);
+  color: var(--gis-text);
+  line-height: 1.45;
+}
+
+.tbf-param-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  min-width: 0;
+}
+
+.tbf-span-full {
+  grid-column: 1 / -1;
 }
 
 .tbf-field {
@@ -1048,7 +1542,7 @@ watch(
 .tbf-field-hint {
   margin: 0;
   font-size: 11px;
-  line-height: 1.65;
+  line-height: 1.6;
   color: var(--gis-text-secondary);
   overflow-wrap: anywhere;
 }
@@ -1078,10 +1572,10 @@ html.light .tbf-required {
 }
 
 .tbf-empty-hint {
-  padding: 12px;
+  padding: 16px 12px;
   border-radius: 10px;
   border: 1px dashed var(--gis-border);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.65;
   color: var(--gis-text-secondary);
   text-align: center;
@@ -1133,23 +1627,170 @@ html.light .tbf-required {
 
 .tbf-form-note {
   margin: 0;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.6;
   color: var(--gis-text-secondary);
 }
 
-.tbf-actions {
+/* 第 4 步：确认摘要 */
+.tbf-summary-stack {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 14px 2px 4px;
-  border-top: 1px solid var(--gis-border);
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
-@media (max-width: 480px) {
+.tbf-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--gis-border);
+  background: color-mix(in srgb, var(--gis-card-elevated) 55%, transparent);
+  min-width: 0;
+}
+
+.tbf-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--gis-border);
+}
+
+.tbf-summary-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--gis-text);
+}
+
+.tbf-summary-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.55;
+  min-width: 0;
+}
+
+.tbf-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.tbf-summary-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tbf-summary-label {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--gis-text-secondary);
+}
+
+.tbf-summary-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--gis-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.tbf-summary-paths {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  text-align: right;
+}
+
+.tbf-color-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--gis-border-strong);
+  flex: none;
+}
+
+/* 弹窗底部操作栏 */
+.tbf-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tbf-footer-step {
+  font-size: 12px;
+  color: var(--gis-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tbf-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .tbf-stepbar__item:not(:last-child)::after {
+    top: 12px;
+    left: calc(50% + 16px);
+    width: calc(100% - 32px);
+  }
+
+  .tbf-stepbar__marker {
+    width: 24px;
+    height: 24px;
+    font-size: 9.5px;
+  }
+
+  .tbf-stepbar__title-full {
+    display: none;
+  }
+
+  .tbf-stepbar__title-short {
+    display: inline;
+  }
+
+  .tbf-stepbar__title {
+    font-size: 11px;
+  }
+
+  .tbf-stepbar__desc {
+    display: none;
+  }
+
+  .tbf-param-grid,
+  .tbf-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
   .tbf-section {
-    padding: 12px;
+    padding: 13px;
+  }
+
+  .tbf-summary-row {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .tbf-summary-paths {
+    align-items: flex-start;
+    text-align: left;
   }
 }
 </style>
