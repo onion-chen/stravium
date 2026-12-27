@@ -432,7 +432,7 @@ def test_real_postgis_clip_vector_raw_then_postgis_source(
         assert column_type is not None and column_type[0].upper() == "GEOMETRY"
 
 
-def test_default_registry_contains_all_eighteen_operators() -> None:
+def test_default_registry_contains_all_operators() -> None:
     registry = build_default_registry()
     assert set(registry.job_types()) == {
         "probe",
@@ -453,6 +453,17 @@ def test_default_registry_contains_all_eighteen_operators() -> None:
         "clip",
         "buffer",
         "build_geology_model",
+        "toolbox_white_model_3dtiles",
+        "toolbox_model_to_3dtiles",
+        "toolbox_pointcloud_3dtiles",
+        "toolbox_osgb_3dtiles",
+        "toolbox_3dtiles_transform",
+        "toolbox_3dtiles_process",
+        "toolbox_tiles_package",
+        "toolbox_imagery_process",
+        "toolbox_terrain_tiles",
+        "toolbox_vector_tiles",
+        "toolbox_format_reproject",
     }
 
 

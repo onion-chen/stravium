@@ -362,7 +362,7 @@ class JobContext:
     """
 
     job: Job
-    dataset: Dataset
+    dataset: Dataset | None
     settings: Settings
     repository: Any
     storage: Any
@@ -370,6 +370,7 @@ class JobContext:
     job_dir: Path
     cancel_event: threading.Event
     progress_callback: Callable[[int], None]
+    result_json: dict[str, Any] = field(default_factory=dict)
     _logger: Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -406,6 +407,13 @@ class JobContext:
 
         if self.cancel_event.is_set():
             raise TaskCanceledError("任务取消信号已触发")
+
+    def set_result(self, result: Mapping[str, Any]) -> None:
+        """记录算子产物摘要（工具箱任务由 Worker 回写 ``gis_jobs.result_json``）。"""
+
+        if not isinstance(result, Mapping):
+            raise HandlerError("result_json 必须是 JSON 对象")
+        self.result_json = dict(result)
 
     def run_gdal(
         self,

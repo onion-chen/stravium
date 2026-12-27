@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     max_terrain_zoom: int = Field(default=12, ge=0, le=22)
     max_terrain_tiles: int = Field(default=1024, ge=1)
 
+    # ---- 数据处理工具箱（v1.9）----
+    # 可选：容器/联调时把控制面下发的 dataDir 映射到 Worker 本地挂载目录。
+    # 留空时直接使用 params_json.dataDir（控制面与 Worker 共享同一路径的场景）。
+    toolbox_data_dir: Path | None = None
+    toolbox_node_bin: Path | None = None
+    toolbox_node_modules: Path | None = None
+    toolbox_max_output_files: int = Field(default=100_000, ge=1)
+    toolbox_max_output_bytes: int = Field(default=50 * 1024 * 1024 * 1024, ge=1)
+
     # ---- GDAL 子进程 ----
     gdal_bin_dir: Path | None = None
     gdal_cache_max_mb: int | None = Field(default=None, ge=1)
@@ -165,7 +174,13 @@ class Settings(BaseSettings):
             raise ValueError("WORKER_QUEUES 至少需要包含 light 或 heavy")
         return tuple(queues)
 
-    @field_validator("gdal_bin_dir", mode="before")
+    @field_validator(
+        "gdal_bin_dir",
+        "toolbox_data_dir",
+        "toolbox_node_bin",
+        "toolbox_node_modules",
+        mode="before",
+    )
     @classmethod
     def _empty_path_to_none(cls, value: Any) -> Any:
         if value is None:

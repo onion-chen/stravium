@@ -42,9 +42,18 @@ CREATE TABLE IF NOT EXISTS gis_core.gis_jobs (
   started_at timestamptz,
   finished_at timestamptz,
   idempotency_key varchar(128),
+  task_name varchar(160),
+  output_dir varchar(500),
+  result_json jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- 兼容已存在的旧测试库：补齐控制面 V11 的工具箱任务字段。
+ALTER TABLE gis_core.gis_jobs ADD COLUMN IF NOT EXISTS task_name varchar(160);
+ALTER TABLE gis_core.gis_jobs ADD COLUMN IF NOT EXISTS output_dir varchar(500);
+ALTER TABLE gis_core.gis_jobs
+  ADD COLUMN IF NOT EXISTS result_json jsonb NOT NULL DEFAULT '{}'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_gis_jobs_status_queue ON gis_core.gis_jobs (status, queue, id ASC);
 CREATE INDEX IF NOT EXISTS idx_gis_jobs_lease ON gis_core.gis_jobs (lease_until)

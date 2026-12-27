@@ -48,6 +48,17 @@ class JobType(StrEnum):
     CONTOUR = "contour"
     CLIP = "clip"
     BUFFER = "buffer"
+    TOOLBOX_WHITE_MODEL_3DTILES = "toolbox_white_model_3dtiles"
+    TOOLBOX_MODEL_TO_3DTILES = "toolbox_model_to_3dtiles"
+    TOOLBOX_POINTCLOUD_3DTILES = "toolbox_pointcloud_3dtiles"
+    TOOLBOX_OSGB_3DTILES = "toolbox_osgb_3dtiles"
+    TOOLBOX_3DTILES_TRANSFORM = "toolbox_3dtiles_transform"
+    TOOLBOX_3DTILES_PROCESS = "toolbox_3dtiles_process"
+    TOOLBOX_TILES_PACKAGE = "toolbox_tiles_package"
+    TOOLBOX_IMAGERY_PROCESS = "toolbox_imagery_process"
+    TOOLBOX_TERRAIN_TILES = "toolbox_terrain_tiles"
+    TOOLBOX_VECTOR_TILES = "toolbox_vector_tiles"
+    TOOLBOX_FORMAT_REPROJECT = "toolbox_format_reproject"
 
 
 class ClaimOutcome(StrEnum):
@@ -108,7 +119,7 @@ class Job:
     """gis_core.gis_jobs 的一行。字段名与外部契约保持一致。"""
 
     id: int
-    dataset_id: int
+    dataset_id: int | None
     job_type: str
     queue: str
     tenant_id: int | str | None = None
@@ -125,6 +136,9 @@ class Job:
     started_at: datetime | None = None
     finished_at: datetime | None = None
     idempotency_key: str | None = None
+    task_name: str | None = None
+    output_dir: str | None = None
+    result_json: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,7 +241,7 @@ class JobMessage:
     """RabbitMQ 消息体契约（camelCase 字段名不可更改）。"""
 
     job_id: int
-    dataset_id: int
+    dataset_id: int | None
     job_type: str
     trace_id: str | None = None
 
@@ -247,17 +261,26 @@ class JobMessage:
 
         if not _is_positive_int(raw_job_id):
             raise ValueError("jobId 必须是正整数")
-        if not _is_positive_int(raw_dataset_id):
-            raise ValueError("datasetId 必须是正整数")
         if not isinstance(raw_job_type, str) or not raw_job_type.strip():
             raise ValueError("jobType 必须是非空字符串")
+        job_type = raw_job_type.strip()
+        # 工具箱任务允许没有关联数据集（workspace 输入且不注册数据集），
+        # 其余算子仍严格要求正整数 datasetId。
+        if raw_dataset_id is None:
+            if not job_type.startswith("toolbox_"):
+                raise ValueError("datasetId 必须是正整数")
+            dataset_id: int | None = None
+        elif not _is_positive_int(raw_dataset_id):
+            raise ValueError("datasetId 必须是正整数")
+        else:
+            dataset_id = int(raw_dataset_id)
         if raw_trace_id is not None and not isinstance(raw_trace_id, str):
             raise ValueError("traceId 必须是字符串或 null")
         trace_id = raw_trace_id.strip() if isinstance(raw_trace_id, str) else None
         return cls(
             job_id=int(raw_job_id),
-            dataset_id=int(raw_dataset_id),
-            job_type=raw_job_type.strip(),
+            dataset_id=dataset_id,
+            job_type=job_type,
             trace_id=trace_id or None,
         )
 

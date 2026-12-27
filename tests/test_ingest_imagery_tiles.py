@@ -224,7 +224,7 @@ def test_handler_job_type_and_manual_registration() -> None:
 def test_default_registry_registers_new_operators_in_control_plane_order() -> None:
     registry = build_default_registry()
     job_types = list(registry.job_types())
-    assert len(job_types) == 18
+    assert len(job_types) == 29
     assert job_types.index("ingest_imagery_tiles") == job_types.index("build_imagery_tiles") + 1
     assert job_types.index("ingest_terrain_tiles") == job_types.index("build_terrain") + 1
     assert isinstance(registry.get("ingest_imagery_tiles"), IngestImageryTilesHandler)

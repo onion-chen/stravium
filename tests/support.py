@@ -88,7 +88,7 @@ def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
 @dataclass
 class _JobState:
     id: int
-    dataset_id: int
+    dataset_id: int | None
     job_type: str
     queue: str
     status: str
@@ -105,6 +105,9 @@ class _JobState:
     started_at: float | None = None
     finished_at: float | None = None
     idempotency_key: str | None = None
+    result_json: dict[str, Any] | None = None
+    task_name: str | None = None
+    output_dir: str | None = None
 
     @staticmethod
     def _as_datetime(value: float | None) -> datetime | None:
@@ -128,6 +131,9 @@ class _JobState:
             started_at=self._as_datetime(self.started_at),
             finished_at=self._as_datetime(self.finished_at),
             idempotency_key=self.idempotency_key,
+            task_name=self.task_name,
+            output_dir=self.output_dir,
+            result_json=dict(self.result_json) if isinstance(self.result_json, dict) else {},
         )
 
 
@@ -236,13 +242,15 @@ class InMemoryRepository:
         self,
         job_id: int,
         *,
-        dataset_id: int,
+        dataset_id: int | None = None,
         job_type: str = "probe",
         queue: str = "light",
         status: str = "pending",
         retry_count: int = 0,
         trace_id: str | None = None,
         params_json: dict[str, Any] | None = None,
+        task_name: str | None = None,
+        output_dir: str | None = None,
     ) -> Job:
         with self._lock:
             now = time.time()
@@ -261,9 +269,18 @@ class InMemoryRepository:
                 trace_id=trace_id,
                 created_at=now,
                 updated_at=now,
+                task_name=task_name,
+                output_dir=output_dir,
             )
             self.jobs[job_id] = state
             return state.to_job()
+
+    def job_result(self, job_id: int) -> dict[str, Any] | None:
+        """返回内存任务最近写入的 result_json（测试辅助）。"""
+
+        with self._lock:
+            result = self.jobs[job_id].result_json
+            return dict(result) if isinstance(result, dict) else result
 
     def job_state(self, job_id: int) -> Job:
         with self._lock:
@@ -330,7 +347,7 @@ class InMemoryRepository:
                     current_status="failed",
                     job_type=state.job_type,
                 )
-            dataset = self.datasets.get(state.dataset_id)
+            dataset = self.datasets.get(state.dataset_id) if state.dataset_id is not None else None
             state.status = "running"
             state.worker_id = worker_id
             state.lease_until = now + lease_ttl_seconds
@@ -340,6 +357,22 @@ class InMemoryRepository:
             state.started_at = state.started_at or now
             state.finished_at = None
             state.updated_at = now
+            if state.dataset_id is None:
+                if str(state.job_type).startswith("toolbox_"):
+                    return ClaimResult(
+                        outcome=ClaimOutcome.CLAIMED,
+                        job=state.to_job(),
+                        dataset=None,
+                    )
+                state.status = "failed"
+                state.lease_until = None
+                state.error_message = "dataset not found for job"
+                state.finished_at = now
+                return ClaimResult(
+                    outcome=ClaimOutcome.EXHAUSTED,
+                    current_status="failed",
+                    job_type=state.job_type,
+                )
             if dataset is None:
                 state.status = "failed"
                 state.lease_until = None
@@ -377,7 +410,9 @@ class InMemoryRepository:
                     continue
                 if state.retry_count >= max_retries:
                     continue
-                dataset = self.datasets.get(state.dataset_id)
+                dataset = (
+                    self.datasets.get(state.dataset_id) if state.dataset_id is not None else None
+                )
                 state.status = "running"
                 state.worker_id = worker_id
                 state.lease_until = now + lease_ttl_seconds
@@ -387,6 +422,12 @@ class InMemoryRepository:
                 state.started_at = state.started_at or now
                 state.finished_at = None
                 state.updated_at = now
+                if state.dataset_id is None and str(state.job_type).startswith("toolbox_"):
+                    return ClaimResult(
+                        outcome=ClaimOutcome.CLAIMED,
+                        job=state.to_job(),
+                        dataset=None,
+                    )
                 if dataset is None:
                     state.status = "failed"
                     state.lease_until = None
@@ -473,14 +514,12 @@ class InMemoryRepository:
         worker_id: str,
         attempt: int,
         dataset_update: DatasetUpdate,
+        result_json: dict[str, Any] | None = None,
     ) -> bool:
         with self._lock:
             state = self.jobs.get(job_id)
             if state is None or not self._owns(state, worker_id, attempt):
                 return False
-            dataset = self.datasets.get(state.dataset_id)
-            if dataset is None:
-                raise RuntimeError("dataset not found for job")
             state.status = "succeeded"
             state.progress = 100
             state.error_message = None
@@ -488,6 +527,23 @@ class InMemoryRepository:
             state.started_at = state.started_at or time.time()
             state.finished_at = time.time()
             state.updated_at = time.time()
+            if result_json is not None:
+                state.result_json = dict(result_json)
+            job_type = str(state.job_type)
+            if job_type.startswith("toolbox_"):
+                params = state.params_json
+                if params.get("registerAsDataset") is True:
+                    target_id = params.get("targetDatasetId")
+                    if isinstance(target_id, bool) or not isinstance(target_id, int):
+                        raise RuntimeError("toolbox 任务缺少合法 targetDatasetId")
+                    dataset = self.datasets.get(target_id)
+                    if dataset is None:
+                        raise RuntimeError("dataset not found for job")
+                    self._apply_dataset_update(dataset, dataset_update)
+                return True
+            dataset = self.datasets.get(state.dataset_id) if state.dataset_id is not None else None
+            if dataset is None:
+                raise RuntimeError("dataset not found for job")
             self._apply_dataset_update(dataset, dataset_update)
             return True
 
@@ -514,9 +570,25 @@ class InMemoryRepository:
                 state.lease_until = None
                 state.finished_at = now
                 state.updated_at = now
-                dataset = self.datasets.get(state.dataset_id)
+                dataset_id = state.dataset_id
+                job_type = str(state.job_type)
+                if job_type.startswith("toolbox_"):
+                    params = state.params_json
+                    target_id = (
+                        params.get("targetDatasetId")
+                        if params.get("registerAsDataset") is True
+                        else None
+                    )
+                    dataset_id = (
+                        target_id
+                        if isinstance(target_id, int) and not isinstance(target_id, bool)
+                        else None
+                    )
+                dataset = self.datasets.get(dataset_id) if dataset_id is not None else None
                 if dataset is not None:
                     dataset.status = "failed"
+                    if job_type.startswith("toolbox_"):
+                        dataset.meta_json["toolboxError"] = message
                     dataset.updated_at = now
                 return FailureOutcome.EXHAUSTED
             state.status = "pending"
@@ -620,9 +692,23 @@ class InMemoryRepository:
         state.lease_until = None
         state.finished_at = now
         state.updated_at = now
-        dataset = self.datasets.get(state.dataset_id)
+        dataset_id = state.dataset_id
+        if str(state.job_type).startswith("toolbox_"):
+            params = state.params_json
+            if params.get("registerAsDataset") is True:
+                target_id = params.get("targetDatasetId")
+                dataset_id = (
+                    target_id
+                    if isinstance(target_id, int) and not isinstance(target_id, bool)
+                    else None
+                )
+            else:
+                dataset_id = None
+        dataset = self.datasets.get(dataset_id) if dataset_id is not None else None
         if dataset is not None:
             dataset.status = "failed"
+            if str(state.job_type).startswith("toolbox_"):
+                dataset.meta_json["toolboxError"] = state.error_message
             dataset.updated_at = now
 
     def _apply_dataset_update(self, dataset: _DatasetState, update: DatasetUpdate) -> None:
@@ -658,7 +744,15 @@ class InMemoryRepository:
                 and ".." not in effective_artifact.split("/")
                 and "\\" not in effective_artifact
             )
-            if effective_artifact not in allowed_artifacts and not three_ok:
+            toolbox_prefix = f"toolbox/{dataset.id}/"
+            toolbox_ok = effective_artifact == f"toolbox/{dataset.id}" or (
+                effective_artifact.startswith(toolbox_prefix)
+                and len(effective_artifact) > len(toolbox_prefix)
+                and ".." not in effective_artifact.split("/")
+                and "\\" not in effective_artifact
+                and not effective_artifact.endswith("/")
+            )
+            if effective_artifact not in allowed_artifacts and not three_ok and not toolbox_ok:
                 raise ValueError("非法 artifact_key")
             dataset.cog_key = effective_artifact
         if update.srid is not None:
@@ -728,6 +822,67 @@ class FakeStorage:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         return target
+
+    def seed_object(self, bucket: str, key: str, data: bytes | Path) -> None:
+        """写入内存对象存储（测试辅助）。"""
+
+        validate_object_key(key)
+        payload = data.read_bytes() if isinstance(data, Path) else bytes(data)
+        with self._lock:
+            self.directory_uploads[(bucket, key)] = payload
+
+    def download_object(
+        self,
+        bucket: str,
+        key: str,
+        destination: Path | str,
+        *,
+        label: str = "对象",
+    ) -> Path:
+        validate_object_key(key)
+        with self._lock:
+            data = self.directory_uploads.get((bucket, key))
+        if data is None:
+            raise StorageError(f"{label}不存在: {bucket}/{key}")
+        target = Path(destination)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        return target
+
+    def download_prefix(
+        self,
+        bucket: str,
+        prefix: str,
+        destination_dir: Path | str,
+        *,
+        label: str = "对象目录",
+        max_files: int = 100_000,
+    ) -> list[Path]:
+        safe_prefix = validate_object_key(prefix.strip().rstrip("/"))
+        with self._lock:
+            items = sorted(
+                (key, data)
+                for (item_bucket, key), data in self.directory_uploads.items()
+                if item_bucket == bucket and key.startswith(f"{safe_prefix}/")
+            )
+        if not items:
+            raise StorageError(f"{label}不存在: {bucket}/{safe_prefix}")
+        if len(items) > max_files:
+            raise StorageError(f"对象数量超过上限 {max_files}")
+        root = Path(destination_dir)
+        root.mkdir(parents=True, exist_ok=True)
+        root_resolved = root.resolve()
+        downloaded: list[Path] = []
+        for key, data in items:
+            relative = key[len(safe_prefix) + 1 :]
+            validate_object_key(relative)
+            target = (root / relative).resolve()
+            if not target.is_relative_to(root_resolved):
+                raise StorageError(f"对象 Key 越出下载目录根: {key}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            downloaded.append(target)
+        return downloaded
 
     def upload_directory(
         self,

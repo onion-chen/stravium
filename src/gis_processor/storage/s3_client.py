@@ -417,6 +417,88 @@ class S3Storage:
             raise ValueError("COG Key 必须位于 cog/ 前缀下")
         return self._download_object(self._cog_bucket, safe_key, destination, label="COG 对象")
 
+    def _validate_read_bucket(self, bucket: str) -> str:
+        """只允许读取 gis-raw 与受管产物桶，绝不访问 gis-styles 或任意桶。"""
+
+        if bucket != self._raw_bucket and bucket not in self._writable_buckets():
+            raise StorageError(f"不允许读取桶 {bucket!r}（仅允许 gis-raw 与受管产物桶）")
+        return bucket
+
+    def download_object(
+        self,
+        bucket: str,
+        key: str,
+        destination: Path | str,
+        *,
+        label: str = "对象",
+    ) -> Path:
+        """从受管桶下载单个合法对象（供工具箱 dataset 输入回退制品时使用）。"""
+
+        self._validate_read_bucket(bucket)
+        safe_key = validate_object_key(key)
+        return self._download_object(bucket, safe_key, destination, label=label)
+
+    def download_prefix(
+        self,
+        bucket: str,
+        prefix: str,
+        destination_dir: Path | str,
+        *,
+        label: str = "对象目录",
+        max_files: int = 100_000,
+    ) -> list[Path]:
+        """把受管桶内某前缀下的全部普通对象下载到本地目录（保持相对路径）。
+
+        用于工具箱 ``inputMode=dataset`` 读取 3D Tiles/瓦片目录等制品；前缀与每个
+        相对 Key 都经 :func:`validate_object_key` 校验，拒绝越界相对路径。
+        """
+
+        self._validate_read_bucket(bucket)
+        safe_prefix = validate_object_key(prefix.strip().rstrip("/"))
+        if isinstance(max_files, bool) or not isinstance(max_files, int) or max_files < 1:
+            raise ValueError("max_files 必须是正整数")
+        dest_root = Path(destination_dir)
+        dest_root.mkdir(parents=True, exist_ok=True)
+        dest_root_resolved = dest_root.resolve()
+        paginator = self._client.get_paginator("list_objects_v2")
+        downloaded: list[Path] = []
+        try:
+            pages = paginator.paginate(Bucket=bucket, Prefix=f"{safe_prefix}/")
+            for page in pages:
+                for item in page.get("Contents", []) or []:
+                    key = str(item.get("Key") or "")
+                    if not key or key.endswith("/"):
+                        continue
+                    if not key.startswith(f"{safe_prefix}/"):
+                        continue
+                    relative = key[len(safe_prefix) + 1 :]
+                    if not relative:
+                        continue
+                    try:
+                        validate_object_key(relative)
+                    except ValueError as exc:
+                        raise StorageError(f"对象相对路径非法: {relative!r}") from exc
+                    target = (dest_root / relative).resolve()
+                    if not target.is_relative_to(dest_root_resolved):
+                        raise StorageError(f"对象 Key 越出下载目录根: {key!r}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    self._download_object(bucket, key, target, label=label)
+                    downloaded.append(target)
+                    if len(downloaded) > max_files:
+                        raise StorageError(f"前缀 {safe_prefix!r} 下对象数量超过上限 {max_files}")
+        except StorageError:
+            raise
+        except ClientError as exc:
+            raise StorageError(
+                self._describe_client_error("列举对象前缀", f"{bucket}/{safe_prefix}", exc)
+            ) from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"列举对象前缀 {safe_prefix!r} 失败: {exc}") from exc
+        if not downloaded:
+            raise StorageError(f"桶 {bucket!r} 的前缀 {safe_prefix!r} 下没有可下载对象")
+        downloaded.sort(key=lambda path: path.as_posix())
+        return downloaded
+
     def upload_cog(
         self,
         key: str,

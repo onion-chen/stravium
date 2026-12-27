@@ -6,6 +6,7 @@ Job 的主键、队列名及查询条件全部使用参数化 SQL，空间表名
 
 from __future__ import annotations
 
+import json
 import math
 import threading
 from collections.abc import Mapping, Sequence
@@ -20,6 +21,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from gis_processor.config import Settings
+from gis_processor.logging_setup import get_logger
 from gis_processor.models import (
     TERMINAL_JOB_STATUSES,
     ClaimOutcome,
@@ -35,12 +37,28 @@ from gis_processor.models import (
     validate_spatial_table_name,
 )
 
-_JOB_COLUMNS = (
-    "id, tenant_id, dataset_id, job_type, queue, params_json, status, progress, "
-    "worker_id, lease_until, retry_count, error_message, trace_id, started_at, finished_at, "
-    "idempotency_key, created_at, updated_at"
+_LOGGER = get_logger(__name__)
+
+_JOB_BASE_COLUMNS: tuple[str, ...] = (
+    "id",
+    "tenant_id",
+    "dataset_id",
+    "job_type",
+    "queue",
+    "params_json",
+    "status",
+    "progress",
+    "worker_id",
+    "lease_until",
+    "retry_count",
+    "error_message",
+    "trace_id",
+    "started_at",
+    "finished_at",
+    "idempotency_key",
+    "created_at",
+    "updated_at",
 )
-_JOB_COLUMNS_J = ", ".join(f"j.{column.strip()}" for column in _JOB_COLUMNS.split(","))
 _DATASET_STATUSES = frozenset({"processing", "ready", "failed"})
 _RETRY_EXHAUSTED_MESSAGE = "retry limit exceeded"
 _MISSING_DATASET_MESSAGE = "dataset not found for job"
@@ -70,6 +88,17 @@ class _DatasetLayout:
     center_columns: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True, slots=True)
+class _JobLayout:
+    """``gis_jobs`` 实际列布局（兼容 V11 之前没有 task_name/output_dir/result_json 的旧库）。"""
+
+    columns: str
+    columns_j: str
+    has_task_name: bool
+    has_output_dir: bool
+    has_result_json: bool
+
+
 def _normalise_data_type(value: Any) -> str | None:
     """把库内类型/类别值归一化为算子使用的 ``vector`` / ``raster``。"""
 
@@ -77,6 +106,52 @@ def _normalise_data_type(value: Any) -> str | None:
         return None
     text = str(value)
     return _UNIFIED_CATEGORY_TO_DATA_TYPE.get(text, text)
+
+
+def _coerce_params(raw: Any) -> dict[str, Any]:
+    """把 ``params_json`` 归一化为 dict（兼容 jsonb 已解析或字符串两种形态）。"""
+
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return {}
+        return dict(parsed) if isinstance(parsed, Mapping) else {}
+    return {}
+
+
+def _is_toolbox_job_type(job_type: Any) -> bool:
+    return isinstance(job_type, str) and job_type.startswith("toolbox_")
+
+
+def _toolbox_target_dataset_id(
+    job_type: Any,
+    params: Any,
+    *,
+    strict: bool = False,
+) -> int | None:
+    """解析工具箱任务注册的目标数据集 ID。
+
+    ``toolbox_*`` 任务的 ``gis_jobs.dataset_id`` 在 dataset 输入且不注册时指向
+    源数据集，绝不能把它当回写目标；只有 ``registerAsDataset=true`` 且携带
+    合法 ``targetDatasetId`` 时才允许更新派生数据集。
+    """
+
+    if not _is_toolbox_job_type(job_type):
+        return None
+    parsed = _coerce_params(params)
+    if parsed.get("registerAsDataset") is not True:
+        return None
+    target = parsed.get("targetDatasetId")
+    if isinstance(target, bool) or not isinstance(target, int) or target <= 0:
+        if strict:
+            raise RepositoryError(
+                "toolbox 任务声明 registerAsDataset=true 但缺少合法 targetDatasetId"
+            )
+        return None
+    return int(target)
 
 
 class RepositoryError(RuntimeError):
@@ -87,7 +162,7 @@ def _job_from_row(row: Mapping[str, Any]) -> Job:
     params = row.get("params_json")
     return Job(
         id=int(row["id"]),
-        dataset_id=int(row["dataset_id"]),
+        dataset_id=(int(row["dataset_id"]) if row.get("dataset_id") is not None else None),
         job_type=str(row["job_type"]),
         queue=str(row["queue"]),
         tenant_id=row.get("tenant_id"),
@@ -104,6 +179,11 @@ def _job_from_row(row: Mapping[str, Any]) -> Job:
         started_at=row.get("started_at"),
         finished_at=row.get("finished_at"),
         idempotency_key=row.get("idempotency_key"),
+        task_name=row.get("task_name"),
+        output_dir=row.get("output_dir"),
+        result_json=(
+            dict(row.get("result_json")) if isinstance(row.get("result_json"), Mapping) else {}
+        ),
     )
 
 
@@ -180,6 +260,8 @@ class PostgresRepository:
         self._owns_pool = pool is None
         self._layout: _DatasetLayout | None = None
         self._layout_lock = threading.Lock()
+        self._job_layout_cache: _JobLayout | None = None
+        self._job_layout_lock = threading.Lock()
         if pool is not None:
             self._pool = pool
             return
@@ -234,6 +316,63 @@ class PostgresRepository:
     # ------------------------------------------------------------------
     # 数据集表列布局探测（兼容 data_type/cog_key 与 category/artifact_key）
     # ------------------------------------------------------------------
+    def _supports_result_json(self) -> bool:
+        """探测 V11 新增的 ``gis_jobs.result_json`` 列（旧库缺失时跳过回写）。"""
+
+        return self._job_layout().has_result_json
+
+    def _job_layout(self) -> _JobLayout:
+        """探测并缓存 ``gis_core.gis_jobs`` 可选列（task_name/output_dir/result_json）。"""
+
+        cached = self._job_layout_cache
+        if cached is not None:
+            return cached
+        with self._job_layout_lock:
+            if self._job_layout_cache is not None:
+                return self._job_layout_cache
+            with self._pool.connection() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT column_name
+                    FROM information_schema.columns
+                    WHERE table_schema = 'gis_core' AND table_name = 'gis_jobs'
+                    """
+                ).fetchall()
+            names = {str(row["column_name"]) for row in rows}
+            if not names:
+                raise RepositoryError(
+                    "gis_core.gis_jobs 不存在，请先执行 gis-console-server 的数据库迁移"
+                )
+            missing_base = [column for column in _JOB_BASE_COLUMNS if column not in names]
+            if missing_base:
+                raise RepositoryError("gis_core.gis_jobs 缺少契约字段: " + ", ".join(missing_base))
+            has_task_name = "task_name" in names
+            has_output_dir = "output_dir" in names
+            has_result_json = "result_json" in names
+            columns = list(_JOB_BASE_COLUMNS)
+            columns.append("task_name" if has_task_name else "NULL::varchar AS task_name")
+            columns.append("output_dir" if has_output_dir else "NULL::varchar AS output_dir")
+            columns.append("result_json" if has_result_json else "'{}'::jsonb AS result_json")
+            columns_j = [f"j.{column}" for column in _JOB_BASE_COLUMNS]
+            columns_j.append(
+                "j.task_name AS task_name" if has_task_name else "NULL::varchar AS task_name"
+            )
+            columns_j.append(
+                "j.output_dir AS output_dir" if has_output_dir else "NULL::varchar AS output_dir"
+            )
+            columns_j.append(
+                "j.result_json AS result_json" if has_result_json else "'{}'::jsonb AS result_json"
+            )
+            layout = _JobLayout(
+                columns=", ".join(columns),
+                columns_j=", ".join(columns_j),
+                has_task_name=has_task_name,
+                has_output_dir=has_output_dir,
+                has_result_json=has_result_json,
+            )
+            self._job_layout_cache = layout
+            return layout
+
     def _dataset_layout(self) -> _DatasetLayout:
         """探测并缓存 ``gis_core.gis_datasets`` 的列布局。
 
@@ -346,6 +485,7 @@ class PostgresRepository:
         _validate_int_id(job_id, "job_id")
         self._validate_claim_params(worker_id, max_retries, lease_ttl_seconds)
         self._dataset_layout()  # 在进入抢占事务前完成列布局探测，避免嵌套借用连接
+        job_columns = self._job_layout().columns
         with self._pool.connection() as conn:
             for _ in range(3):
                 row = conn.execute(
@@ -369,7 +509,7 @@ class PostgresRepository:
                               AND (lease_until IS NULL OR lease_until < now())
                           )
                       )
-                    RETURNING {_JOB_COLUMNS}
+                    RETURNING {job_columns}
                     """,
                     (worker_id, lease_ttl_seconds, job_id, max_retries),
                 ).fetchone()
@@ -437,6 +577,7 @@ class PostgresRepository:
         self._validate_claim_params(worker_id, max_retries, lease_ttl_seconds)
         queue_list = self._validate_queues(queues)
         self._dataset_layout()  # 同上：先探测布局，再进入抢占事务
+        job_columns_j = self._job_layout().columns_j
         with self._pool.connection() as conn:
             row = conn.execute(
                 f"""
@@ -468,7 +609,7 @@ class PostgresRepository:
                     updated_at = now()
                 FROM candidate AS c
                 WHERE j.id = c.id
-                RETURNING {_JOB_COLUMNS_J}
+                RETURNING {job_columns_j}
                 """,
                 (queue_list, max_retries, worker_id, lease_ttl_seconds),
             ).fetchone()
@@ -510,12 +651,23 @@ class PostgresRepository:
                       status = 'pending'
                       OR lease_until IS NULL
                       OR lease_until < now()
-                  )
-                RETURNING dataset_id
+                    )
+                RETURNING id, dataset_id, job_type, params_json
                 """,
                 (_RETRY_EXHAUSTED_MESSAGE, queue_list, max_retries),
             ).fetchall()
-            dataset_ids = [int(row["dataset_id"]) for row in rows]
+            dataset_ids: list[int] = []
+            toolbox_dataset_ids: list[int] = []
+            for row in rows:
+                job_type = row.get("job_type")
+                if _is_toolbox_job_type(job_type):
+                    target = _toolbox_target_dataset_id(
+                        job_type, row.get("params_json"), strict=False
+                    )
+                    if target is not None:
+                        toolbox_dataset_ids.append(target)
+                elif row.get("dataset_id") is not None:
+                    dataset_ids.append(int(row["dataset_id"]))
             if dataset_ids:
                 conn.execute(
                     """
@@ -525,7 +677,21 @@ class PostgresRepository:
                     """,
                     (dataset_ids,),
                 )
-            return len(dataset_ids)
+            if toolbox_dataset_ids:
+                conn.execute(
+                    """
+                    UPDATE gis_core.gis_datasets
+                    SET status = 'failed',
+                        meta_json = COALESCE(meta_json, '{}'::jsonb) || %s,
+                        updated_at = now()
+                    WHERE id = ANY(%s)
+                    """,
+                    (
+                        Jsonb({"toolboxError": _RETRY_EXHAUSTED_MESSAGE}),
+                        toolbox_dataset_ids,
+                    ),
+                )
+            return len(rows)
 
     # ------------------------------------------------------------------
     # 执行期：心跳 / 进度
@@ -618,42 +784,75 @@ class PostgresRepository:
         worker_id: str,
         attempt: int,
         dataset_update: DatasetUpdate,
+        result_json: Mapping[str, Any] | None = None,
     ) -> bool:
         """原子地置任务 succeeded 并写回 gis_datasets。
 
         仅当任务仍为 running 且 worker_id / attempt 匹配时才生效；失去所有权的
         旧 Worker 既不能标记成功，也不能改写数据集元数据。返回 ``False`` 表示
         所有权已丢失。
+
+        - 普通算子把 ``dataset_update`` 写到 ``job.dataset_id`` 对应的数据集；
+        - ``toolbox_*`` 任务仅在 ``params_json.registerAsDataset=true`` 时把
+          ``dataset_update`` 写到 ``params_json.targetDatasetId``（dataset 输入且
+          不注册时 ``job.dataset_id`` 是只读源数据集，绝不回写）；
+        - ``result_json`` 非空且库已应用 V11 迁移时写入 ``gis_jobs.result_json``。
         """
 
         _validate_int_id(job_id, "job_id")
         if attempt < 1:
             raise ValueError("attempt 必须 >= 1")
         layout = self._dataset_layout()
+        supports_result = self._supports_result_json()
+        if result_json is not None and not supports_result:
+            _LOGGER.warning(
+                "job.result_json_column_missing",
+                jobId=job_id,
+                hint="请执行 gis-console-server V11 迁移以支持 result_json 回写",
+            )
+        set_clauses = [
+            "status = 'succeeded'",
+            "progress = 100",
+            "error_message = NULL",
+            "lease_until = NULL",
+            "started_at = COALESCE(started_at, now())",
+            "finished_at = now()",
+            "updated_at = now()",
+        ]
+        params: list[Any] = []
+        if result_json is not None and supports_result:
+            if not isinstance(result_json, Mapping):
+                raise ValueError("result_json 必须是 JSON 对象")
+            set_clauses.append("result_json = %s")
+            params.append(Jsonb(dict(result_json)))
         with self._pool.connection() as conn:
             row = conn.execute(
-                """
-                UPDATE gis_core.gis_jobs
-                SET status = 'succeeded',
-                    progress = 100,
-                    error_message = NULL,
-                    lease_until = NULL,
-                    started_at = COALESCE(started_at, now()),
-                    finished_at = now(),
-                    updated_at = now()
+                "UPDATE gis_core.gis_jobs SET "
+                + ", ".join(set_clauses)
+                + """
                 WHERE id = %s
                   AND status = 'running'
                   AND worker_id = %s
                   AND retry_count = %s
-                RETURNING dataset_id
+                RETURNING dataset_id, job_type, params_json
                 """,
-                (job_id, worker_id, attempt),
+                (*params, job_id, worker_id, attempt),
             ).fetchone()
             if row is None:
                 return False
-            if row["dataset_id"] is None:
+            job_type = row.get("job_type")
+            if _is_toolbox_job_type(job_type):
+                target_id = _toolbox_target_dataset_id(
+                    job_type, row.get("params_json"), strict=True
+                )
+                if target_id is None:
+                    # 未注册数据集的工具箱任务：只有 job 终态与 result_json，无数据集回写。
+                    return True
+                dataset_id = target_id
+            elif row.get("dataset_id") is None:
                 raise RepositoryError(f"job {job_id} 关联的数据集不存在，无法完成元数据回写")
-            dataset_id = int(row["dataset_id"])
+            else:
+                dataset_id = int(row["dataset_id"])
             updated = self._apply_dataset_update(conn, dataset_id, dataset_update, layout=layout)
             if updated == 0:
                 raise RepositoryError(
@@ -681,10 +880,11 @@ class PostgresRepository:
         if attempt < 1 or max_retries < 1 or max_error_length < 1:
             raise ValueError("attempt/max_retries/max_error_length 必须为正整数")
         message = _truncate_error(error_message, max_error_length)
+        supports_result = self._supports_result_json()
         with self._pool.connection() as conn:
             row = conn.execute(
                 """
-                SELECT status, worker_id, retry_count, dataset_id
+                SELECT status, worker_id, retry_count, dataset_id, job_type, params_json
                 FROM gis_core.gis_jobs
                 WHERE id = %s
                 FOR UPDATE
@@ -699,27 +899,56 @@ class PostgresRepository:
                 or int(row["retry_count"]) != attempt
             ):
                 return FailureOutcome.LOST
+            job_type = row.get("job_type")
             if attempt >= max_retries:
+                set_clauses = [
+                    "status = 'failed'",
+                    "error_message = %s",
+                    "lease_until = NULL",
+                    "finished_at = now()",
+                    "updated_at = now()",
+                ]
+                params: list[Any] = [message]
+                if supports_result and _is_toolbox_job_type(job_type):
+                    set_clauses.append("result_json = %s")
+                    params.append(
+                        Jsonb(
+                            {
+                                "success": False,
+                                "error": message,
+                                "toolType": job_type,
+                                "jobId": job_id,
+                            }
+                        )
+                    )
                 conn.execute(
-                    """
-                    UPDATE gis_core.gis_jobs
-                    SET status = 'failed',
-                        error_message = %s,
-                        lease_until = NULL,
-                        finished_at = now(),
-                        updated_at = now()
-                    WHERE id = %s
-                    """,
-                    (message, job_id),
+                    "UPDATE gis_core.gis_jobs SET " + ", ".join(set_clauses) + " WHERE id = %s",
+                    (*params, job_id),
                 )
-                conn.execute(
-                    """
-                    UPDATE gis_core.gis_datasets
-                    SET status = 'failed', updated_at = now()
-                    WHERE id = %s
-                    """,
-                    (int(row["dataset_id"]),),
-                )
+                if _is_toolbox_job_type(job_type):
+                    target_id = _toolbox_target_dataset_id(
+                        job_type, row.get("params_json"), strict=False
+                    )
+                    if target_id is not None:
+                        conn.execute(
+                            """
+                            UPDATE gis_core.gis_datasets
+                            SET status = 'failed',
+                                meta_json = COALESCE(meta_json, '{}'::jsonb) || %s,
+                                updated_at = now()
+                            WHERE id = %s
+                            """,
+                            (Jsonb({"toolboxError": message}), target_id),
+                        )
+                elif row.get("dataset_id") is not None:
+                    conn.execute(
+                        """
+                        UPDATE gis_core.gis_datasets
+                        SET status = 'failed', updated_at = now()
+                        WHERE id = %s
+                        """,
+                        (int(row["dataset_id"]),),
+                    )
                 return FailureOutcome.EXHAUSTED
             conn.execute(
                 """
@@ -782,9 +1011,10 @@ class PostgresRepository:
         """按主键读取任务（测试、运维排查使用）。"""
 
         _validate_int_id(job_id, "job_id")
+        job_columns = self._job_layout().columns
         with self._pool.connection() as conn:
             row = conn.execute(
-                f"SELECT {_JOB_COLUMNS} FROM gis_core.gis_jobs WHERE id = %s",
+                f"SELECT {job_columns} FROM gis_core.gis_jobs WHERE id = %s",
                 (job_id,),
             ).fetchone()
             return _job_from_row(row) if row is not None else None
@@ -1067,6 +1297,34 @@ class PostgresRepository:
 
     def _claimed_result(self, conn: Any, job: Job, worker_id: str) -> ClaimResult:
         layout = self._dataset_layout()
+        if job.dataset_id is None:
+            if _is_toolbox_job_type(job.job_type):
+                # workspace 输入且不注册数据集：允许没有关联数据集。
+                return ClaimResult(
+                    outcome=ClaimOutcome.CLAIMED,
+                    job=job,
+                    dataset=None,
+                )
+            conn.execute(
+                """
+                UPDATE gis_core.gis_jobs
+                SET status = 'failed',
+                    error_message = %s,
+                    lease_until = NULL,
+                    finished_at = now(),
+                    updated_at = now()
+                WHERE id = %s
+                  AND status = 'running'
+                  AND worker_id = %s
+                  AND retry_count = %s
+                """,
+                (_MISSING_DATASET_MESSAGE, job.id, worker_id, job.retry_count),
+            )
+            return ClaimResult(
+                outcome=ClaimOutcome.EXHAUSTED,
+                current_status=JobStatus.FAILED.value,
+                job_type=job.job_type,
+            )
         dataset_row = conn.execute(
             f"SELECT {layout.select_expr} FROM gis_core.gis_datasets WHERE id = %s",
             (job.dataset_id,),
@@ -1116,20 +1374,35 @@ class PostgresRepository:
                   OR lease_until IS NULL
                   OR lease_until < now()
               )
-            RETURNING dataset_id
+            RETURNING dataset_id, job_type, params_json
             """,
             (_RETRY_EXHAUSTED_MESSAGE, job_id, max_retries),
         ).fetchone()
         if row is None:
             return False
-        conn.execute(
-            """
-            UPDATE gis_core.gis_datasets
-            SET status = 'failed', updated_at = now()
-            WHERE id = %s
-            """,
-            (int(row["dataset_id"]),),
-        )
+        job_type = row.get("job_type")
+        if _is_toolbox_job_type(job_type):
+            target_id = _toolbox_target_dataset_id(job_type, row.get("params_json"), strict=False)
+            if target_id is not None:
+                conn.execute(
+                    """
+                    UPDATE gis_core.gis_datasets
+                    SET status = 'failed',
+                        meta_json = COALESCE(meta_json, '{}'::jsonb) || %s,
+                        updated_at = now()
+                    WHERE id = %s
+                    """,
+                    (Jsonb({"toolboxError": _RETRY_EXHAUSTED_MESSAGE}), target_id),
+                )
+        elif row.get("dataset_id") is not None:
+            conn.execute(
+                """
+                UPDATE gis_core.gis_datasets
+                SET status = 'failed', updated_at = now()
+                WHERE id = %s
+                """,
+                (int(row["dataset_id"]),),
+            )
         return True
 
     def _apply_dataset_update(
@@ -1178,7 +1451,15 @@ class PostgresRepository:
                 and ".." not in update.artifact_key.split("/")
                 and "\\" not in update.artifact_key
             )
-            if update.artifact_key not in allowed_artifacts and not three_ok:
+            toolbox_prefix = f"toolbox/{dataset_id}/"
+            toolbox_ok = update.artifact_key == f"toolbox/{dataset_id}" or (
+                update.artifact_key.startswith(toolbox_prefix)
+                and len(update.artifact_key) > len(toolbox_prefix)
+                and ".." not in update.artifact_key.split("/")
+                and "\\" not in update.artifact_key
+                and not update.artifact_key.endswith("/")
+            )
+            if update.artifact_key not in allowed_artifacts and not three_ok and not toolbox_ok:
                 raise ValueError(
                     f"artifact_key {update.artifact_key!r} "
                     f"不符合数据集 {dataset_id} 的产物 Key 规范"

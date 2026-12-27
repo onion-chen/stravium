@@ -14,3 +14,5 @@ tests
 work
 data
 *.log
+# 宿主机（尤其 Windows）安装的 Node 原生模块不能用于 Linux 镜像；镜像内由 npm ci 重新安装。
+tools/toolbox-node/node_modules

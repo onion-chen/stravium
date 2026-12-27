@@ -42,6 +42,12 @@ _CLEANUP_RETRY_DELAY_SECONDS = 0.2
 _SHORT_ERROR_LIMIT = 400
 
 
+def _allows_missing_dataset(job: Job) -> bool:
+    """工具箱任务（如 workspace 输入且不注册数据集）允许没有关联数据集。"""
+
+    return str(getattr(job, "job_type", "")).startswith("toolbox_")
+
+
 class JobOutcome(StrEnum):
     """一次消息/抢占处理的结果，消费者据此决定确认语义。
 
@@ -299,7 +305,7 @@ class JobProcessor:
             return self.handle_claim_result(claim, trace_id=trace_id)
         job = claim.job
         dataset = claim.dataset
-        if job is None or dataset is None:
+        if job is None or (dataset is None and not _allows_missing_dataset(job)):
             _LOGGER.error("job.claimed_without_payload")
             return JobOutcome.LOST
         effective_trace = _pick_trace(trace_id, job.trace_id)
@@ -325,7 +331,9 @@ class JobProcessor:
 
         outcome = claim.outcome
         if outcome == ClaimOutcome.CLAIMED:
-            if claim.job is None or claim.dataset is None:
+            if claim.job is None or (
+                claim.dataset is None and not _allows_missing_dataset(claim.job)
+            ):
                 _LOGGER.error("job.claimed_without_payload")
                 return JobOutcome.LOST
             # 对 RabbitMQ 入口，上下文已在 handle_message 绑定；PG 入口走 process_claim。
@@ -448,16 +456,24 @@ class JobProcessor:
                         f"算子 {job.job_type!r} 返回了非 DatasetUpdate 结果: "
                         f"{type(update).__name__}"
                     )
+                if _allows_missing_dataset(job) and not ctx.result_json.get("success"):
+                    raise HandlerError(
+                        f"工具箱算子 {job.job_type!r} 未通过 finalize_toolbox_job 写出结果摘要"
+                    )
             except Exception as exc:
                 return self._handle_attempt_exception(job, exc, cancel_state)
 
             _LOGGER.info("job.handler_completed", progress=read_progress())
+            result_summary = (
+                dict(ctx.result_json) if _allows_missing_dataset(job) and ctx.result_json else None
+            )
             try:
                 completed = self._repository.complete_job_success(
                     job.id,
                     worker_id=self._settings.worker_id,
                     attempt=job.retry_count,
                     dataset_update=update,
+                    result_json=result_summary,
                 )
             except Exception as exc:
                 _LOGGER.exception(
