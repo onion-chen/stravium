@@ -26,8 +26,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 管理端数据处理工具箱接口。 */
-@Tag(name = "数据处理工具箱", description = "数据工作目录配置、受控目录浏览与三维/影像/地形/矢量处理任务编排")
+/** 管理端数据工坊接口（合并原数据工坊与数据处理工具箱）。 */
+@Tag(name = "数据工坊", description = "数据工作目录配置、受控目录浏览与 20 类单职责空间数据处理任务编排")
 @RestController
 @RequestMapping("/api/v1/admin/toolbox")
 public class ToolboxController {

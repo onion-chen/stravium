@@ -18,6 +18,7 @@ import com.gis.console.entity.gis.vo.ToolboxToolView;
 import com.gis.console.mapper.gis.GisDatasetMapper;
 import com.gis.console.mapper.gis.GisJobMapper;
 import com.gis.console.mapper.gis.GisOutboxMapper;
+import com.gis.console.service.gis.CrsCatalog;
 import com.gis.console.service.gis.ToolboxCatalog;
 import com.gis.console.service.gis.ToolboxService;
 import com.gis.console.service.gis.ToolboxWorkspaceService;
@@ -34,7 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-/** 数据处理工具箱任务编排实现：校验输入与 11 类工具参数，分配规范输出目录，并同事务写入 gis_jobs + gis_outbox。 */
+/** 数据工坊任务编排实现：校验输入与 20 类单职责工具参数，分配规范输出目录，并同事务写入 gis_jobs + gis_outbox。 */
 @Service
 public class ToolboxServiceImpl implements ToolboxService {
 
@@ -50,18 +51,20 @@ public class ToolboxServiceImpl implements ToolboxService {
   private static final Set<String> UP_AXES = Set.of("Y", "Z");
   private static final Set<String> POINT_COLOR_MODES = Set.of("rgb", "elevation", "intensity");
   private static final Set<String> TRANSFORM_MODES = Set.of("offset", "absolute");
-  private static final Set<String> PROCESS_ACTIONS = Set.of("merge", "compress", "upgrade_1_1");
   private static final Set<String> TILE_PACKAGES = Set.of("mbtiles", "directory", "zip");
   private static final Set<String> TILE_SCHEMES = Set.of("xyz", "tms");
   private static final Set<String> TILE_IMAGE_FORMATS = Set.of("keep", "png", "webp", "jpg");
-  private static final Set<String> IMAGERY_OPS = Set.of("tile", "mosaic", "clip", "nodata_clean");
-  private static final Set<String> IMAGERY_FORMATS = Set.of("png", "webp", "jpg", "geotiff");
-  private static final Set<String> IMAGERY_PACKAGES = Set.of("directory", "mbtiles", "zip", "file");
+  private static final Set<String> IMAGERY_TILE_FORMATS = Set.of("png", "webp", "jpg");
+  private static final Set<String> RASTER_OUTPUT_FORMATS = Set.of("geotiff", "cog");
   private static final Set<String> RESAMPLINGS = Set.of("nearest", "bilinear", "cubic", "average");
   private static final Set<String> TERRAIN_FORMATS = Set.of("quantized_mesh", "terrain_rgb");
+  private static final Set<String> SIMPLE_VECTOR_FORMATS = Set.of("gpkg", "geojson", "shp");
   private static final Set<String> VECTOR_TARGET_FORMATS =
       Set.of("shp", "geojson", "gpkg", "kml", "dxf");
   private static final Set<String> RASTER_TARGET_FORMATS = Set.of("geotiff", "cog", "img");
+  private static final Set<String> MODEL_CONVERT_FORMATS = Set.of("glb", "gltf", "obj");
+  private static final Set<String> RASTER_EXTENSIONS =
+      Set.of("tif", "tiff", "img", "jp2", "dem", "hgt");
 
   private final GisJobMapper jobMapper;
   private final GisOutboxMapper outboxMapper;
@@ -139,7 +142,9 @@ public class ToolboxServiceImpl implements ToolboxService {
     }
 
     // 校验工具专属参数并确定输出分类目录与注册数据集类别
-    String outputCategory = validateAndFillParams(tool.toolType(), jobParams, dataDir);
+    String outputCategory =
+        validateAndFillParams(
+            tool.toolType(), jobParams, dataDir, sourceDataset, resolvedInputPaths);
     String taskName = resolveTaskName(request.taskName(), tool.name());
     boolean registerAsDataset = Boolean.TRUE.equals(request.registerAsDataset());
 
@@ -168,13 +173,19 @@ public class ToolboxServiceImpl implements ToolboxService {
             dataDir, outputCategory, taskName, job.getId(), request.outputSubdir());
 
     if (registerAsDataset) {
+      Integer derivedSrid =
+          ToolboxCatalog.REPROJECT.equals(tool.toolType())
+                  && jobParams.get("targetSrid") instanceof Integer targetSrid
+              ? targetSrid
+              : null;
       GisDataset derived =
           createDerivedDataset(
               job.getTenantId(),
               sourceDataset,
               resolveDatasetCategory(outputCategory),
               taskName,
-              outputDir);
+              outputDir,
+              derivedSrid);
       targetDatasetId = derived.getId();
       job.setDatasetId(targetDatasetId);
     }
@@ -235,7 +246,7 @@ public class ToolboxServiceImpl implements ToolboxService {
   private GisJob requireToolboxJob(Long id) {
     GisJob job = jobMapper.selectById(id);
     if (job == null || !ToolboxCatalog.isToolboxJobType(job.getJobType())) {
-      throw new BizException(ErrorCode.NOT_FOUND, "工具箱任务不存在");
+      throw new BizException(ErrorCode.NOT_FOUND, "数据工坊任务不存在");
     }
     return job;
   }
@@ -286,26 +297,178 @@ public class ToolboxServiceImpl implements ToolboxService {
 
   private static Set<String> expectedDatasetCategories(String toolType) {
     return switch (toolType) {
-      case ToolboxCatalog.WHITE_MODEL_3DTILES, ToolboxCatalog.VECTOR_TILES -> Set.of("vector");
-      case ToolboxCatalog.MODEL_TO_3DTILES, ToolboxCatalog.TILES3D_TRANSFORM -> Set.of("model_3d");
-      case ToolboxCatalog.IMAGERY_PROCESS -> Set.of("imagery");
-      case ToolboxCatalog.TERRAIN_TILES -> Set.of("terrain");
-      case ToolboxCatalog.FORMAT_REPROJECT -> Set.of("vector", "imagery");
+      case ToolboxCatalog.WHITE_MODEL_3DTILES,
+          ToolboxCatalog.VECTOR_TILES,
+          ToolboxCatalog.VECTOR_SIMPLIFY ->
+          Set.of("vector");
+      case ToolboxCatalog.MODEL_TO_3DTILES,
+          ToolboxCatalog.MODEL_CONVERT,
+          ToolboxCatalog.TILES3D_TRANSFORM,
+          ToolboxCatalog.TILES3D_COMPRESS ->
+          Set.of("model_3d");
+      case ToolboxCatalog.IMAGERY_TILES,
+          ToolboxCatalog.IMAGERY_CLIP,
+          ToolboxCatalog.IMAGERY_NODATA ->
+          Set.of("imagery");
+      case ToolboxCatalog.TERRAIN_TILES, ToolboxCatalog.DEM_CONTOUR -> Set.of("terrain");
+      case ToolboxCatalog.REPROJECT -> Set.of("vector", "imagery", "terrain");
+      case ToolboxCatalog.FORMAT_CONVERT -> Set.of("vector", "imagery");
       default -> Set.of();
     };
   }
 
-  private String validateAndFillParams(String toolType, Map<String, Object> params, Path dataDir) {
+  private String validateAndFillParams(
+      String toolType,
+      Map<String, Object> params,
+      Path dataDir,
+      GisDataset sourceDataset,
+      List<String> resolvedInputPaths) {
     return switch (toolType) {
+      // ---- 1. 栅格与影像处理 ----
+      case ToolboxCatalog.IMAGERY_TILES -> {
+        int minZ = toIntRange(params.get("minZoom"), 0, 0, 22, "最小级别");
+        int maxZ = toIntRange(params.get("maxZoom"), 16, 0, 22, "最大级别");
+        if (minZ > maxZ) {
+          throw new BizException(ErrorCode.VALIDATION, "最小级别不能大于最大级别");
+        }
+        params.put("minZoom", minZ);
+        params.put("maxZoom", maxZ);
+        params.put("format", toEnum(params.get("format"), "png", IMAGERY_TILE_FORMATS, "输出格式"));
+        params.put(
+            "outputPackage",
+            toEnum(params.get("outputPackage"), "directory", TILE_PACKAGES, "打包方式"));
+        params.put(
+            "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
+        yield "imagery";
+      }
+      case ToolboxCatalog.IMAGERY_MOSAIC -> {
+        params.put(
+            "outputFormat",
+            toEnum(params.get("outputFormat"), "geotiff", RASTER_OUTPUT_FORMATS, "输出格式"));
+        params.put(
+            "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
+        if (params.get("nodata") != null
+            && !(params.get("nodata") instanceof String s && s.isBlank())) {
+          params.put("nodata", toFiniteDouble(params.get("nodata"), "无效值"));
+        }
+        yield "imagery";
+      }
+      case ToolboxCatalog.IMAGERY_CLIP -> {
+        Object rawClip = params.get("clipGeoJsonPath");
+        if (!(rawClip instanceof String clipRel) || clipRel.isBlank()) {
+          throw new BizException(ErrorCode.VALIDATION, "请指定用于裁剪的范围文件");
+        }
+        Path clipPath = workspaceService.resolveAndValidateInput(dataDir, clipRel);
+        params.put("clipGeoJsonPath", dataDir.relativize(clipPath).toString().replace('\\', '/'));
+        params.put(
+            "outputFormat",
+            toEnum(params.get("outputFormat"), "geotiff", RASTER_OUTPUT_FORMATS, "输出格式"));
+        params.putIfAbsent("cropToCutline", true);
+        yield "imagery";
+      }
+      case ToolboxCatalog.IMAGERY_NODATA -> {
+        params.put("nodataValue", toIntRange(params.get("nodataValue"), 0, 0, 255, "黑边像素值"));
+        params.put("tolerance", toIntRange(params.get("tolerance"), 5, 0, 50, "容差范围"));
+        params.put(
+            "outputFormat",
+            toEnum(params.get("outputFormat"), "geotiff", RASTER_OUTPUT_FORMATS, "输出格式"));
+        params.putIfAbsent("addAlpha", true);
+        yield "imagery";
+      }
+      // ---- 2. 地形数据处理 ----
+      case ToolboxCatalog.TERRAIN_TILES -> {
+        params.put(
+            "format", toEnum(params.get("format"), "quantized_mesh", TERRAIN_FORMATS, "地形格式"));
+        int minZ = toIntRange(params.get("minZoom"), 0, 0, 18, "最小级别");
+        int maxZ = toIntRange(params.get("maxZoom"), 14, 0, 18, "最大级别");
+        if (minZ > maxZ) {
+          throw new BizException(ErrorCode.VALIDATION, "最小级别不能大于最大级别");
+        }
+        params.put("minZoom", minZ);
+        params.put("maxZoom", maxZ);
+        params.putIfAbsent("vertexNormals", true);
+        params.putIfAbsent("waterMask", false);
+        params.put(
+            "outputPackage",
+            toEnum(params.get("outputPackage"), "directory", TILE_PACKAGES, "打包方式"));
+        yield "terrain";
+      }
+      case ToolboxCatalog.TERRAIN_MOSAIC -> {
+        params.put(
+            "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
+        params.put("nodata", toFiniteDouble(params.get("nodata"), -9999.0, "无效高程值"));
+        yield "terrain";
+      }
+      case ToolboxCatalog.DEM_CONTOUR -> {
+        params.put("interval", toPositiveDouble(params.get("interval"), 50.0, "等高距"));
+        Object rawField = params.get("elevationField");
+        String elevationField =
+            rawField instanceof String s && !s.isBlank() ? s.trim() : "elevation";
+        params.put("elevationField", requireFieldName(elevationField, "高程字段名"));
+        params.put(
+            "outputFormat",
+            toEnum(params.get("outputFormat"), "gpkg", SIMPLE_VECTOR_FORMATS, "输出格式"));
+        yield "vector";
+      }
+      // ---- 3. 矢量与通用加工 ----
+      case ToolboxCatalog.VECTOR_TILES -> {
+        int minZ = toIntRange(params.get("minZoom"), 0, 0, 20, "最小级别");
+        int maxZ = toIntRange(params.get("maxZoom"), 14, 0, 20, "最大级别");
+        if (minZ > maxZ) {
+          throw new BizException(ErrorCode.VALIDATION, "最小级别不能大于最大级别");
+        }
+        params.put("minZoom", minZ);
+        params.put("maxZoom", maxZ);
+        params.put(
+            "outputPackage", toEnum(params.get("outputPackage"), "mbtiles", TILE_PACKAGES, "打包方式"));
+        params.putIfAbsent("simplify", true);
+        yield "vector";
+      }
+      case ToolboxCatalog.VECTOR_SIMPLIFY -> {
+        params.put("tolerance", toPositiveDouble(params.get("tolerance"), 0.0001, "抽稀容差"));
+        params.putIfAbsent("preserveTopology", true);
+        params.put(
+            "outputFormat",
+            toEnum(params.get("outputFormat"), "gpkg", SIMPLE_VECTOR_FORMATS, "输出格式"));
+        yield "vector";
+      }
+      case ToolboxCatalog.REPROJECT -> {
+        int targetSrid = toIntRange(params.get("targetSrid"), 4490, 2000, 100000, "目标坐标系");
+        params.put("targetSrid", targetSrid);
+        params.put("targetCrsName", CrsCatalog.resolveDisplayName(targetSrid));
+        if (params.get("sourceSrid") != null) {
+          params.put(
+              "sourceSrid", toIntRange(params.get("sourceSrid"), 4326, 2000, 100000, "源坐标系"));
+        }
+        params.put(
+            "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
+        yield resolveReprojectOutputCategory(sourceDataset, resolvedInputPaths);
+      }
+      case ToolboxCatalog.FORMAT_CONVERT -> {
+        String dataKind =
+            toEnum(params.get("dataKind"), "vector", Set.of("vector", "raster"), "数据类型");
+        params.put("dataKind", dataKind);
+        if ("raster".equals(dataKind)) {
+          params.put(
+              "targetFormat",
+              toEnum(params.get("targetFormat"), "geotiff", RASTER_TARGET_FORMATS, "目标格式"));
+        } else {
+          params.put(
+              "targetFormat",
+              toEnum(params.get("targetFormat"), "gpkg", VECTOR_TARGET_FORMATS, "目标格式"));
+        }
+        params.putIfAbsent("encoding", "UTF-8");
+        yield "raster".equals(dataKind) ? "imagery" : "vector";
+      }
+      // ---- 4. 三维数据与模型切片 ----
       case ToolboxCatalog.WHITE_MODEL_3DTILES -> {
-        String heightField = requireFieldName(params.get("heightField"), "heightField");
+        String heightField = requireFieldName(params.get("heightField"), "高度字段名");
         params.put("heightField", heightField);
         if (params.get("baseHeightField") instanceof String base && !base.isBlank()) {
-          params.put("baseHeightField", requireFieldName(base, "baseHeightField"));
+          params.put("baseHeightField", requireFieldName(base, "底高字段名"));
         }
-        params.put("heightScale", toPositiveDouble(params.get("heightScale"), 1.0, "heightScale"));
-        params.put(
-            "defaultHeight", toPositiveDouble(params.get("defaultHeight"), 10.0, "defaultHeight"));
+        params.put("heightScale", toPositiveDouble(params.get("heightScale"), 1.0, "高度缩放系数"));
+        params.put("defaultHeight", toPositiveDouble(params.get("defaultHeight"), 10.0, "默认高度"));
         params.putIfAbsent("color", "#E2E8F0");
         params.put("textureMode", toEnum(params.get("textureMode"), "none", TEXTURE_MODES, "纹理模式"));
         params.put("lodLevels", toIntRange(params.get("lodLevels"), 2, 1, 4, "LOD 层级数"));
@@ -319,7 +482,7 @@ public class ToolboxServiceImpl implements ToolboxService {
         params.putIfAbsent("heading", 0.0);
         params.putIfAbsent("pitch", 0.0);
         params.putIfAbsent("roll", 0.0);
-        params.put("scale", toPositiveDouble(params.get("scale"), 1.0, "scale"));
+        params.put("scale", toPositiveDouble(params.get("scale"), 1.0, "缩放比例"));
         params.put("upAxis", toEnum(params.get("upAxis"), "Y", UP_AXES, "向上坐标轴", true));
         params.putIfAbsent("draco", false);
         params.put(
@@ -329,6 +492,15 @@ public class ToolboxServiceImpl implements ToolboxService {
             "simplifyRatio", toRangeDouble(params.get("simplifyRatio"), 1.0, 0.05, 1.0, "简化比例"));
         yield "tiles3d";
       }
+      case ToolboxCatalog.MODEL_CONVERT -> {
+        params.put(
+            "targetFormat",
+            toEnum(params.get("targetFormat"), "glb", MODEL_CONVERT_FORMATS, "目标格式"));
+        params.put("upAxis", toEnum(params.get("upAxis"), "Y", UP_AXES, "向上坐标轴", true));
+        params.putIfAbsent("draco", false);
+        params.put("scale", toPositiveDouble(params.get("scale"), 1.0, "缩放比例"));
+        yield "tiles3d";
+      }
       case ToolboxCatalog.POINTCLOUD_3DTILES -> {
         params.put(
             "maxPointsPerTile",
@@ -336,7 +508,7 @@ public class ToolboxServiceImpl implements ToolboxService {
         params.put("colorMode", toEnum(params.get("colorMode"), "rgb", POINT_COLOR_MODES, "着色模式"));
         params.put(
             "geometricErrorScale",
-            toPositiveDouble(params.get("geometricErrorScale"), 1.0, "geometricErrorScale"));
+            toPositiveDouble(params.get("geometricErrorScale"), 1.0, "几何误差系数"));
         params.putIfAbsent("draco", false);
         if (params.get("sourceSrid") != null) {
           params.put(
@@ -357,6 +529,7 @@ public class ToolboxServiceImpl implements ToolboxService {
         params.put("maxConcurrency", toIntRange(params.get("maxConcurrency"), 4, 1, 16, "并发线程数"));
         yield "tiles3d";
       }
+      // ---- 5. 瓦片与模型后处理 ----
       case ToolboxCatalog.TILES3D_TRANSFORM -> {
         params.put("mode", toEnum(params.get("mode"), "offset", TRANSFORM_MODES, "纠偏模式"));
         validateOptionalLngLat(params);
@@ -366,19 +539,18 @@ public class ToolboxServiceImpl implements ToolboxService {
         params.putIfAbsent("heading", 0.0);
         params.putIfAbsent("pitch", 0.0);
         params.putIfAbsent("roll", 0.0);
-        params.put("scale", toPositiveDouble(params.get("scale"), 1.0, "scale"));
+        params.put("scale", toPositiveDouble(params.get("scale"), 1.0, "缩放比例"));
         yield "postprocess";
       }
-      case ToolboxCatalog.TILES3D_PROCESS -> {
-        params.put("action", toEnum(params.get("action"), "compress", PROCESS_ACTIONS, "处理操作"));
+      case ToolboxCatalog.TILES3D_MERGE -> {
+        params.put("geometricError", toPositiveDouble(params.get("geometricError"), 16.0, "几何误差"));
+        yield "postprocess";
+      }
+      case ToolboxCatalog.TILES3D_COMPRESS -> {
         params.putIfAbsent("draco", true);
         params.put(
             "textureFormat", toEnum(params.get("textureFormat"), "webp", TEXTURE_FORMATS, "纹理格式"));
-        if (params.get("geometricError") != null) {
-          params.put(
-              "geometricError",
-              toPositiveDouble(params.get("geometricError"), 16.0, "geometricError"));
-        }
+        params.putIfAbsent("upgradeTo11", false);
         yield "postprocess";
       }
       case ToolboxCatalog.TILES_PACKAGE -> {
@@ -398,80 +570,30 @@ public class ToolboxServiceImpl implements ToolboxService {
         }
         yield "postprocess";
       }
-      case ToolboxCatalog.IMAGERY_PROCESS -> {
-        params.put("operation", toEnum(params.get("operation"), "tile", IMAGERY_OPS, "影像处理操作"));
-        int minZ = toIntRange(params.get("minZoom"), 0, 0, 22, "最小级别");
-        int maxZ = toIntRange(params.get("maxZoom"), 16, 0, 22, "最大级别");
-        if (minZ > maxZ) {
-          throw new BizException(ErrorCode.VALIDATION, "最小级别不能大于最大级别");
-        }
-        params.put("minZoom", minZ);
-        params.put("maxZoom", maxZ);
-        params.put("format", toEnum(params.get("format"), "png", IMAGERY_FORMATS, "输出格式"));
-        params.put(
-            "outputPackage",
-            toEnum(params.get("outputPackage"), "directory", IMAGERY_PACKAGES, "打包方式"));
-        params.put(
-            "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
-        if (params.get("clipGeoJsonPath") instanceof String clipRel && !clipRel.isBlank()) {
-          Path clipPath = workspaceService.resolveAndValidateInput(dataDir, clipRel);
-          params.put("clipGeoJsonPath", dataDir.relativize(clipPath).toString().replace('\\', '/'));
-        }
-        yield "imagery";
-      }
-      case ToolboxCatalog.TERRAIN_TILES -> {
-        params.put(
-            "format", toEnum(params.get("format"), "quantized_mesh", TERRAIN_FORMATS, "地形格式"));
-        int minZ = toIntRange(params.get("minZoom"), 0, 0, 18, "最小级别");
-        int maxZ = toIntRange(params.get("maxZoom"), 14, 0, 18, "最大级别");
-        if (minZ > maxZ) {
-          throw new BizException(ErrorCode.VALIDATION, "最小级别不能大于最大级别");
-        }
-        params.put("minZoom", minZ);
-        params.put("maxZoom", maxZ);
-        params.putIfAbsent("vertexNormals", true);
-        params.putIfAbsent("waterMask", false);
-        params.put(
-            "outputPackage",
-            toEnum(params.get("outputPackage"), "directory", TILE_PACKAGES, "打包方式"));
-        yield "terrain";
-      }
-      case ToolboxCatalog.VECTOR_TILES -> {
-        int minZ = toIntRange(params.get("minZoom"), 0, 0, 20, "最小级别");
-        int maxZ = toIntRange(params.get("maxZoom"), 14, 0, 20, "最大级别");
-        if (minZ > maxZ) {
-          throw new BizException(ErrorCode.VALIDATION, "最小级别不能大于最大级别");
-        }
-        params.put("minZoom", minZ);
-        params.put("maxZoom", maxZ);
-        params.put(
-            "outputPackage", toEnum(params.get("outputPackage"), "mbtiles", TILE_PACKAGES, "打包方式"));
-        params.putIfAbsent("simplify", true);
-        yield "vector";
-      }
-      case ToolboxCatalog.FORMAT_REPROJECT -> {
-        String dataKind =
-            toEnum(params.get("dataKind"), "vector", Set.of("vector", "raster"), "数据类型");
-        params.put("dataKind", dataKind);
-        if ("raster".equals(dataKind)) {
-          params.put(
-              "targetFormat",
-              toEnum(params.get("targetFormat"), "geotiff", RASTER_TARGET_FORMATS, "目标格式"));
-        } else {
-          params.put(
-              "targetFormat",
-              toEnum(params.get("targetFormat"), "gpkg", VECTOR_TARGET_FORMATS, "目标格式"));
-        }
-        params.put("targetSrid", toIntRange(params.get("targetSrid"), 4490, 2000, 100000, "目标坐标系"));
-        if (params.get("sourceSrid") != null) {
-          params.put(
-              "sourceSrid", toIntRange(params.get("sourceSrid"), 4326, 2000, 100000, "源坐标系"));
-        }
-        params.putIfAbsent("encoding", "UTF-8");
-        yield "raster".equals(dataKind) ? "imagery" : "vector";
-      }
       default -> throw new BizException(ErrorCode.VALIDATION, "不支持的工具类型");
     };
+  }
+
+  private static String resolveReprojectOutputCategory(
+      GisDataset sourceDataset, List<String> resolvedInputPaths) {
+    if (sourceDataset != null) {
+      String category = sourceDataset.getCategory();
+      if ("imagery".equals(category) || "terrain".equals(category)) {
+        return category;
+      }
+      return "vector";
+    }
+    if (!resolvedInputPaths.isEmpty()) {
+      String first = resolvedInputPaths.get(0).toLowerCase(Locale.ROOT);
+      int dot = first.lastIndexOf('.');
+      if (dot >= 0 && dot < first.length() - 1) {
+        String ext = first.substring(dot + 1);
+        if (RASTER_EXTENSIONS.contains(ext)) {
+          return "imagery";
+        }
+      }
+    }
+    return "vector";
   }
 
   private static String resolveDatasetCategory(String outputCategory) {
@@ -484,15 +606,25 @@ public class ToolboxServiceImpl implements ToolboxService {
   }
 
   private GisDataset createDerivedDataset(
-      Long tenantId, GisDataset sourceDataset, String category, String taskName, String outputDir) {
+      Long tenantId,
+      GisDataset sourceDataset,
+      String category,
+      String taskName,
+      String outputDir,
+      Integer overrideSrid) {
     GisDataset derived = new GisDataset();
     derived.setTenantId(tenantId == null ? DEFAULT_TENANT_ID : tenantId);
     derived.setSourceDatasetId(sourceDataset == null ? null : sourceDataset.getId());
     derived.setName(taskName.length() > 160 ? taskName.substring(0, 160) : taskName);
     derived.setCategory(category);
     derived.setRawKey("toolbox/" + outputDir);
-    derived.setSrid(
-        sourceDataset == null || sourceDataset.getSrid() == null ? 4326 : sourceDataset.getSrid());
+    int srid =
+        overrideSrid != null
+            ? overrideSrid
+            : (sourceDataset == null || sourceDataset.getSrid() == null
+                ? 4326
+                : sourceDataset.getSrid());
+    derived.setSrid(srid);
     derived.setBbox(sourceDataset == null ? null : sourceDataset.getBbox());
     derived.setStatus("processing");
     datasetMapper.insert(derived);
@@ -579,6 +711,21 @@ public class ToolboxServiceImpl implements ToolboxService {
       throw new BizException(ErrorCode.VALIDATION, label + " 超出允许范围 [" + min + ", " + max + "]");
     }
     return value;
+  }
+
+  private static double toFiniteDouble(Object raw, String label) {
+    double value = parseDouble(raw, label);
+    if (!Double.isFinite(value)) {
+      throw new BizException(ErrorCode.VALIDATION, label + " 必须为有效数字");
+    }
+    return value;
+  }
+
+  private static double toFiniteDouble(Object raw, double fallback, String label) {
+    if (raw == null || (raw instanceof String s && s.isBlank())) {
+      return fallback;
+    }
+    return toFiniteDouble(raw, label);
   }
 
   private static double toPositiveDouble(Object raw, double fallback, String label) {

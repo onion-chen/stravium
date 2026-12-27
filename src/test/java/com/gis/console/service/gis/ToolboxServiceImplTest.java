@@ -26,6 +26,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,40 +63,307 @@ class ToolboxServiceImplTest {
   }
 
   @Test
-  void shouldListAllElevenTools() {
+  void shouldListAllTwentySinglePurposeToolsInFiveGroups() {
     List<ToolboxToolView> tools = service.listTools();
-    assertThat(tools).hasSize(11);
+    assertThat(tools).hasSize(20);
+    Set<String> groups = tools.stream().map(ToolboxToolView::group).collect(Collectors.toSet());
+    assertThat(groups)
+        .containsExactlyInAnyOrder("imagery", "terrain", "vector", "tiles3d", "postprocess");
+
     assertThat(tools)
         .extracting(ToolboxToolView::toolType)
-        .contains(
+        .containsExactlyInAnyOrder(
+            ToolboxCatalog.IMAGERY_TILES,
+            ToolboxCatalog.IMAGERY_MOSAIC,
+            ToolboxCatalog.IMAGERY_CLIP,
+            ToolboxCatalog.IMAGERY_NODATA,
+            ToolboxCatalog.TERRAIN_TILES,
+            ToolboxCatalog.TERRAIN_MOSAIC,
+            ToolboxCatalog.DEM_CONTOUR,
+            ToolboxCatalog.VECTOR_TILES,
+            ToolboxCatalog.VECTOR_SIMPLIFY,
+            ToolboxCatalog.REPROJECT,
+            ToolboxCatalog.FORMAT_CONVERT,
             ToolboxCatalog.WHITE_MODEL_3DTILES,
             ToolboxCatalog.MODEL_TO_3DTILES,
+            ToolboxCatalog.MODEL_CONVERT,
             ToolboxCatalog.POINTCLOUD_3DTILES,
             ToolboxCatalog.OSGB_3DTILES,
             ToolboxCatalog.TILES3D_TRANSFORM,
-            ToolboxCatalog.TILES3D_PROCESS,
-            ToolboxCatalog.TILES_PACKAGE,
-            ToolboxCatalog.IMAGERY_PROCESS,
-            ToolboxCatalog.TERRAIN_TILES,
-            ToolboxCatalog.VECTOR_TILES,
-            ToolboxCatalog.FORMAT_REPROJECT);
+            ToolboxCatalog.TILES3D_MERGE,
+            ToolboxCatalog.TILES3D_COMPRESS,
+            ToolboxCatalog.TILES_PACKAGE);
+  }
+
+  @Test
+  void shouldRejectDeprecatedCompositeTools() {
+    for (String deprecated :
+        List.of("toolbox_imagery_process", "toolbox_3dtiles_process", "toolbox_format_reproject")) {
+      assertThatThrownBy(() ->
+              service.submitJob(
+                  new ToolboxJobCreateRequest(
+                      deprecated,
+                      null,
+                      "workspace",
+                      "inputs/a.tif",
+                      null,
+                      null,
+                      null,
+                      false,
+                      Map.of())))
+          .isInstanceOf(BizException.class)
+          .hasMessageContaining("不支持的工具类型");
+    }
+    // 历史工具箱任务类型仍可被识别，确保可查询/取消/重试
+    assertThat(ToolboxCatalog.isToolboxJobType("toolbox_imagery_process")).isTrue();
+  }
+
+  @Test
+  void shouldValidateImageryClipRequiresCutlineFile() throws Exception {
+    Path dataDir = workspaceService.currentDataDir();
+    Files.writeString(dataDir.resolve("inputs/scene.tif"), "tif");
+    Files.writeString(dataDir.resolve("inputs/aoi.geojson"), "{}");
+    stubJobInsert(105L);
+
+    assertThatThrownBy(() ->
+            service.submitJob(
+                new ToolboxJobCreateRequest(
+                    ToolboxCatalog.IMAGERY_CLIP,
+                    "影像裁剪",
+                    "workspace",
+                    "inputs/scene.tif",
+                    null,
+                    null,
+                    null,
+                    false,
+                    Map.of("outputFormat", "cog"))))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("裁剪的范围文件");
+
+    ToolboxJobView ok =
+        service.submitJob(
+            new ToolboxJobCreateRequest(
+                ToolboxCatalog.IMAGERY_CLIP,
+                "影像裁剪",
+                "workspace",
+                "inputs/scene.tif",
+                null,
+                null,
+                null,
+                false,
+                Map.of("clipGeoJsonPath", "inputs/aoi.geojson", "outputFormat", "cog")));
+
+    assertThat(ok.outputDir()).startsWith("outputs/imagery/");
+    assertThat(ok.paramsJson()).contains("\"clipGeoJsonPath\":\"inputs/aoi.geojson\"");
+    assertThat(ok.paramsJson()).contains("\"outputFormat\":\"cog\"");
+  }
+
+  @Test
+  void shouldValidateSplitToolsParams() throws Exception {
+    Path dataDir = workspaceService.currentDataDir();
+    Files.writeString(dataDir.resolve("inputs/a.tif"), "a");
+    Files.writeString(dataDir.resolve("inputs/b.tif"), "b");
+    Files.writeString(dataDir.resolve("inputs/dem.tif"), "dem");
+    Files.writeString(dataDir.resolve("inputs/roads.geojson"), "{}");
+    Files.writeString(dataDir.resolve("inputs/model.obj"), "o");
+    Files.writeString(dataDir.resolve("inputs/t1.json"), "{}");
+    Files.writeString(dataDir.resolve("inputs/t2.json"), "{}");
+    stubJobInsert(500L);
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.IMAGERY_MOSAIC,
+                        "镶嵌",
+                        "workspace",
+                        null,
+                        List.of("inputs/a.tif", "inputs/b.tif"),
+                        null,
+                        null,
+                        false,
+                        Map.of("outputFormat", "geotiff", "nodata", -9999)))
+                .outputDir())
+        .startsWith("outputs/imagery/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.IMAGERY_NODATA,
+                        "去黑边",
+                        "workspace",
+                        "inputs/a.tif",
+                        null,
+                        null,
+                        null,
+                        false,
+                        Map.of("nodataValue", 0, "tolerance", 10, "addAlpha", true)))
+                .outputDir())
+        .startsWith("outputs/imagery/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.TERRAIN_MOSAIC,
+                        "地形镶嵌",
+                        "workspace",
+                        null,
+                        List.of("inputs/a.tif", "inputs/b.tif"),
+                        null,
+                        null,
+                        false,
+                        Map.of("resampling", "cubic", "nodata", -9999.0)))
+                .outputDir())
+        .startsWith("outputs/terrain/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.DEM_CONTOUR,
+                        "等高线",
+                        "workspace",
+                        "inputs/dem.tif",
+                        null,
+                        null,
+                        null,
+                        false,
+                        Map.of(
+                            "interval", 25, "elevationField", "elev", "outputFormat", "geojson")))
+                .outputDir())
+        .startsWith("outputs/vector/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.VECTOR_SIMPLIFY,
+                        "抽稀",
+                        "workspace",
+                        "inputs/roads.geojson",
+                        null,
+                        null,
+                        null,
+                        false,
+                        Map.of("tolerance", 0.001, "preserveTopology", true)))
+                .outputDir())
+        .startsWith("outputs/vector/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.FORMAT_CONVERT,
+                        "格式转换",
+                        "workspace",
+                        "inputs/roads.geojson",
+                        null,
+                        null,
+                        null,
+                        false,
+                        Map.of("dataKind", "vector", "targetFormat", "shp", "encoding", "GBK")))
+                .outputDir())
+        .startsWith("outputs/vector/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.MODEL_CONVERT,
+                        "模型转换",
+                        "workspace",
+                        "inputs/model.obj",
+                        null,
+                        null,
+                        null,
+                        false,
+                        Map.of("targetFormat", "glb", "upAxis", "Z", "scale", 2.0)))
+                .outputDir())
+        .startsWith("outputs/tiles3d/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.TILES3D_MERGE,
+                        "3D Tiles 合并",
+                        "workspace",
+                        null,
+                        List.of("inputs/t1.json", "inputs/t2.json"),
+                        null,
+                        null,
+                        false,
+                        Map.of("geometricError", 32)))
+                .outputDir())
+        .startsWith("outputs/postprocess/");
+
+    assertThat(
+            service
+                .submitJob(
+                    new ToolboxJobCreateRequest(
+                        ToolboxCatalog.TILES3D_COMPRESS,
+                        "3D Tiles 压缩",
+                        "workspace",
+                        "inputs/t1.json",
+                        null,
+                        null,
+                        null,
+                        false,
+                        Map.of("draco", true, "textureFormat", "ktx2", "upgradeTo11", true)))
+                .outputDir())
+        .startsWith("outputs/postprocess/");
+  }
+
+  @Test
+  void shouldInjectTargetCrsNameAndSetDerivedSridForReproject() {
+    GisDataset src = new GisDataset();
+    src.setId(12L);
+    src.setTenantId(0L);
+    src.setCategory("imagery");
+    src.setStatus("ready");
+    src.setSrid(4326);
+    when(datasetMapper.selectById(12L)).thenReturn(src);
+
+    AtomicReference<GisDataset> savedDerived = new AtomicReference<>();
+    doAnswer(
+            inv -> {
+              GisDataset d = inv.getArgument(0);
+              d.setId(99L);
+              savedDerived.set(d);
+              return 1;
+            })
+        .when(datasetMapper)
+        .insert(any(GisDataset.class));
+    stubJobInsert(600L);
+
+    ToolboxJobView view =
+        service.submitJob(
+            new ToolboxJobCreateRequest(
+                ToolboxCatalog.REPROJECT,
+                "重投影测试",
+                "dataset",
+                null,
+                null,
+                12L,
+                null,
+                true,
+                Map.of("targetSrid", 4490)));
+
+    assertThat(view.outputDir()).startsWith("outputs/imagery/");
+    assertThat(view.paramsJson()).contains("\"targetCrsName\":");
+    assertThat(view.paramsJson()).contains("CGCS2000");
+    assertThat(savedDerived.get()).isNotNull();
+    assertThat(savedDerived.get().getSrid()).isEqualTo(4490);
+    assertThat(savedDerived.get().getCategory()).isEqualTo("imagery");
   }
 
   @Test
   void shouldSubmitWorkspaceWhiteModelJobAndEnqueueOutbox() throws Exception {
     Path dataDir = workspaceService.currentDataDir();
     Files.writeString(dataDir.resolve("inputs/buildings.geojson"), "{}");
-
-    doAnswer(
-            inv -> {
-              GisJob job = inv.getArgument(0);
-              job.setId(101L);
-              return 1;
-            })
-        .when(jobMapper)
-        .insert(any(GisJob.class));
-    when(jobMapper.updateById(any(GisJob.class))).thenReturn(1);
-    when(outboxMapper.insert(any(GisOutbox.class))).thenReturn(1);
+    stubJobInsert(101L);
 
     ToolboxJobView view =
         service.submitJob(
@@ -137,14 +407,7 @@ class ToolboxServiceImplTest {
             })
         .when(datasetMapper)
         .insert(any(GisDataset.class));
-    doAnswer(
-            inv -> {
-              GisJob job = inv.getArgument(0);
-              job.setId(202L);
-              return 1;
-            })
-        .when(jobMapper)
-        .insert(any(GisJob.class));
+    stubJobInsert(202L);
 
     ToolboxJobView view =
         service.submitJob(
@@ -203,5 +466,18 @@ class ToolboxServiceImplTest {
 
     ToolboxJobView canceled = service.cancelJob(300L);
     assertThat(canceled.status()).isEqualTo("canceled");
+  }
+
+  private void stubJobInsert(long id) {
+    doAnswer(
+            inv -> {
+              GisJob job = inv.getArgument(0);
+              job.setId(id);
+              return 1;
+            })
+        .when(jobMapper)
+        .insert(any(GisJob.class));
+    when(jobMapper.updateById(any(GisJob.class))).thenReturn(1);
+    when(outboxMapper.insert(any(GisOutbox.class))).thenReturn(1);
   }
 }
