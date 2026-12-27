@@ -78,7 +78,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-overview',
     title: '工作台概览',
     description:
-      '控制台首页汇总数据集、异步任务与服务健康状态，并提供「快速开始」四步入口。先在这里掌握全局运行情况，再进入具体业务。',
+      '控制台首页汇总数据集、处理任务与服务健康状态，并提供「快速开始」四步入口。先在这里掌握全局运行情况，再进入具体业务。',
     target: '[data-tour="menu-overview"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
@@ -107,7 +107,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-processing-geology',
     title: '数据工坊与地质建模',
     description:
-      '「数据工坊」把影像处理、地形处理、矢量加工、三维切片与瓦片后处理收进同一个工作台，分 5 大组、共 20 类单职责工具：栅格与影像处理、地形数据处理、矢量与通用加工、三维数据与模型切片、瓦片与模型后处理。进入后选工具、选输入、填参数并提交，进度和产物都在页内查看；地质模型的地质建模与配色贴图仍在「数据集管理 → 地质模型」的页签里切换。',
+      '「数据工坊」把影像处理、地形处理、矢量加工、三维切片、后处理与通用工具收进同一个工作台，分 6 大组、共 20 类工具。进入后选工具、按步骤配置并提交，提交后在「任务中心」查看进度和结果；地质模型的地质建模与配色贴图仍在「数据集管理 → 地质模型」的页签里切换。',
     target: '[data-tour="menu-toolbox"]',
     extraTargets: ['[data-tour="menu-dataset-geology"]'],
     highlightFrom: '.n-menu-item-content',
@@ -117,7 +117,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-jobs',
     title: '任务中心',
     description:
-      '所有异步任务在这里汇合：查看排队/运行/完成状态与进度，对失败或已取消的任务重试、对排队或运行中的任务取消；存在活动任务时每 3 秒自动轮询。',
+      '所有处理任务在这里汇合：可按工具类型、状态、队列与数据集筛选，对失败或已取消的任务重试、对排队或运行中的任务取消；存在活动任务时每 3 秒自动刷新。',
     target: '[data-tour="menu-jobs"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
@@ -186,7 +186,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'dashboard-metrics',
         title: '核心指标总览',
         description:
-          '「核心指标」汇总数据集（含六类分布与失败数）、异步任务、图层服务等运行数据；单个模块加载失败时可在此重试，不影响其它模块。',
+          '「核心指标」汇总数据集（含六类分布与失败数）、处理任务、图层服务等运行数据；单个模块加载失败时可在此重试，不影响其它模块。',
         target: '[data-tour="dashboard-metrics"]',
       },
       {
@@ -237,7 +237,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'toolbox-toolbar',
         title: '数据工作目录',
         description:
-          '页头汇总「数据工坊」的数据工作目录：输入文件与处理成果都放在这个目录里，可查看位置、是否可用、剩余空间和标准子目录；点「数据目录设置」可以更换位置，并决定保存时是否自动建好标准子目录。下方把工具分成 5 大组、共 20 类，每个工具只负责一件事。',
+          '页头汇总「数据工坊」的数据工作目录：输入文件与处理成果都放在这个目录里，可查看位置、是否可用、剩余空间和标准子目录；点「数据目录设置」可以更换位置，并决定保存时是否自动建好标准子目录。',
         target: '[data-tour="toolbox-toolbar"]',
         fallbackTargets: ['[data-tour="toolbox-settings-btn"]'],
         padding: 6,
@@ -246,25 +246,17 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'toolbox-tools',
         title: '第 1 步：选工具',
         description:
-          '工具按「栅格与影像处理、地形数据处理、矢量与通用加工、三维数据与模型切片、瓦片与模型后处理」5 大组排列，共 20 类单职责工具。找到要用的工具，点卡片上的「开始处理」。',
+          '工具按「栅格与影像处理、地形数据处理、矢量数据处理、三维数据与模型切片、瓦片与模型后处理、通用工具」6 大组排列，共 20 类工具。找到要用的工具，点卡片上的「开始处理」。',
         target: '[data-tour="toolbox-tools"]',
         padding: 6,
       },
       {
         id: 'toolbox-create',
-        title: '第 2–3 步：选输入、填参数并提交',
+        title: '第 2 步：按向导提交并查看进度',
         description:
-          '点「开始处理」后右侧会打开任务抽屉：选择输入（数据目录里的文件，或平台已就绪的数据集）、按要求填写参数，确认无误后点「提交任务」；提交前可随时取消。',
+          '点「开始处理」后会打开居中分步向导：依次选输入、设参数、定输出并确认提交。提交后可点击页头「任务中心」查看进度与结果。',
         target: '[data-tour="toolbox-tools"]',
         fallbackTargets: ['[data-tour="toolbox-toolbar"]'],
-        padding: 6,
-      },
-      {
-        id: 'toolbox-jobs',
-        title: '第 4 步：看进度与产物',
-        description:
-          '提交后任务会出现在这里：看进度与状态、复制产物位置、打开详情核对参数；失败或已取消的任务可以重试，等待中或运行中的任务可以取消。有任务在跑时列表会自动刷新。',
-        target: '[data-tour="toolbox-jobs"]',
         padding: 6,
       },
     ],
@@ -313,7 +305,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-create',
         title: '新建任务入口',
         description:
-          '「新建任务」会前往数据工坊，在 5 大分组、20 类单职责工具里选工具、选输入、填参数并提交；需要手写参数时可用「高级自定义任务」直接创建。',
+          '「新建任务」会前往数据工坊，在 6 大分组、20 类工具里选工具并按步骤提交；需要手写参数时可用「高级自定义任务」直接创建。',
         target: '[data-tour="jobs-create"]',
         fallbackTargets: ['[data-tour="jobs-hero"]'],
       },
@@ -321,7 +313,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-filters',
         title: '筛选与刷新',
         description:
-          '按任务状态、队列（light / heavy）与数据集筛选任务，点击「刷新」重新拉取当前页数据。',
+          '按工具类型、任务状态、队列与数据集筛选任务，点击「刷新」重新拉取当前页数据。',
         target: '[data-tour="jobs-filters"]',
         fallbackTargets: ['[data-tour="jobs-hero"]'],
       },

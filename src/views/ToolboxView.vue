@@ -1,69 +1,45 @@
 <script setup lang="ts">
-import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch, type Component } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
   NCard,
-  NDataTable,
-  NDescriptions,
-  NDescriptionsItem,
-  NDrawer,
-  NDrawerContent,
   NEmpty,
   NIcon,
-  NInput,
-  NPagination,
-  NProgress,
-  NSelect,
   NSpin,
   NTag,
   NTooltip,
-  type DataTableColumns,
 } from 'naive-ui'
 import {
   ConstructOutline,
-  CopyOutline,
   CubeOutline,
   EarthOutline,
-  EyeOutline,
   GitNetworkOutline,
   HammerOutline,
   ImageOutline,
   LayersOutline,
   PlaySkipForwardOutline,
+  PulseOutline,
   RefreshOutline,
   SettingsOutline,
 } from '@vicons/ionicons5'
 import { getDataset } from '@/api/datasets'
-import {
-  cancelToolboxJob,
-  getToolboxJob,
-  getToolboxSettings,
-  listToolboxJobs,
-  listToolboxTools,
-  retryToolboxJob,
-} from '@/api/toolbox'
-import EmptyState from '@/components/EmptyState.vue'
-import StatusBadge from '@/components/StatusBadge.vue'
+import { getToolboxSettings, listToolboxTools } from '@/api/toolbox'
 import ToolboxJobCreateDrawer from '@/components/toolbox/ToolboxJobCreateDrawer.vue'
 import ToolboxSettingsDialog from '@/components/toolbox/ToolboxSettingsDialog.vue'
-import { dialog, message } from '@/utils/discrete'
-import { copyText, formatBytes, formatDateTime } from '@/utils/format'
+import { formatBytes, formatDateTime } from '@/utils/format'
 import {
   TOOLBOX_INPUT_MODE_LABELS,
-  TOOLBOX_JOB_STATUS_OPTIONS,
-  TOOLBOX_JOB_TYPE_LABELS,
   defaultToolboxToolForCategory,
   formatToolboxExtensions,
   groupToolboxTools,
-  hasActiveToolboxJobs,
-  isToolboxJobActive,
   resolveToolboxToolQuery,
 } from '@/utils/toolbox'
-import type { ToolboxJob, ToolboxJobStatus, ToolboxSetting, ToolboxTool } from '@/types/toolbox'
+import type { ToolboxSetting, ToolboxTool } from '@/types/toolbox'
 
 const route = useRoute()
+const router = useRouter()
 
 /* ------------------------------ 工具与数据目录 ------------------------------ */
 
@@ -145,7 +121,7 @@ async function refreshAll(): Promise<void> {
   if (refreshingAll.value) return
   refreshingAll.value = true
   try {
-    await Promise.all([loadSettings(), loadTools(), loadJobs()])
+    await Promise.all([loadSettings(), loadTools()])
   } finally {
     refreshingAll.value = false
   }
@@ -154,476 +130,13 @@ async function refreshAll(): Promise<void> {
 function handleSettingsSaved(next: ToolboxSetting): void {
   settings.value = next
   settingsError.value = ''
-  // 数据目录变化后产物完整路径会变化，刷新当前任务列表即可。
-  void loadJobs({ background: true })
 }
 
-/* --------------------------------- 工具任务 --------------------------------- */
-
-const jobsSectionRef = ref<HTMLElement | null>(null)
-const jobs = ref<ToolboxJob[]>([])
-const jobsTotal = ref(0)
-const jobsLoading = ref(false)
-const jobsRefreshing = ref(false)
-const jobsError = ref('')
-
-interface JobsQuery {
-  page: number
-  size: number
-  toolType: string
-  status: ToolboxJobStatus | ''
-  keyword: string
+function goJobs(): void {
+  void router.push('/jobs')
 }
 
-const query = reactive<JobsQuery>({
-  page: 1,
-  size: 10,
-  toolType: '',
-  status: '',
-  keyword: '',
-})
-const keywordDraft = ref('')
-let keywordTimer: ReturnType<typeof setTimeout> | null = null
-
-const hasJobFilters = computed(() => Boolean(query.toolType || query.status || query.keyword))
-
-const toolTypeFilterOptions = computed(() => {
-  const source = tools.value.length
-    ? tools.value.map((tool) => ({ label: tool.name, value: tool.toolType }))
-    : Object.entries(TOOLBOX_JOB_TYPE_LABELS).map(([value, label]) => ({ label, value }))
-  return [{ label: '全部工具', value: '' }, ...source]
-})
-
-let jobsSeq = 0
-
-async function loadJobs(options: { background?: boolean } = {}): Promise<void> {
-  const seq = ++jobsSeq
-  if (options.background) {
-    jobsRefreshing.value = true
-  } else {
-    jobsLoading.value = true
-    jobsError.value = ''
-  }
-  try {
-    const res = await listToolboxJobs(
-      {
-        page: query.page,
-        size: query.size,
-        toolType: query.toolType || undefined,
-        status: query.status || undefined,
-        keyword: query.keyword || undefined,
-      },
-      { silentError: true },
-    )
-    if (seq !== jobsSeq) return
-    jobs.value = res.list
-    jobsTotal.value = Number(res.total ?? 0)
-    jobsError.value = ''
-    // 详情抽屉打开时，用最新列表数据同步一次（若当前详情任务在列表中）。
-    if (detailShow.value && detailJob.value) {
-      const matched = res.list.find((job) => job.id === detailJob.value?.id)
-      if (matched) detailJob.value = matched
-    }
-  } catch {
-    if (seq !== jobsSeq) return
-    if (!options.background) {
-      jobsError.value = '任务列表没有加载出来，请检查网络或稍后重试。'
-      jobs.value = []
-      jobsTotal.value = 0
-    }
-  } finally {
-    if (seq === jobsSeq) {
-      if (options.background) jobsRefreshing.value = false
-      else jobsLoading.value = false
-    }
-  }
-}
-
-function applyFilters(): void {
-  query.page = 1
-  void loadJobs()
-}
-
-function onKeywordInput(value: string): void {
-  keywordDraft.value = value
-  if (keywordTimer) clearTimeout(keywordTimer)
-  keywordTimer = setTimeout(() => {
-    keywordTimer = null
-    applyKeywordNow()
-  }, 350)
-}
-
-function applyKeywordNow(): void {
-  if (keywordTimer) {
-    clearTimeout(keywordTimer)
-    keywordTimer = null
-  }
-  const next = keywordDraft.value.trim()
-  if (next === query.keyword) return
-  query.keyword = next
-  query.page = 1
-  void loadJobs()
-}
-
-function clearFilters(): void {
-  keywordDraft.value = ''
-  query.keyword = ''
-  query.toolType = ''
-  query.status = ''
-  query.page = 1
-  void loadJobs()
-}
-
-function handlePageChange(page: number): void {
-  query.page = page
-  void loadJobs()
-}
-
-function handlePageSizeChange(size: number): void {
-  query.size = size
-  query.page = 1
-  void loadJobs()
-}
-
-/* --------------------------------- 轮询刷新 --------------------------------- */
-
-let pollTimer: ReturnType<typeof setInterval> | null = null
-const POLL_INTERVAL_MS = 3000
-
-async function pollTick(): Promise<void> {
-  if (typeof document !== 'undefined' && document.hidden) return
-  await loadJobs({ background: true })
-  const current = detailJob.value
-  if (detailShow.value && current && isToolboxJobActive(current)) {
-    try {
-      const fresh = await getToolboxJob(current.id, { silentError: true })
-      if (detailShow.value && detailJob.value && detailJob.value.id === fresh.id) {
-        detailJob.value = fresh
-      }
-    } catch {
-      // 详情刷新失败时保留上一次的内容，等待下一轮
-    }
-  }
-}
-
-function ensurePolling(): void {
-  if (pollTimer) return
-  pollTimer = setInterval(() => {
-    void pollTick()
-  }, POLL_INTERVAL_MS)
-}
-
-function stopPolling(): void {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-watch(
-  () => jobs.value.map((job) => job.status).join(','),
-  () => {
-    if (hasActiveToolboxJobs(jobs.value)) ensurePolling()
-    else stopPolling()
-  },
-)
-
-/* -------------------------------- 重试与取消 -------------------------------- */
-
-const busyJobs = reactive<Record<number, boolean>>({})
-
-function canRetryJob(job: ToolboxJob): boolean {
-  return job.status === 'failed' || job.status === 'canceled'
-}
-
-function canCancelJob(job: ToolboxJob): boolean {
-  return job.status === 'pending' || job.status === 'running'
-}
-
-async function handleRetry(job: ToolboxJob): Promise<void> {
-  if (busyJobs[job.id]) return
-  busyJobs[job.id] = true
-  try {
-    await retryToolboxJob(job.id)
-    message.success('已重新提交，稍后会继续处理')
-    await loadJobs({ background: true })
-  } catch {
-    // 全局错误提示已说明原因；刷新一次以同步最新状态
-    void loadJobs({ background: true })
-  } finally {
-    delete busyJobs[job.id]
-  }
-}
-
-function handleCancel(job: ToolboxJob): void {
-  if (busyJobs[job.id]) return
-  dialog.warning({
-    title: '取消这个任务？',
-    content: `任务「${job.taskName}」将停止执行。取消后如果需要继续，可以再点「重试」。`,
-    positiveText: '取消任务',
-    negativeText: '再想想',
-    onPositiveClick: async () => {
-      busyJobs[job.id] = true
-      try {
-        await cancelToolboxJob(job.id)
-        message.success('任务已取消')
-        await loadJobs({ background: true })
-      } catch {
-        void loadJobs({ background: true })
-      } finally {
-        delete busyJobs[job.id]
-      }
-    },
-  })
-}
-
-async function handleCopyOutput(job: ToolboxJob): Promise<void> {
-  const text = job.outputFullPath || job.outputDir
-  if (!text) return
-  await copyText(text, '产物位置已复制')
-}
-
-function jobPercent(job: ToolboxJob): number {
-  if (job.status === 'succeeded') return 100
-  const raw = Number(job.progress ?? 0)
-  if (!Number.isFinite(raw)) return 0
-  return Math.max(0, Math.min(100, Math.round(raw)))
-}
-
-function jobProgressStatus(job: ToolboxJob): 'default' | 'success' | 'error' | 'warning' | 'info' {
-  if (job.status === 'failed') return 'error'
-  if (job.status === 'succeeded') return 'success'
-  if (job.status === 'canceled') return 'warning'
-  return 'info'
-}
-
-/* --------------------------------- 任务详情 --------------------------------- */
-
-const detailShow = ref(false)
-const detailJob = ref<ToolboxJob | null>(null)
-const detailLoading = ref(false)
-const detailError = ref('')
-let detailSeq = 0
-
-async function openDetail(job: ToolboxJob): Promise<void> {
-  detailShow.value = true
-  detailJob.value = job
-  detailError.value = ''
-  const seq = ++detailSeq
-  detailLoading.value = true
-  try {
-    const fresh = await getToolboxJob(job.id, { silentError: true })
-    if (seq !== detailSeq) return
-    detailJob.value = fresh
-  } catch {
-    if (seq !== detailSeq) return
-    detailError.value = '任务详情没有刷新成功，下面先显示列表里的信息。'
-  } finally {
-    if (seq === detailSeq) detailLoading.value = false
-  }
-}
-
-function parseJson(raw: string | null | undefined): unknown {
-  if (!raw) return null
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return raw
-  }
-}
-
-const detailParamsText = computed(() => {
-  const job = detailJob.value
-  if (!job) return ''
-  const parsed = parseJson(job.paramsJson)
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    // 数据目录与产物位置已单独展示，这里保留提交的输入与工具参数，便于核对。
-    const hidden = new Set(['dataDir', 'outputDir'])
-    const visible: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (!hidden.has(key)) visible[key] = value
-    }
-    if (Object.keys(visible).length === 0) return ''
-    return JSON.stringify(visible, null, 2)
-  }
-  if (typeof parsed === 'string' && parsed.trim() && parsed.trim() !== '{}') return parsed
-  return ''
-})
-
-const detailResultText = computed(() => {
-  const parsed = parseJson(detailJob.value?.resultJson)
-  if (parsed == null) return ''
-  if (typeof parsed === 'string') return parsed.trim() && parsed.trim() !== '{}' ? parsed : ''
-  if (typeof parsed === 'object' && Object.keys(parsed as Record<string, unknown>).length === 0) {
-    return ''
-  }
-  return JSON.stringify(parsed, null, 2)
-})
-
-/** 重投影任务的目标坐标系展示：优先使用后端解析的名称，缺省回退到 EPSG 编号。 */
-const detailTargetCrsText = computed(() => {
-  const parsed = parseJson(detailJob.value?.paramsJson)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return ''
-  const params = parsed as Record<string, unknown>
-  if (params.targetSrid == null) return ''
-  const srid = String(params.targetSrid)
-  const crsName = typeof params.targetCrsName === 'string' ? params.targetCrsName.trim() : ''
-  return crsName ? `${crsName}（EPSG:${srid}）` : `EPSG:${srid}`
-})
-
-/* ---------------------------------- 任务表格 --------------------------------- */
-
-const rowKey = (row: ToolboxJob): number => row.id
-
-const rowProps = (row: ToolboxJob): Record<string, string> => ({
-  'data-testid': 'toolbox-job-row',
-  'data-job-id': String(row.id),
-  'data-status': row.status,
-})
-
-const columns: DataTableColumns<ToolboxJob> = [
-  {
-    title: '任务',
-    key: 'taskName',
-    minWidth: 200,
-    render: (row) =>
-      h('div', { class: 'tb-job-main', 'data-testid': 'toolbox-job-name' }, [
-        h('span', { class: 'tb-job-name', title: row.taskName }, row.taskName),
-        h('span', { class: 'tb-job-sub' }, [
-          h('span', { class: 'font-mono-code' }, `#${row.id}`),
-          h('span', null, ' · '),
-          h('span', null, row.toolName || '未知工具'),
-        ]),
-      ]),
-  },
-  {
-    title: '状态',
-    key: 'status',
-    width: 92,
-    render: (row) => h(StatusBadge, { kind: 'jobStatus', value: row.status }),
-  },
-  {
-    title: '进度',
-    key: 'progress',
-    width: 150,
-    render: (row) =>
-      h(
-        'div',
-        {
-          class: 'tb-progress',
-          'data-testid': 'toolbox-job-progress',
-          'data-progress': jobPercent(row),
-        },
-        [
-          h(NProgress, {
-            type: 'line',
-            percentage: jobPercent(row),
-            status: jobProgressStatus(row),
-            processing: row.status === 'running',
-            indicatorPlacement: 'inside',
-            height: 16,
-          }),
-        ],
-      ),
-  },
-  {
-    title: '产物位置',
-    key: 'outputDir',
-    minWidth: 220,
-    render: (row) => {
-      if (!row.outputDir) return h('span', { class: 'tb-faint' }, '—')
-      return h('div', { class: 'tb-output-cell' }, [
-        h(
-          'span',
-          {
-            class: 'tb-output-path font-mono-code',
-            title: row.outputFullPath || row.outputDir,
-          },
-          row.outputDir,
-        ),
-        h(
-          'span',
-          { class: 'tb-copy-wrap', 'data-testid': 'toolbox-job-copy', 'data-job-id': row.id },
-          [
-            h(
-              NButton,
-              {
-                size: 'tiny',
-                quaternary: true,
-                circle: true,
-                title: '复制产物位置',
-                'aria-label': '复制产物位置',
-                onClick: () => void handleCopyOutput(row),
-              },
-              { icon: () => h(NIcon, { size: 14 }, { default: () => h(CopyOutline) }) },
-            ),
-          ],
-        ),
-      ])
-    },
-  },
-  {
-    title: '创建时间',
-    key: 'createdAt',
-    width: 150,
-    render: (row) =>
-      h('span', { class: 'tb-time font-mono-code' }, formatDateTime(row.createdAt)),
-  },
-  {
-    title: '操作',
-    key: 'actions',
-    width: 190,
-    render: (row) =>
-      h('div', { class: 'tb-job-actions', 'data-job-id': row.id }, [
-        h(
-          NButton,
-          {
-            size: 'tiny',
-            secondary: true,
-            'data-testid': 'toolbox-job-detail',
-            'data-job-id': row.id,
-            onClick: () => void openDetail(row),
-          },
-          {
-            default: () => '详情',
-            icon: () => h(NIcon, { size: 14 }, { default: () => h(EyeOutline) }),
-          },
-        ),
-        canRetryJob(row)
-          ? h(
-              NButton,
-              {
-                size: 'tiny',
-                secondary: true,
-                type: 'warning',
-                loading: Boolean(busyJobs[row.id]),
-                'data-testid': 'toolbox-job-retry',
-                'data-job-id': row.id,
-                onClick: () => void handleRetry(row),
-              },
-              { default: () => '重试' },
-            )
-          : null,
-        canCancelJob(row)
-          ? h(
-              NButton,
-              {
-                size: 'tiny',
-                secondary: true,
-                type: 'error',
-                loading: Boolean(busyJobs[row.id]),
-                'data-testid': 'toolbox-job-cancel',
-                'data-job-id': row.id,
-                onClick: () => handleCancel(row),
-              },
-              { default: () => '取消' },
-            )
-          : null,
-      ]),
-  },
-]
-
-/* ---------------------------------- 创建抽屉 --------------------------------- */
+/* ---------------------------------- 创建向导 --------------------------------- */
 
 const createShow = ref(false)
 const createTool = ref<ToolboxTool | null>(null)
@@ -685,22 +198,9 @@ watch(
   },
 )
 
-async function handleSubmitted(): Promise<void> {
+function handleSubmitted(): void {
   createShow.value = false
   createInitialDatasetId.value = null
-  // 新任务排在列表最前：清空筛选并回到第一页，确保提交后立刻能看到。
-  keywordDraft.value = ''
-  if (keywordTimer) {
-    clearTimeout(keywordTimer)
-    keywordTimer = null
-  }
-  query.keyword = ''
-  query.toolType = ''
-  query.status = ''
-  query.page = 1
-  await loadJobs()
-  await nextTick()
-  jobsSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 /* ---------------------------------- 生命周期 --------------------------------- */
@@ -708,19 +208,11 @@ async function handleSubmitted(): Promise<void> {
 onMounted(() => {
   void (async () => {
     await loadSettings()
-    await Promise.all([loadTools(), loadJobs()])
-    // 数据目录尚不存在时，第一次读取目录/任务会按配置自动建好标准子目录；
+    await loadTools()
+    // 数据目录尚不存在时，第一次读取目录会按配置自动建好标准子目录；
     // 这里再读一次目录状态，避免页面一直显示「目录不存在」。
     if (settings.value && !settings.value.exists) await loadSettings()
   })()
-})
-
-onBeforeUnmount(() => {
-  stopPolling()
-  if (keywordTimer) {
-    clearTimeout(keywordTimer)
-    keywordTimer = null
-  }
 })
 </script>
 
@@ -748,7 +240,7 @@ onBeforeUnmount(() => {
               </div>
               <h2 class="tb-title m-0 mt-1.5 text-xl font-semibold">数据工坊</h2>
               <p class="tb-desc m-0 mt-1.5 max-w-2xl text-xs leading-relaxed">
-                栅格与影像、地形、矢量、三维模型、后处理与通用工具，20 类单职责工具各管一件事；选工具、挑输入、设参数，提交后就能在下方看进度和产物。
+                栅格与影像、地形、矢量、三维模型、后处理与通用工具，20 类单职责工具各管一件事；选工具、挑输入、设参数，提交后可在「任务中心」查看进度和产物。
               </p>
               <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-code text-[11px]">
                 <span class="tb-stat"><strong>{{ tools.length || 20 }}</strong> 类工具</span>
@@ -758,6 +250,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <NButton secondary data-testid="toolbox-goto-jobs" @click="goJobs">
+              <template #icon><NIcon><PulseOutline /></NIcon></template>
+              任务中心
+            </NButton>
             <NButton
               secondary
               data-tour="toolbox-settings-btn"
@@ -896,13 +392,13 @@ onBeforeUnmount(() => {
       </div>
     </NCard>
 
-    <!-- 工具卡片：五组 -->
+    <!-- 工具卡片：六组 -->
     <NCard size="small" class="hud-card" content-style="padding: 0;" data-tour="toolbox-tools">
       <div class="flex flex-wrap items-end justify-between gap-2 px-5 pt-5 pb-1 sm:px-6">
         <div>
           <h3 class="tb-section-title m-0 text-sm font-semibold">选择工具</h3>
           <p class="tb-muted m-0 mt-1 text-[11px]">
-            {{ toolGroups.length || 6 }} 组共 {{ tools.length || 20 }} 类单职责工具；点某张卡片的「开始处理」，选好输入、填好参数就能提交。
+            {{ toolGroups.length || 6 }} 组共 {{ tools.length || 20 }} 类单职责工具；点某张卡片的「开始处理」，按向导提交后可在「任务中心」查看进度。
           </p>
         </div>
         <span class="tb-faint font-mono-code text-[11px]">01 / DATA PROCESSING</span>
@@ -1010,232 +506,15 @@ onBeforeUnmount(() => {
       </div>
     </NCard>
 
-    <!-- 任务列表 -->
-    <section id="toolbox-jobs" ref="jobsSectionRef">
-      <NCard size="small" class="hud-card" data-tour="toolbox-jobs" data-testid="toolbox-jobs">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h3 class="tb-section-title m-0 text-sm font-semibold">处理任务</h3>
-            <p class="tb-muted m-0 mt-1 text-[11px]">
-              提交后的进度、产物位置和失败原因都在这里；有任务在跑时会自动刷新。
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <NSelect
-              v-model:value="query.toolType"
-              :options="toolTypeFilterOptions"
-              size="small"
-              class="tb-filter-tool"
-              data-testid="toolbox-filter-tool"
-              aria-label="按工具筛选任务"
-              @update:value="applyFilters"
-            />
-            <NSelect
-              v-model:value="query.status"
-              :options="TOOLBOX_JOB_STATUS_OPTIONS"
-              size="small"
-              class="tb-filter-status"
-              data-testid="toolbox-filter-status"
-              aria-label="按状态筛选任务"
-              @update:value="applyFilters"
-            />
-            <NInput
-              :value="keywordDraft"
-              clearable
-              size="small"
-              placeholder="搜索任务名称"
-              class="tb-filter-keyword"
-              data-testid="toolbox-filter-keyword"
-              aria-label="按任务名称搜索"
-              @update:value="onKeywordInput"
-              @keyup.enter="applyKeywordNow"
-            />
-            <NButton
-              v-if="hasJobFilters"
-              size="small"
-              quaternary
-              type="primary"
-              data-testid="toolbox-filter-clear"
-              @click="clearFilters"
-            >
-              清空筛选
-            </NButton>
-            <NButton
-              size="small"
-              secondary
-              :loading="jobsLoading"
-              data-testid="toolbox-jobs-refresh"
-              @click="loadJobs()"
-            >
-              <template #icon><NIcon :class="{ 'tb-spin': jobsRefreshing }"><RefreshOutline /></NIcon></template>
-              刷新
-            </NButton>
-          </div>
-        </div>
-        <div class="mt-4">
-          <NAlert
-            v-if="jobsError"
-            type="error"
-            :bordered="false"
-            class="mb-3"
-            :show-icon="true"
-            data-testid="toolbox-jobs-error"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs">{{ jobsError }}</span>
-              <NButton size="tiny" secondary data-testid="toolbox-jobs-retry" @click="loadJobs()">
-                重试
-              </NButton>
-            </div>
-          </NAlert>
-          <NDataTable
-            :columns="columns"
-            :data="jobs"
-            :loading="jobsLoading"
-            :bordered="false"
-            :scroll-x="1060"
-            :row-key="rowKey"
-            :row-props="rowProps"
-            size="small"
-          >
-            <template #empty>
-              <EmptyState
-                v-if="hasJobFilters"
-                text="没有符合筛选条件的任务"
-                hint="换个工具、状态或关键词再试试，也可以清空筛选查看全部任务"
-              />
-              <EmptyState
-                v-else
-                text="还没有处理任务"
-                hint="从上方选一个工具，点「开始处理」提交第一个任务"
-              />
-            </template>
-          </NDataTable>
-          <div v-if="jobsTotal > 0" class="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <span class="tb-faint text-[11px]" data-testid="toolbox-jobs-total">
-              共 {{ jobsTotal }} 个任务<span v-if="hasActiveToolboxJobs(jobs)"> · 列表每 3 秒自动更新</span>
-            </span>
-            <NPagination
-              v-model:page="query.page"
-              v-model:page-size="query.size"
-              :item-count="jobsTotal"
-              :page-sizes="[10, 20, 50]"
-              show-size-picker
-              @update:page="handlePageChange"
-              @update:page-size="handlePageSizeChange"
-            />
-          </div>
-        </div>
-      </NCard>
-    </section>
-
     <!-- 设置数据目录 -->
     <ToolboxSettingsDialog v-model:show="settingsDialogShow" @saved="handleSettingsSaved" />
-    <!-- 新建任务 -->
+    <!-- 新建任务向导 -->
     <ToolboxJobCreateDrawer
       v-model:show="createShow"
       :tool="createTool"
       :initial-dataset-id="createInitialDatasetId"
       @submitted="handleSubmitted"
     />
-
-    <!-- 任务详情抽屉 -->
-    <NDrawer v-model:show="detailShow" width="min(560px, 100vw)" placement="right">
-      <NDrawerContent :title="detailJob ? `任务详情 · #${detailJob.id}` : '任务详情'" closable>
-        <div v-if="detailJob" class="space-y-4" data-testid="toolbox-job-detail-drawer">
-          <div class="space-y-1.5">
-            <div class="tb-muted flex items-center justify-between text-xs">
-              <span>执行进度</span>
-              <span class="font-mono-code">{{ jobPercent(detailJob) }}%</span>
-            </div>
-            <NProgress
-              type="line"
-              :percentage="jobPercent(detailJob)"
-              :status="jobProgressStatus(detailJob)"
-              :processing="detailJob.status === 'running'"
-            />
-          </div>
-
-          <NAlert v-if="detailError" type="warning" :bordered="false" :show-icon="true">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="text-xs">{{ detailError }}</span>
-              <NButton size="tiny" secondary @click="openDetail(detailJob)">重新获取</NButton>
-            </div>
-          </NAlert>
-
-          <NAlert
-            v-if="detailJob.status === 'failed' && detailJob.errorMessage"
-            type="error"
-            title="失败原因"
-            data-testid="toolbox-job-detail-error"
-          >
-            <pre class="tb-pre m-0 text-xs whitespace-pre-wrap break-all">{{ detailJob.errorMessage }}</pre>
-          </NAlert>
-
-          <NDescriptions bordered :column="1" label-placement="left" size="small">
-            <NDescriptionsItem label="任务名称">{{ detailJob.taskName }}</NDescriptionsItem>
-            <NDescriptionsItem label="使用工具">{{ detailJob.toolName || detailJob.toolType }}</NDescriptionsItem>
-            <NDescriptionsItem v-if="detailTargetCrsText" label="目标坐标系">
-              <span data-testid="toolbox-detail-target-crs">{{ detailTargetCrsText }}</span>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="任务状态">
-              <StatusBadge kind="jobStatus" :value="detailJob.status" />
-            </NDescriptionsItem>
-            <NDescriptionsItem label="产物目录">
-              <span class="font-mono-code text-xs break-all">{{ detailJob.outputDir || '—' }}</span>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="产物完整路径">
-              <div class="flex flex-wrap items-start gap-2">
-                <span class="font-mono-code text-xs break-all" data-testid="toolbox-detail-output">
-                  {{ detailJob.outputFullPath || '—' }}
-                </span>
-                <NButton
-                  v-if="detailJob.outputFullPath || detailJob.outputDir"
-                  size="tiny"
-                  secondary
-                  data-testid="toolbox-detail-copy"
-                  @click="handleCopyOutput(detailJob)"
-                >
-                  <template #icon><NIcon><CopyOutline /></NIcon></template>
-                  复制
-                </NButton>
-              </div>
-            </NDescriptionsItem>
-            <NDescriptionsItem label="创建时间">{{ formatDateTime(detailJob.createdAt) }}</NDescriptionsItem>
-            <NDescriptionsItem label="开始处理">{{ formatDateTime(detailJob.startedAt) }}</NDescriptionsItem>
-            <NDescriptionsItem label="处理结束">{{ formatDateTime(detailJob.finishedAt) }}</NDescriptionsItem>
-          </NDescriptions>
-
-          <div v-if="detailParamsText" data-testid="toolbox-detail-params">
-            <div class="tb-label mb-1.5 text-[11px] font-medium">提交的参数</div>
-            <pre class="tb-pre m-0 max-h-64 overflow-auto rounded-lg border p-3 text-[11px] leading-relaxed">{{ detailParamsText }}</pre>
-          </div>
-          <div v-if="detailResultText" data-testid="toolbox-detail-result">
-            <div class="tb-label mb-1.5 text-[11px] font-medium">处理结果</div>
-            <pre class="tb-pre m-0 max-h-64 overflow-auto rounded-lg border p-3 text-[11px] leading-relaxed">{{ detailResultText }}</pre>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-4" style="border-color: var(--gis-border)">
-            <NButton v-if="canRetryJob(detailJob)" secondary type="warning" :loading="Boolean(busyJobs[detailJob.id])" data-testid="toolbox-detail-retry" @click="handleRetry(detailJob)">
-              重试任务
-            </NButton>
-            <NButton v-if="canCancelJob(detailJob)" secondary type="error" :loading="Boolean(busyJobs[detailJob.id])" data-testid="toolbox-detail-cancel" @click="handleCancel(detailJob)">
-              取消任务
-            </NButton>
-            <NButton secondary @click="detailShow = false">关闭</NButton>
-          </div>
-        </div>
-        <div v-else-if="detailLoading" class="flex items-center justify-center gap-2 py-16 text-xs">
-          <NSpin size="small" /> 正在加载任务详情…
-        </div>
-        <div v-else class="py-16">
-          <NEmpty description="没有找到这个任务的详情" />
-          <div class="mt-4 flex justify-center">
-            <NButton secondary @click="detailShow = false">关闭</NButton>
-          </div>
-        </div>
-      </NDrawerContent>
-    </NDrawer>
   </div>
 </template>
 
@@ -1540,97 +819,6 @@ html.light .tb-group + .tb-group {
   animation: tb-shimmer 1.4s ease-in-out infinite;
 }
 
-/* 筛选与任务表格 */
-.tb-filter-tool {
-  width: 164px;
-}
-
-.tb-filter-status {
-  width: 122px;
-}
-
-.tb-filter-keyword {
-  width: 190px;
-}
-
-.tb-job-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.tb-job-name {
-  color: var(--gis-text);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-job-sub {
-  color: var(--gis-text-muted);
-  font-size: 10.5px;
-  line-height: 1.5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-progress {
-  min-width: 0;
-}
-
-.tb-output-cell {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.tb-output-path {
-  flex: 1;
-  min-width: 0;
-  display: block;
-  color: var(--gis-text-secondary);
-  font-size: 11px;
-  line-height: 1.5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-copy-wrap {
-  flex: none;
-  display: inline-flex;
-}
-
-.tb-time {
-  color: var(--gis-text-muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.tb-job-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.tb-pre {
-  color: var(--gis-text-secondary);
-  background: color-mix(in srgb, var(--gis-bg) 55%, transparent);
-  border-color: var(--gis-border) !important;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-.tb-spin {
-  animation: tb-rotate 0.9s linear infinite;
-}
-
 @keyframes tb-shimmer {
   0% {
     background-position: 180% 0;
@@ -1640,23 +828,8 @@ html.light .tb-group + .tb-group {
   }
 }
 
-@keyframes tb-rotate {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (max-width: 640px) {
-  .tb-filter-tool,
-  .tb-filter-status,
-  .tb-filter-keyword {
-    width: 100%;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .tb-skeleton,
-  .tb-spin,
   .tb-tool-card:hover::after {
     animation: none;
   }

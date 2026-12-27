@@ -22,6 +22,7 @@ import {
   NSpace,
   NTag,
   type DataTableColumns,
+  type SelectGroupOption,
 } from 'naive-ui'
 import {
   AddOutline,
@@ -34,10 +35,12 @@ import {
 } from '@vicons/ionicons5'
 import { listDatasets } from '@/api/datasets'
 import { cancelJob, createJob, getJob, listJobs, retryJob } from '@/api/jobs'
+import { listToolboxTools } from '@/api/toolbox'
 import EmptyState from '@/components/EmptyState.vue'
 import JsonViewer from '@/components/JsonViewer.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import type { GisDataset, GisJob, JobQueue, JobStatus, JobType } from '@/types/domain'
+import type { ToolboxTool } from '@/types/toolbox'
 import { dialog, message } from '@/utils/discrete'
 import { formatDateTime } from '@/utils/format'
 import {
@@ -48,7 +51,11 @@ import {
   JOB_TYPE_LABELS,
   jobQueueOf,
 } from '@/utils/gisMeta'
-import { toolboxJobTypeLabel } from '@/utils/toolbox'
+import {
+  groupToolboxTools,
+  TOOLBOX_JOB_TYPE_LABELS,
+  toolboxJobTypeLabel,
+} from '@/utils/toolbox'
 
 const route = useRoute()
 const router = useRouter()
@@ -57,6 +64,7 @@ const loading = ref(false)
 const items = ref<GisJob[]>([])
 const total = ref(0)
 const datasets = ref<GisDataset[]>([])
+const toolboxTools = ref<ToolboxTool[]>([])
 
 const detailDrawerShow = ref(false)
 const activeJob = ref<GisJob | null>(null)
@@ -69,15 +77,58 @@ const advancedOpen = ref(false)
 const query = reactive<{
   page: number
   size: number
+  jobType: string | null
   status: JobStatus | null
   queue: JobQueue | null
   datasetId: number | null
 }>({
   page: 1,
   size: 10,
+  jobType: null,
   status: null,
   queue: null,
   datasetId: null,
+})
+
+const hasFilters = computed(() =>
+  Boolean(query.jobType || query.status || query.queue || query.datasetId !== null),
+)
+
+const filterJobTypeOptions = computed<SelectGroupOption[]>(() => {
+  const groups: SelectGroupOption[] = []
+  if (toolboxTools.value.length > 0) {
+    for (const group of groupToolboxTools(toolboxTools.value)) {
+      groups.push({
+        type: 'group',
+        label: group.label,
+        key: `toolbox-${group.group}`,
+        children: group.tools.map((tool) => ({
+          label: tool.name,
+          value: tool.toolType,
+        })),
+      })
+    }
+  } else {
+    groups.push({
+      type: 'group',
+      label: '数据工坊工具',
+      key: 'toolbox-fallback',
+      children: Object.entries(TOOLBOX_JOB_TYPE_LABELS).map(([value, label]) => ({
+        label,
+        value,
+      })),
+    })
+  }
+  groups.push({
+    type: 'group',
+    label: '基础入库与平台任务',
+    key: 'platform-jobs',
+    children: ALL_JOB_TYPES.map((jt) => ({
+      label: JOB_TYPE_LABELS[jt],
+      value: jt,
+    })),
+  })
+  return groups
 })
 
 const createForm = reactive<{
@@ -297,12 +348,21 @@ async function loadDatasetsForSelect() {
   }
 }
 
+async function loadToolboxToolsForFilter() {
+  try {
+    toolboxTools.value = await listToolboxTools({ silentError: true })
+  } catch {
+    // 工具目录加载失败时回退到静态 TOOLBOX_JOB_TYPE_LABELS
+  }
+}
+
 async function fetchList(silent = false) {
   if (!silent) loading.value = true
   try {
     const res = await listJobs({
       page: query.page,
       size: query.size,
+      jobType: query.jobType || undefined,
       status: query.status || undefined,
       queue: query.queue || undefined,
       datasetId: query.datasetId ?? undefined,
@@ -317,6 +377,15 @@ async function fetchList(silent = false) {
 }
 
 function handleFilterChange() {
+  query.page = 1
+  void fetchList()
+}
+
+function clearFilters() {
+  query.jobType = null
+  query.status = null
+  query.queue = null
+  query.datasetId = null
   query.page = 1
   void fetchList()
 }
@@ -485,7 +554,7 @@ async function handleCreateJob() {
       jobType: createForm.jobType,
       params: parsedParams,
     })
-    message.success('异步任务已提交')
+    message.success('任务已提交')
     createModalShow.value = false
     query.page = 1
     await fetchList()
@@ -516,7 +585,7 @@ function confirmCancel(row: GisJob) {
 }
 
 onMounted(async () => {
-  await loadDatasetsForSelect()
+  await Promise.all([loadDatasetsForSelect(), loadToolboxToolsForFilter()])
   const dsParam = route.query.datasetId
   if (typeof dsParam === 'string' && dsParam.trim()) {
     const num = Number(dsParam)
@@ -538,17 +607,16 @@ onMounted(async () => {
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h2 class="m-0 text-base font-semibold text-slate-100">异步任务中心</h2>
+            <h2 class="m-0 text-base font-semibold text-slate-100">任务中心</h2>
             <NTag v-if="isPolling" type="info" size="tiny" round :bordered="false">
               <span class="inline-flex items-center">
                 <span class="sonar-dot mr-1.5 text-sky-400" style="width: 6px; height: 6px" aria-hidden="true" />
-                存在活动任务，每 3s 自动轮询中
+                有任务运行中，每 3 秒自动刷新
               </span>
             </NTag>
           </div>
           <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-            查看任务进度，失败或已取消的任务可重试，排队/运行中的任务可取消。新建任务推荐前往「数据工坊」，从
-            5 大分组、20 类单职责工具里选工具、选输入、填参数并提交，无需手写 JSON。
+            查看处理进度和结果，失败或已取消的任务可以重试，等待中或运行中的任务可以取消。需要发起新任务时，推荐前往「数据工坊」选择工具并按步骤提交。
           </p>
         </div>
 
@@ -564,7 +632,7 @@ onMounted(async () => {
             </NButton>
           </NSpace>
           <span class="font-mono-code text-[10px] tracking-wide text-slate-500">
-            推荐：数据工坊 · 5 大组 20 类单职责工具 · 选工具 → 选输入 → 填参数并提交
+            推荐：数据工坊 · 6 大组 20 类工具 · 选工具 → 选输入 → 填参数并提交
           </span>
         </div>
       </div>
@@ -574,6 +642,16 @@ onMounted(async () => {
         data-tour="jobs-filters"
       >
         <NSpace wrap>
+          <NSelect
+            v-model:value="query.jobType"
+            clearable
+            filterable
+            placeholder="筛选工具类型"
+            :options="filterJobTypeOptions"
+            class="w-56"
+            data-testid="jobs-filter-type"
+            @update:value="handleFilterChange"
+          />
           <NSelect
             v-model:value="query.status"
             clearable
@@ -600,10 +678,15 @@ onMounted(async () => {
             @update:value="handleFilterChange"
           />
         </NSpace>
-        <NButton secondary :loading="loading" @click="fetchList(false)">
-          <template #icon><NIcon><RefreshOutline /></NIcon></template>
-          刷新
-        </NButton>
+        <NSpace size="small">
+          <NButton v-if="hasFilters" quaternary type="primary" @click="clearFilters">
+            清空筛选
+          </NButton>
+          <NButton secondary :loading="loading" @click="fetchList(false)">
+            <template #icon><NIcon><RefreshOutline /></NIcon></template>
+            刷新
+          </NButton>
+        </NSpace>
       </div>
     </NCard>
 
@@ -641,7 +724,7 @@ onMounted(async () => {
     <NModal
       v-model:show="createModalShow"
       preset="card"
-      title="高级自定义任务（提交地理处理异步任务）"
+      title="高级自定义任务"
       class="w-[540px] max-w-[95vw]"
       content-style="max-height: 62vh; overflow-y: auto;"
     >

@@ -537,7 +537,7 @@ async function handleSubmit(): Promise<void> {
   submitting.value = true
   try {
     const job = await createToolboxJob(payload)
-    message.success(`任务「${job.taskName || tool.name}」已提交，可在下方任务列表查看进度`)
+    message.success(`任务「${job.taskName || tool.name}」已提交，可在「任务中心」查看进度`)
     emit('submitted', job)
     emit('update:show', false)
     resetForm()

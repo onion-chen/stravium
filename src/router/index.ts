@@ -127,7 +127,7 @@ const routes: RouteRecordRaw[] = [
         path: 'jobs',
         name: 'jobs',
         component: () => import('@/views/JobsView.vue'),
-        meta: { title: '异步处理任务中心' },
+        meta: { title: '任务中心' },
       },
       {
         // 旧版「数据工坊」已并入统一数据工坊 /toolbox；保留旧书签兼容，原地重定向并携带 query / hash。
