@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
 import com.gis.console.common.TraceId;
@@ -303,5 +304,22 @@ class GisJobOrchestrationTest {
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.VALIDATION);
+  }
+
+  @Test
+  void listAllowsNullJobTypeFilter() {
+    GisJobMapper jobMapper = mock(GisJobMapper.class);
+    when(jobMapper.selectPage(any(), any())).thenReturn(new Page<>(1, 10));
+
+    GisJobServiceImpl service =
+        new GisJobServiceImpl(
+            jobMapper,
+            mock(GisOutboxMapper.class),
+            mock(GisDatasetMapper.class),
+            mock(GisGeologySchemeMapper.class),
+            new ObjectMapper());
+
+    assertThat(service.list(1, 10, null, null, null, null).list()).isEmpty();
+    assertThat(service.list(1, 10, null, null, null, " reproject ").list()).isEmpty();
   }
 }

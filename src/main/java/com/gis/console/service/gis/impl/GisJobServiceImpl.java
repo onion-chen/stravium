@@ -92,7 +92,9 @@ public class GisJobServiceImpl implements GisJobService {
     wrapper.eq(status != null && !status.isBlank(), GisJob::getStatus, status);
     wrapper.eq(queue != null && !queue.isBlank(), GisJob::getQueue, queue);
     wrapper.eq(datasetId != null, GisJob::getDatasetId, datasetId);
-    wrapper.eq(jobType != null && !jobType.isBlank(), GisJob::getJobType, jobType.trim());
+    if (jobType != null && !jobType.isBlank()) {
+      wrapper.eq(GisJob::getJobType, jobType.trim());
+    }
     wrapper.orderByDesc(GisJob::getId);
     IPage<GisJob> result = jobMapper.selectPage(query.toPage(), wrapper);
     return PageUtils.of(result, GisJobServiceImpl::toView);
