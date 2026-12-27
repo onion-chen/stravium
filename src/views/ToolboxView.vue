@@ -633,6 +633,14 @@ function openCreate(tool: ToolboxTool, options: { initialDatasetId?: number | nu
   createShow.value = true
 }
 
+function handleToolCardMove(event: PointerEvent): void {
+  const el = event.currentTarget as HTMLElement | null
+  if (!el) return
+  const rect = el.getBoundingClientRect()
+  el.style.setProperty('--card-x', `${event.clientX - rect.left}px`)
+  el.style.setProperty('--card-y', `${event.clientY - rect.top}px`)
+}
+
 /* ------------------------------ 外部入口深链解析 ----------------------------- */
 
 let lastDeepLinkKey = ''
@@ -955,7 +963,10 @@ onBeforeUnmount(() => {
                 data-testid="toolbox-tool-card"
                 :data-tool-type="tool.toolType"
                 :data-tool-name="tool.name"
+                @pointermove="handleToolCardMove"
               >
+                <span class="tb-tool-glare" aria-hidden="true" />
+                <div class="tb-tool-inner flex flex-1 flex-col">
                 <div class="flex items-start gap-3">
                   <span class="tb-tool-icon">
                     <NIcon size="18"><component :is="groupIcon(group.group)" /></NIcon>
@@ -1000,6 +1011,7 @@ onBeforeUnmount(() => {
                     <template #icon><NIcon><PlaySkipForwardOutline /></NIcon></template>
                     开始处理
                   </NButton>
+                </div>
                 </div>
               </article>
             </div>
@@ -1396,23 +1408,142 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   border: 1px solid var(--gis-border);
   background: color-mix(in srgb, var(--gis-card-elevated) 72%, transparent);
-  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+  transition: border-color 220ms ease, transform 220ms ease, box-shadow 260ms ease;
+}
+
+.tb-tool-inner {
+  position: relative;
+  z-index: 2;
+}
+
+.tb-tool-glare {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(
+      260px circle at var(--card-x, 50%) var(--card-y, 50%),
+      rgba(6, 182, 212, 0.22),
+      rgba(139, 92, 246, 0.16) 38%,
+      rgba(236, 72, 153, 0.12) 64%,
+      transparent 82%
+    ),
+    radial-gradient(
+      340px circle at calc(var(--card-x, 50%) + 90px) calc(var(--card-y, 50%) + 60px),
+      rgba(245, 158, 11, 0.14),
+      transparent 68%
+    );
+  transition: opacity 240ms ease;
+}
+
+html.light .tb-tool-glare {
+  background:
+    radial-gradient(
+      260px circle at var(--card-x, 50%) var(--card-y, 50%),
+      rgba(6, 182, 212, 0.24),
+      rgba(59, 130, 246, 0.18) 32%,
+      rgba(139, 92, 246, 0.18) 56%,
+      rgba(236, 72, 153, 0.14) 76%,
+      transparent 90%
+    ),
+    radial-gradient(
+      320px circle at calc(var(--card-x, 50%) + 80px) calc(var(--card-y, 50%) + 50px),
+      rgba(245, 158, 11, 0.16),
+      transparent 70%
+    );
 }
 
 .tb-tool-card::before {
   content: '';
   position: absolute;
   inset: 0 auto auto 0;
+  z-index: 3;
   width: 100%;
   height: 2px;
   background: linear-gradient(90deg, var(--tb-accent), transparent 78%);
   opacity: 0.8;
+  transition: height 220ms ease, opacity 220ms ease, box-shadow 220ms ease;
+}
+
+.tb-tool-card::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 3;
+  padding: 2px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    125deg,
+    #06b6d4 0%,
+    #3b82f6 25%,
+    #8b5cf6 50%,
+    #ec4899 75%,
+    #f59e0b 100%
+  );
+  background-size: 240% 240%;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition: opacity 240ms ease;
 }
 
 .tb-tool-card:hover {
-  border-color: var(--gis-border-strong);
-  transform: translateY(-2px);
-  box-shadow: 0 14px 30px -22px var(--tb-accent);
+  border-color: transparent;
+  transform: translateY(-3px);
+  box-shadow:
+    0 14px 32px -6px rgba(59, 130, 246, 0.32),
+    0 8px 22px -6px rgba(168, 85, 247, 0.28),
+    0 -4px 18px -6px rgba(6, 182, 212, 0.24),
+    0 6px 18px -8px rgba(236, 72, 153, 0.22);
+}
+
+.tb-tool-card:hover .tb-tool-glare {
+  opacity: 1;
+}
+
+.tb-tool-card:hover::before {
+  height: 3px;
+  opacity: 1;
+  background: linear-gradient(
+    90deg,
+    #06b6d4 0%,
+    #3b82f6 26%,
+    #8b5cf6 52%,
+    #ec4899 76%,
+    #f59e0b 100%
+  );
+  background-size: 220% 100%;
+  box-shadow:
+    0 2px 12px rgba(59, 130, 246, 0.45),
+    0 2px 16px rgba(236, 72, 153, 0.32);
+  animation: tb-prism-flow 3.2s linear infinite;
+}
+
+.tb-tool-card:hover::after {
+  opacity: 1;
+  animation: tb-prism-flow 3.2s linear infinite;
+}
+
+@keyframes tb-prism-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
 }
 
 .tb-tool-icon {
@@ -1594,11 +1725,16 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .tb-skeleton,
-  .tb-spin {
+  .tb-spin,
+  .tb-tool-card:hover::before,
+  .tb-tool-card:hover::after {
     animation: none;
   }
 
-  .tb-tool-card {
+  .tb-tool-card,
+  .tb-tool-glare,
+  .tb-tool-card::before,
+  .tb-tool-card::after {
     transition: none;
   }
 
