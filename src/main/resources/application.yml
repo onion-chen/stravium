@@ -103,3 +103,8 @@ scalar:
   enabled: true
   path: /scalar
   url: /v3/api-docs
+  page-title: GIS 平台接口文档
+  persist-auth: true
+  telemetry: false
+  localization:
+    locale: zh-CN
