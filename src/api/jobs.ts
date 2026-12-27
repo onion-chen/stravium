@@ -7,6 +7,7 @@ export interface JobListQuery extends PageQuery {
   queue?: JobQueue
   datasetId?: number
   jobType?: string
+  keyword?: string
 }
 
 export function listJobs(params: JobListQuery = {}): Promise<PageResult<GisJob>> {

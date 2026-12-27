@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useIntervalFn } from '@vueuse/core'
+import { useDebounceFn, useIntervalFn } from '@vueuse/core'
 import {
   NAlert,
   NButton,
@@ -32,6 +32,7 @@ import {
   OptionsOutline,
   PlaySkipForwardOutline,
   RefreshOutline,
+  SearchOutline,
 } from '@vicons/ionicons5'
 import { listDatasets } from '@/api/datasets'
 import { cancelJob, createJob, getJob, listJobs, retryJob } from '@/api/jobs'
@@ -82,6 +83,7 @@ const query = reactive<{
   status: JobStatus | null
   queue: JobQueue | null
   datasetId: number | null
+  keyword: string
 }>({
   page: 1,
   size: 10,
@@ -89,10 +91,17 @@ const query = reactive<{
   status: null,
   queue: null,
   datasetId: null,
+  keyword: '',
 })
 
 const hasFilters = computed(() =>
-  Boolean(query.jobType || query.status || query.queue || query.datasetId !== null),
+  Boolean(
+    query.jobType ||
+      query.status ||
+      query.queue ||
+      query.datasetId !== null ||
+      query.keyword.trim(),
+  ),
 )
 
 const filterJobTypeOptions = computed<SelectGroupOption[]>(() => {
@@ -125,7 +134,7 @@ const filterJobTypeOptions = computed<SelectGroupOption[]>(() => {
     label: '基础入库与平台任务',
     key: 'platform-jobs',
     children: ALL_JOB_TYPES.map((jt) => ({
-      label: JOB_TYPE_LABELS[jt],
+      label: jobTypeShortLabel(jt),
       value: jt,
     })),
   })
@@ -241,7 +250,7 @@ function formatJobName(row: GisJob): string {
 }
 
 function jobTypeLabel(jobType: string): string {
-  return JOB_TYPE_LABELS[jobType as JobType] ?? toolboxJobTypeLabel(jobType) ?? jobType
+  return jobTypeShortLabel(jobType)
 }
 
 const columns: DataTableColumns<GisJob> = [
@@ -261,12 +270,12 @@ const columns: DataTableColumns<GisJob> = [
   {
     title: '任务类型',
     key: 'jobType',
-    width: 230,
+    width: 160,
     ellipsis: { tooltip: true },
     render: (row) =>
       h(
         'span',
-        { class: 'font-mono-code text-xs font-medium text-cyan-300', 'data-job-type': row.jobType },
+        { class: 'text-xs font-medium text-cyan-300', 'data-job-type': row.jobType },
         jobTypeLabel(row.jobType),
       ),
   },
@@ -385,6 +394,7 @@ async function fetchList(silent = false) {
       status: query.status || undefined,
       queue: query.queue || undefined,
       datasetId: query.datasetId ?? undefined,
+      keyword: query.keyword.trim() || undefined,
     })
     items.value = res.list ?? []
     total.value = res.total ?? 0
@@ -400,11 +410,17 @@ function handleFilterChange() {
   void fetchList()
 }
 
+const debouncedSearch = useDebounceFn(() => {
+  query.page = 1
+  void fetchList()
+}, 300)
+
 function clearFilters() {
   query.jobType = null
   query.status = null
   query.queue = null
   query.datasetId = null
+  query.keyword = ''
   query.page = 1
   void fetchList()
 }
@@ -591,7 +607,7 @@ async function handleRetry(row: GisJob) {
 function confirmCancel(row: GisJob) {
   dialog.warning({
     title: '确认取消任务',
-    content: `确定取消任务 #${row.id}（${row.jobType}）吗？运行中的任务将尝试中断。`,
+    content: `确定取消任务 #${row.id}（${jobTypeLabel(row.jobType)}）吗？运行中的任务将尝试中断。`,
     positiveText: '确认取消',
     negativeText: '返回',
     positiveButtonProps: { type: 'error' },
@@ -687,15 +703,20 @@ onMounted(async () => {
             class="w-44"
             @update:value="handleFilterChange"
           />
-          <NSelect
-            v-model:value="query.datasetId"
+          <NInput
+            v-model:value="query.keyword"
             clearable
-            filterable
-            placeholder="筛选数据集"
-            :options="datasetOptions"
+            placeholder="搜索任务名称、数据集或 ID"
             class="w-60"
-            @update:value="handleFilterChange"
-          />
+            data-testid="jobs-filter-keyword"
+            @input="debouncedSearch"
+            @keyup.enter="handleFilterChange"
+            @clear="handleFilterChange"
+          >
+            <template #prefix>
+              <NIcon><SearchOutline /></NIcon>
+            </template>
+          </NInput>
         </NSpace>
         <NSpace size="small">
           <NButton v-if="hasFilters" quaternary type="primary" @click="clearFilters">
@@ -1044,7 +1065,6 @@ onMounted(async () => {
             </NDescriptionsItem>
             <NDescriptionsItem label="类型">
               <span>{{ jobTypeLabel(activeJob.jobType) }}</span>
-              <span class="ml-1.5 font-mono-code text-[11px] text-slate-500">{{ activeJob.jobType }}</span>
             </NDescriptionsItem>
             <NDescriptionsItem label="队列">
               <StatusBadge kind="jobQueue" :value="activeJob.queue" />

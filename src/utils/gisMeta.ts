@@ -311,7 +311,7 @@ export const JOB_TYPE_SHORT_LABELS: Record<string, string> = {
   ingest_imagery_tiles: '预切片影像入库',
   build_terrain: '地形切片',
   ingest_terrain_tiles: '预切片地形入库',
-  package_3dtiles: '打包 3D Tiles',
+  package_3dtiles: '三维瓦片打包',
   extrude_3dtiles: '矢量挤出白模',
   convert_model_3d: '三维模型转换',
   ingest_three_model: '单体模型入库',
