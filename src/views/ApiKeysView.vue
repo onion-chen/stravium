@@ -303,17 +303,18 @@ const scopeCountLabel = computed(() => {
   }
   if (treeLoading.value) return '正在统计…'
   if (!serviceTree.value) return '暂未统计'
-  // 只勾选了暂无服务的文件夹时，用文件夹数量反馈，避免误显示为「已选 0 个服务」
-  if (form.layerIds.length === 0 && form.folderIds.length > 0 && effectiveScopeCount.value === 0) {
-    return `已选 ${form.folderIds.length} 个文件夹`
+  if (!hasScopeSelection.value) {
+    return effectiveScopeCount.value > 0
+      ? `仅公开服务（${effectiveScopeCount.value} 个）`
+      : '仅公开服务'
   }
-  return `已选 ${effectiveScopeCount.value} 个服务`
+  return `可访问 ${effectiveScopeCount.value} 个服务`
 })
 
 const scopeModeDescription = computed(() =>
   form.scopeMode === 'all'
-    ? '可访问所有已发布服务。'
-    : '只允许访问勾选的服务或文件夹。',
+    ? '可访问全部公开与私有已发布服务，后续新增的服务也会自动包含。'
+    : '公开图层默认放行，无需手动勾选；私有图层按需勾选授权（不选私有图层即仅访问公开图层）。',
 )
 
 const submitDisabled = computed(() => {
@@ -330,7 +331,12 @@ const createdKeyScopeText = computed(() => {
     folderIds: info.folderIds || [],
     layerIds: info.layerIds || [],
   })
-  return count > 0 ? `指定服务/文件夹（共 ${count} 个服务）` : '指定服务/文件夹'
+  const hasExplicitPrivate =
+    (info.folderIds?.length || 0) > 0 || (info.layerIds?.length || 0) > 0
+  if (!hasExplicitPrivate) {
+    return count > 0 ? `仅公开服务（共 ${count} 个服务）` : '仅公开服务'
+  }
+  return count > 0 ? `公开服务 + 指定私有范围（共 ${count} 个服务）` : '公开服务 + 指定私有范围'
 })
 
 watch(
@@ -497,8 +503,6 @@ async function handleSave() {
     validation = '请输入 API Key 名称'
   } else if (!form.scopes.length) {
     validation = '请至少选择一项权限作用域'
-  } else if (form.scopeMode === 'specified' && !form.folderIds.length && !form.layerIds.length) {
-    validation = '请至少勾选一个服务或文件夹；如果不想逐个选择，可以改用「全部服务」'
   }
   if (validation) {
     formError.value = validation
@@ -511,12 +515,6 @@ async function handleSave() {
   const selection = allLayers
     ? { folderIds: [], layerIds: [] }
     : normalizeScopeSelection(serviceTree.value, form)
-  if (!allLayers && selection.folderIds.length === 0 && selection.layerIds.length === 0) {
-    const text = '所勾选的服务或文件夹已不存在，请重新选择'
-    formError.value = text
-    message.warning(text)
-    return
-  }
 
   const payload = {
     name,
@@ -584,7 +582,7 @@ onMounted(() => {
         <div>
           <div class="text-sm font-semibold text-slate-100">访问密钥列表</div>
           <div class="text-xs text-slate-400 mt-0.5">
-            用于 QGIS / ArcGIS / Cesium 或外部脚本访问私有 OGC / 瓦片 / 3D 服务；可按服务或文件夹限定每个密钥能访问的范围，请求头配置见「接入指引」
+            用于 QGIS / ArcGIS / Cesium 或外部脚本访问 OGC / 瓦片 / 3D 服务；公开图层默认放行，私有图层按需勾选授权，请求头配置见「接入指引」
           </div>
         </div>
         <NSpace>
@@ -638,18 +636,18 @@ onMounted(() => {
           <div class="apikey-guide-callout" data-guide-scope-note>
             <div class="apikey-guide-callout__head">
               <NIcon size="15"><ShieldCheckmarkOutline /></NIcon>
-              <span>每个密钥只能看到它被授权的服务</span>
+              <span>公开图层默认放行，私有图层按需勾选授权</span>
             </div>
             <p class="apikey-guide-callout__text">
               调用
               <code class="font-mono-code">GET /api/v1/open/layers</code>
               并携带
               <code class="font-mono-code">X-API-Key</code>
-              请求头时，只会返回该密钥已授权的数据服务；支持用
+              请求头时，默认返回全部公开服务，并叠加该密钥已授权的私有服务；支持用
               <code class="font-mono-code">folderId</code>
               与
               <code class="font-mono-code">includeSubfolders</code>
-              筛选。如果密钥本身有效但没有访问某个服务的权限，请求该服务会被拒绝并返回
+              筛选。如果密钥本身有效但没有访问某个私有服务的权限，请求该服务会被拒绝并返回
               <code class="font-mono-code">403</code>。
             </p>
             <div class="apikey-guide-code">

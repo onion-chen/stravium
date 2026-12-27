@@ -31,6 +31,11 @@ export interface ApiKeyScopeLayerRow {
   depth: number
   checked: boolean
   covered: boolean
+  isPublic: boolean
+}
+
+export function isPublicScopeLayer(layer: ApiKeyServiceItem | null | undefined): boolean {
+  return layer?.visibility === 'public'
 }
 
 export type ApiKeyScopeRow = ApiKeyScopeFolderRow | ApiKeyScopeLayerRow
@@ -133,7 +138,7 @@ export function normalizeScopeSelection(
   const layerSet = new Set<number>()
   for (const id of selection?.layerIds || []) {
     const layer = index.layerById.get(id)
-    if (!layer) continue
+    if (!layer || isPublicScopeLayer(layer)) continue
     if (isLayerCoveredByFolders(layer, folderSet, index)) continue
     layerSet.add(id)
   }
@@ -144,21 +149,26 @@ export function normalizeScopeSelection(
   }
 }
 
-/** 当前选择实际能访问到的已发布服务数（文件夹按整棵子树计算并去重）。 */
+/** 当前选择实际能访问到的已发布服务数（始终计入全部公开服务，并与勾选的私有服务/文件夹子树去重）。 */
 export function countEffectiveScopeLayers(
   tree: ApiKeyServiceTreeResponse | null | undefined,
   selection: Partial<ApiKeyScopeSelection> | null | undefined,
 ): number {
   const index = buildIndex(tree)
   const normalized = normalizeScopeSelection(tree, selection)
-  let count = 0
+  const effectiveIds = new Set<number>()
+  for (const [layerId, layer] of index.layerById) {
+    if (isPublicScopeLayer(layer)) effectiveIds.add(layerId)
+  }
   for (const layerId of normalized.layerIds) {
-    if (index.layerById.has(layerId)) count += 1
+    if (index.layerById.has(layerId)) effectiveIds.add(layerId)
   }
   for (const folderId of normalized.folderIds) {
-    count += index.subtreeLayerCounts.get(folderId) || 0
+    for (const layerId of index.subtreeLayerIds.get(folderId) || []) {
+      effectiveIds.add(layerId)
+    }
   }
-  return count
+  return effectiveIds.size
 }
 
 /** 全部已发布服务数（用于「全部服务」模式展示）。 */
@@ -234,13 +244,15 @@ export function flattenScopeRows(
     for (const child of node.children || []) walk(child, depth + 1)
     for (const layer of node.layers || []) {
       const layerCovered = isLayerCoveredByFolders(layer, explicitFolders, index)
+      const isPublic = isPublicScopeLayer(layer)
       rows.push({
         kind: 'layer',
         key: `layer-${layer.id}`,
         layer,
         depth: depth + 1,
-        checked: layerCovered || explicitLayers.has(layer.id),
+        checked: isPublic || layerCovered || explicitLayers.has(layer.id),
         covered: layerCovered,
+        isPublic,
       })
     }
   }
@@ -291,7 +303,7 @@ export function toggleScopeLayer(
   const index = buildIndex(tree)
   const normalized = normalizeScopeSelection(tree, selection)
   const layer = index.layerById.get(layerId)
-  if (!layer) return normalized
+  if (!layer || isPublicScopeLayer(layer)) return normalized
 
   const folderIds = new Set(normalized.folderIds)
   if (isLayerCoveredByFolders(layer, folderIds, index)) return normalized

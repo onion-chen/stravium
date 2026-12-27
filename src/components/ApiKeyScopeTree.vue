@@ -11,6 +11,7 @@ import {
 import type { ApiKeyServiceTreeResponse } from '@/types/domain'
 import {
   flattenScopeRows,
+  isPublicScopeLayer,
   toggleScopeFolder,
   toggleScopeLayer,
   type ApiKeyScopeSelection,
@@ -213,25 +214,33 @@ function toggleLayer(layerId: number) {
         <div
           v-else
           class="ai-scope-row is-layer"
-          :class="{ 'is-checked': row.checked, 'is-covered': row.covered }"
+          :class="{ 'is-checked': row.checked, 'is-covered': row.covered, 'is-public': row.isPublic }"
           :style="indentStyle(row.depth)"
           :data-scope-layer="row.layer.id"
           :title="
-            row.covered
-              ? '已由文件夹授权；如需单独取消，请先取消对应的文件夹'
-              : undefined
+            row.isPublic
+              ? '公开服务默认放行，无需手动勾选'
+              : row.covered
+                ? '已由文件夹授权；如需单独取消，请先取消对应的文件夹'
+                : undefined
           "
         >
           <span class="ai-scope-toggle-spacer" aria-hidden="true" />
           <NCheckbox
-            :checked="row.checked"
-            :disabled="disabled || row.covered"
+            :checked="row.isPublic ? true : row.checked"
+            :disabled="disabled || row.isPublic || row.covered"
             :title="
-              row.covered
-                ? '已由文件夹授权；如需单独取消，请先取消对应的文件夹'
-                : undefined
+              row.isPublic
+                ? '公开服务默认放行，无需手动勾选'
+                : row.covered
+                  ? '已由文件夹授权；如需单独取消，请先取消对应的文件夹'
+                  : undefined
             "
-            :aria-label="`选择服务 ${row.layer.name}`"
+            :aria-label="
+              row.isPublic
+                ? `${row.layer.name}（公开服务，默认放行）`
+                : `选择服务 ${row.layer.name}`
+            "
             data-scope-check
             @update:checked="toggleLayer(row.layer.id)"
           />
@@ -239,12 +248,17 @@ function toggleLayer(layerId: number) {
           <button
             type="button"
             class="ai-scope-name"
-            :disabled="disabled || row.covered"
-            :title="`${row.layer.name}（${row.layer.slug}）`"
+            :disabled="disabled || row.isPublic || row.covered"
+            :title="
+              row.isPublic
+                ? '公开服务默认放行，无需手动勾选'
+                : `${row.layer.name}（${row.layer.slug}）`
+            "
             @click="toggleLayer(row.layer.id)"
           >
             {{ row.layer.name }}
           </button>
+          <span v-if="row.isPublic" class="ai-scope-public">公开 · 默认放行</span>
           <span class="ai-scope-tag" :title="`${row.layer.name} · ${row.layer.slug}`">
             {{ serviceTypeLabel(String(row.layer.serviceType)) }}
           </span>
@@ -265,15 +279,24 @@ function toggleLayer(layerId: number) {
           v-for="layer in uncategorized"
           :key="`uncategorized-${layer.id}`"
           class="ai-scope-row is-layer"
-          :class="{ 'is-checked': explicitLayerIds.has(layer.id) }"
+          :class="{
+            'is-checked': isPublicScopeLayer(layer) || explicitLayerIds.has(layer.id),
+            'is-public': isPublicScopeLayer(layer),
+          }"
           :style="indentStyle(0)"
           :data-scope-layer="layer.id"
+          :title="isPublicScopeLayer(layer) ? '公开服务默认放行，无需手动勾选' : undefined"
         >
           <span class="ai-scope-toggle-spacer" aria-hidden="true" />
           <NCheckbox
-            :checked="explicitLayerIds.has(layer.id)"
-            :disabled="disabled"
-            :aria-label="`选择服务 ${layer.name}`"
+            :checked="isPublicScopeLayer(layer) ? true : explicitLayerIds.has(layer.id)"
+            :disabled="disabled || isPublicScopeLayer(layer)"
+            :title="isPublicScopeLayer(layer) ? '公开服务默认放行，无需手动勾选' : undefined"
+            :aria-label="
+              isPublicScopeLayer(layer)
+                ? `${layer.name}（公开服务，默认放行）`
+                : `选择服务 ${layer.name}`
+            "
             data-scope-check
             @update:checked="toggleLayer(layer.id)"
           />
@@ -281,12 +304,17 @@ function toggleLayer(layerId: number) {
           <button
             type="button"
             class="ai-scope-name"
-            :disabled="disabled"
-            :title="`${layer.name}（${layer.slug}）`"
+            :disabled="disabled || isPublicScopeLayer(layer)"
+            :title="
+              isPublicScopeLayer(layer)
+                ? '公开服务默认放行，无需手动勾选'
+                : `${layer.name}（${layer.slug}）`
+            "
             @click="toggleLayer(layer.id)"
           >
             {{ layer.name }}
           </button>
+          <span v-if="isPublicScopeLayer(layer)" class="ai-scope-public">公开 · 默认放行</span>
           <span class="ai-scope-tag" :title="`${layer.name} · ${layer.slug}`">
             {{ serviceTypeLabel(String(layer.serviceType)) }}
           </span>
@@ -341,8 +369,22 @@ function toggleLayer(layerId: number) {
   font-weight: 500;
 }
 
-.ai-scope-row.is-covered .ai-scope-name {
+.ai-scope-row.is-covered .ai-scope-name,
+.ai-scope-row.is-public .ai-scope-name {
   cursor: default;
+}
+
+.ai-scope-public {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--gis-health-ok-border);
+  border-radius: 999px;
+  background: var(--gis-health-ok-bg);
+  color: var(--gis-health-ok-text);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .ai-scope-row :deep(.n-checkbox) {
