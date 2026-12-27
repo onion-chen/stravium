@@ -8,6 +8,7 @@ import com.gis.console.entity.gis.vo.GisApiKeyServiceTreeResponse;
 import com.gis.console.entity.gis.vo.GisApiKeyView;
 import com.gis.console.service.gis.GisApiKeyService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -46,7 +47,7 @@ public class ApiKeyController {
 
   @Operation(summary = "获取访问密钥详情")
   @GetMapping("/{id}")
-  public ApiResponse<GisApiKeyView> get(@PathVariable Long id) {
+  public ApiResponse<GisApiKeyView> get(@Parameter(description = "访问密钥 ID") @PathVariable Long id) {
     return ApiResponse.ok(apiKeyService.get(id));
   }
 
@@ -60,13 +61,14 @@ public class ApiKeyController {
   @Operation(summary = "更新访问密钥权限")
   @PutMapping("/{id}")
   public ApiResponse<GisApiKeyView> update(
-      @PathVariable Long id, @Valid @RequestBody GisApiKeyUpdateRequest request) {
+      @Parameter(description = "访问密钥 ID") @PathVariable Long id,
+      @Valid @RequestBody GisApiKeyUpdateRequest request) {
     return ApiResponse.ok(apiKeyService.update(id, request));
   }
 
   @Operation(summary = "吊销访问密钥")
   @DeleteMapping("/{id}")
-  public ApiResponse<Void> revoke(@PathVariable Long id) {
+  public ApiResponse<Void> revoke(@Parameter(description = "访问密钥 ID") @PathVariable Long id) {
     apiKeyService.revoke(id);
     return ApiResponse.ok(null);
   }

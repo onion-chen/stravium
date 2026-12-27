@@ -5,6 +5,7 @@ import com.gis.console.entity.gis.dto.GisGeologySchemeSaveRequest;
 import com.gis.console.entity.gis.vo.GisGeologySchemeView;
 import com.gis.console.service.gis.GisGeologySchemeService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -38,7 +39,8 @@ public class GeologySchemeController {
 
   @Operation(summary = "获取地质配色方案详情")
   @GetMapping("/{id}")
-  public ApiResponse<GisGeologySchemeView> get(@PathVariable Long id) {
+  public ApiResponse<GisGeologySchemeView> get(
+      @Parameter(description = "地质配色方案 ID") @PathVariable Long id) {
     return ApiResponse.ok(schemeService.get(id));
   }
 
@@ -52,7 +54,11 @@ public class GeologySchemeController {
   @Operation(summary = "复制地质配色方案")
   @PostMapping("/{id}/clone")
   public ApiResponse<GisGeologySchemeView> cloneScheme(
-      @PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+      @Parameter(description = "源地质配色方案 ID") @PathVariable Long id,
+      @io.swagger.v3.oas.annotations.parameters.RequestBody(
+              description = "可选复制参数，支持传入 {\"name\": \"新方案名称\"}")
+          @RequestBody(required = false)
+          Map<String, String> body) {
     String name = body == null ? null : body.get("name");
     return ApiResponse.ok(schemeService.cloneScheme(id, name));
   }
@@ -60,19 +66,21 @@ public class GeologySchemeController {
   @Operation(summary = "更新地质配色方案")
   @PutMapping("/{id}")
   public ApiResponse<GisGeologySchemeView> update(
-      @PathVariable Long id, @Valid @RequestBody GisGeologySchemeSaveRequest request) {
+      @Parameter(description = "地质配色方案 ID") @PathVariable Long id,
+      @Valid @RequestBody GisGeologySchemeSaveRequest request) {
     return ApiResponse.ok(schemeService.update(id, request));
   }
 
   @Operation(summary = "设为默认配色方案")
   @PutMapping("/{id}/default")
-  public ApiResponse<GisGeologySchemeView> setDefault(@PathVariable Long id) {
+  public ApiResponse<GisGeologySchemeView> setDefault(
+      @Parameter(description = "地质配色方案 ID") @PathVariable Long id) {
     return ApiResponse.ok(schemeService.setDefault(id));
   }
 
   @Operation(summary = "删除地质配色方案")
   @DeleteMapping("/{id}")
-  public ApiResponse<Void> delete(@PathVariable Long id) {
+  public ApiResponse<Void> delete(@Parameter(description = "地质配色方案 ID") @PathVariable Long id) {
     schemeService.delete(id);
     return ApiResponse.ok(null);
   }

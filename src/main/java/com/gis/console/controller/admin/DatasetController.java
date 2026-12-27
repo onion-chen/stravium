@@ -11,6 +11,7 @@ import com.gis.console.entity.gis.vo.GisDatasetView;
 import com.gis.console.entity.gis.vo.GisPresignUploadResponse;
 import com.gis.console.service.gis.GisDatasetService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -47,20 +48,26 @@ public class DatasetController {
   @Operation(summary = "分页查询数据集列表")
   @GetMapping
   public ApiResponse<PageResult<GisDatasetView>> list(
-      @RequestParam(defaultValue = "1") int page,
-      @RequestParam(defaultValue = "10") int size,
-      @RequestParam(required = false) String category,
-      @RequestParam(required = false) String status,
-      @RequestParam(required = false) String q,
-      @RequestParam(required = false) Long folderId,
-      @RequestParam(defaultValue = "false") boolean includeSubfolders) {
+      @Parameter(description = "页码，从 1 开始，默认 1") @RequestParam(defaultValue = "1") int page,
+      @Parameter(description = "每页条数，默认 10") @RequestParam(defaultValue = "10") int size,
+      @Parameter(description = "按数据类别筛选：vector、imagery、terrain、model_3d、gravity_field、geology")
+          @RequestParam(required = false)
+          String category,
+      @Parameter(description = "按数据集状态筛选，如 uploaded、processing、ready、failed")
+          @RequestParam(required = false)
+          String status,
+      @Parameter(description = "按数据集名称关键字模糊搜索") @RequestParam(required = false) String q,
+      @Parameter(description = "按所属文件夹 ID 筛选，0 表示根目录/未分类") @RequestParam(required = false)
+          Long folderId,
+      @Parameter(description = "指定文件夹时是否包含子文件夹中的数据，默认 false") @RequestParam(defaultValue = "false")
+          boolean includeSubfolders) {
     return ApiResponse.ok(
         datasetService.list(page, size, category, status, q, folderId, includeSubfolders));
   }
 
   @Operation(summary = "获取数据集详情")
   @GetMapping("/{id}")
-  public ApiResponse<GisDatasetView> get(@PathVariable Long id) {
+  public ApiResponse<GisDatasetView> get(@Parameter(description = "数据集 ID") @PathVariable Long id) {
     return ApiResponse.ok(datasetService.get(id));
   }
 
@@ -73,7 +80,8 @@ public class DatasetController {
   @Operation(summary = "更新数据集信息")
   @PatchMapping("/{id}")
   public ApiResponse<GisDatasetView> update(
-      @PathVariable Long id, @Valid @RequestBody GisDatasetUpdateRequest request) {
+      @Parameter(description = "数据集 ID") @PathVariable Long id,
+      @Valid @RequestBody GisDatasetUpdateRequest request) {
     return ApiResponse.ok(datasetService.update(id, request));
   }
 
@@ -88,10 +96,12 @@ public class DatasetController {
   @Operation(summary = "上传原始数据文件")
   @PostMapping("/upload")
   public ApiResponse<GisDatasetView> uploadRaw(
-      @RequestParam String name,
-      @RequestParam String category,
-      @RequestParam("file") MultipartFile file,
-      @RequestParam(required = false) Long folderId)
+      @Parameter(description = "数据集显示名称") @RequestParam String name,
+      @Parameter(description = "数据类别：vector、imagery、terrain、model_3d、gravity_field 或 geology")
+          @RequestParam
+          String category,
+      @Parameter(description = "待上传的原始数据文件") @RequestParam("file") MultipartFile file,
+      @Parameter(description = "归属的逻辑文件夹 ID，不传归入根目录") @RequestParam(required = false) Long folderId)
       throws IOException {
     return ApiResponse.ok(datasetService.uploadRaw(name, category, file, folderId));
   }
@@ -107,7 +117,10 @@ public class DatasetController {
   @Operation(summary = "获取数据集文件下载地址")
   @GetMapping("/{id}/download-url")
   public ApiResponse<GisDatasetDownloadUrlResponse> downloadUrl(
-      @PathVariable Long id, @RequestParam(defaultValue = "raw") String type) {
+      @Parameter(description = "数据集 ID") @PathVariable Long id,
+      @Parameter(description = "下载文件类型：raw 原始文件，默认；或 artifact 处理结果文件")
+          @RequestParam(defaultValue = "raw")
+          String type) {
     return ApiResponse.ok(datasetService.resolveDownloadUrl(id, type));
   }
 
@@ -115,7 +128,11 @@ public class DatasetController {
   @Operation(summary = "流式下载数据集文件")
   @GetMapping("/{id}/download")
   public ResponseEntity<InputStreamResource> download(
-      @PathVariable Long id, @RequestParam(defaultValue = "raw") String type) throws IOException {
+      @Parameter(description = "数据集 ID") @PathVariable Long id,
+      @Parameter(description = "下载文件类型：raw 原始文件，默认；或 artifact 处理结果文件")
+          @RequestParam(defaultValue = "raw")
+          String type)
+      throws IOException {
     GisDatasetService.DatasetDownloadStream download = datasetService.openDownloadStream(id, type);
     ContentDisposition disposition =
         ContentDisposition.attachment()
@@ -133,7 +150,7 @@ public class DatasetController {
 
   @Operation(summary = "删除数据集")
   @DeleteMapping("/{id}")
-  public ApiResponse<Void> delete(@PathVariable Long id) {
+  public ApiResponse<Void> delete(@Parameter(description = "数据集 ID") @PathVariable Long id) {
     datasetService.delete(id);
     return ApiResponse.ok(null);
   }

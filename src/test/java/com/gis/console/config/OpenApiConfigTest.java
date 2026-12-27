@@ -2,11 +2,53 @@ package com.gis.console.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.gis.console.controller.admin.ApiKeyController;
+import com.gis.console.controller.admin.CrsController;
+import com.gis.console.controller.admin.DatasetController;
+import com.gis.console.controller.admin.FolderController;
+import com.gis.console.controller.admin.GeologyController;
+import com.gis.console.controller.admin.GeologySchemeController;
+import com.gis.console.controller.admin.GeologyTextureController;
+import com.gis.console.controller.admin.JobController;
+import com.gis.console.controller.admin.LayerController;
+import com.gis.console.controller.admin.OverviewController;
+import com.gis.console.controller.auth.AuthController;
+import com.gis.console.controller.internal.InternalLayerAuthController;
+import com.gis.console.controller.open.OpenCatalogController;
+import com.gis.console.controller.open.PingController;
+import com.gis.console.controller.open.PublicLayerController;
+import com.gis.console.entity.auth.dto.LoginChallengeRequest;
+import com.gis.console.entity.auth.dto.LoginRequest;
+import com.gis.console.entity.gis.dto.GeologyValidateRequest;
+import com.gis.console.entity.gis.dto.GisApiKeyCreateRequest;
+import com.gis.console.entity.gis.dto.GisApiKeyUpdateRequest;
+import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
+import com.gis.console.entity.gis.dto.GisDatasetCreateRequest;
+import com.gis.console.entity.gis.dto.GisDatasetUpdateRequest;
+import com.gis.console.entity.gis.dto.GisFolderCreateRequest;
+import com.gis.console.entity.gis.dto.GisFolderUpdateRequest;
+import com.gis.console.entity.gis.dto.GisGeologySchemeRule;
+import com.gis.console.entity.gis.dto.GisGeologySchemeSaveRequest;
+import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
+import com.gis.console.entity.gis.dto.GisGeologyTextureUpdateRequest;
+import com.gis.console.entity.gis.dto.GisJobCreateRequest;
+import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
+import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
+import com.gis.console.entity.gis.dto.GisStyleConfig;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.servers.Server;
+import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
+import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 
 /** {@link OpenApiConfig} 单元测试。 */
 class OpenApiConfigTest {
@@ -88,5 +130,100 @@ class OpenApiConfigTest {
         .extracting(Server::getUrl)
         .contains("https://maps.example.com");
     assertThat(openApi.getInfo().getDescription()).contains("http://10.0.0.5:9090");
+  }
+
+  @Test
+  void shouldHaveChineseDescriptionOnAllControllerRequestParameters() {
+    List<Class<?>> controllers =
+        List.of(
+            ApiKeyController.class,
+            CrsController.class,
+            DatasetController.class,
+            FolderController.class,
+            GeologyController.class,
+            GeologySchemeController.class,
+            GeologyTextureController.class,
+            JobController.class,
+            LayerController.class,
+            OverviewController.class,
+            AuthController.class,
+            InternalLayerAuthController.class,
+            OpenCatalogController.class,
+            PingController.class,
+            PublicLayerController.class);
+
+    List<String> missing = new ArrayList<>();
+    for (Class<?> controller : controllers) {
+      for (Method method : controller.getDeclaredMethods()) {
+        for (Parameter param : method.getParameters()) {
+          boolean isRequestParam =
+              param.isAnnotationPresent(RequestParam.class)
+                  || param.isAnnotationPresent(PathVariable.class)
+                  || param.isAnnotationPresent(RequestHeader.class);
+          if (!isRequestParam) {
+            continue;
+          }
+          io.swagger.v3.oas.annotations.Parameter apiParam =
+              param.getAnnotation(io.swagger.v3.oas.annotations.Parameter.class);
+          if (apiParam == null || apiParam.description().isBlank()) {
+            missing.add(
+                controller.getSimpleName() + "#" + method.getName() + "(" + param.getName() + ")");
+          }
+        }
+      }
+    }
+
+    assertThat(missing).as("缺少 @Parameter(description = ...) 的控制器参数").isEmpty();
+  }
+
+  @Test
+  void shouldHaveChineseSchemaDescriptionOnAllRequestDtos() {
+    List<Class<?>> dtos =
+        List.of(
+            LoginChallengeRequest.class,
+            LoginRequest.class,
+            GeologyValidateRequest.class,
+            GisApiKeyCreateRequest.class,
+            GisApiKeyUpdateRequest.class,
+            GisBatchMoveFolderRequest.class,
+            GisDatasetCreateRequest.class,
+            GisDatasetUpdateRequest.class,
+            GisFolderCreateRequest.class,
+            GisFolderUpdateRequest.class,
+            GisGeologySchemeRule.class,
+            GisGeologySchemeSaveRequest.class,
+            GisGeologyStyleConfig.class,
+            GisGeologyStyleConfig.LayerOverride.class,
+            GisGeologyTextureUpdateRequest.class,
+            GisJobCreateRequest.class,
+            GisLayerSaveRequest.class,
+            GisPresignUploadRequest.class,
+            GisStyleConfig.class);
+
+    List<String> missing = new ArrayList<>();
+    for (Class<?> dto : dtos) {
+      Schema typeSchema = dto.getAnnotation(Schema.class);
+      if (typeSchema == null || typeSchema.description().isBlank()) {
+        missing.add(dto.getSimpleName() + " (class)");
+      }
+      for (RecordComponent component : dto.getRecordComponents()) {
+        Schema fieldSchema = component.getAnnotation(Schema.class);
+        if (fieldSchema == null) {
+          try {
+            fieldSchema = dto.getDeclaredField(component.getName()).getAnnotation(Schema.class);
+          } catch (NoSuchFieldException ignored) {
+            // fallback to accessor below
+          }
+        }
+        if (fieldSchema == null && component.getAccessor() != null) {
+          fieldSchema = component.getAccessor().getAnnotation(Schema.class);
+        }
+        if (fieldSchema == null || fieldSchema.description().isBlank()) {
+          missing.add(dto.getSimpleName() + "." + component.getName());
+        }
+      }
+    }
+
+    assertThat(missing).as("缺少 @Schema(description = ...) 的请求 DTO 或字段").isEmpty();
   }
 }

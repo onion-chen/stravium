@@ -4,6 +4,7 @@ import com.gis.console.common.ApiResponse;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import com.gis.console.service.gis.GisLayerService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,9 +28,14 @@ public class PublicLayerController {
   @Operation(summary = "获取公开与已授权图层列表")
   @GetMapping
   public ApiResponse<List<GisLayerPublicView>> list(
-      @RequestHeader(value = "X-API-Key", required = false) String apiKey,
-      @RequestParam(value = "folderId", required = false) Long folderId,
-      @RequestParam(value = "includeSubfolders", defaultValue = "true") boolean includeSubfolders) {
+      @Parameter(description = "访问密钥 X-API-Key，不传仅返回公开服务，传入后叠加已授权私有服务")
+          @RequestHeader(value = "X-API-Key", required = false)
+          String apiKey,
+      @Parameter(description = "按所属文件夹 ID 筛选") @RequestParam(value = "folderId", required = false)
+          Long folderId,
+      @Parameter(description = "指定文件夹时是否包含子文件夹中的服务，默认 true")
+          @RequestParam(value = "includeSubfolders", defaultValue = "true")
+          boolean includeSubfolders) {
     return ApiResponse.ok(layerService.listPublicLayers(apiKey, folderId, includeSubfolders));
   }
 }

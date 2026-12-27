@@ -6,6 +6,7 @@ import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.vo.GisJobView;
 import com.gis.console.service.gis.GisJobService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,17 +32,20 @@ public class JobController {
   @Operation(summary = "分页查询计算任务列表")
   @GetMapping
   public ApiResponse<PageResult<GisJobView>> list(
-      @RequestParam(defaultValue = "1") int page,
-      @RequestParam(defaultValue = "10") int size,
-      @RequestParam(required = false) String status,
-      @RequestParam(required = false) String queue,
-      @RequestParam(required = false) Long datasetId) {
+      @Parameter(description = "页码，从 1 开始，默认 1") @RequestParam(defaultValue = "1") int page,
+      @Parameter(description = "每页条数，默认 10") @RequestParam(defaultValue = "10") int size,
+      @Parameter(description = "按任务状态筛选：pending、running、succeeded、failed、canceled")
+          @RequestParam(required = false)
+          String status,
+      @Parameter(description = "按任务队列筛选：light 轻量队列或 heavy 重计算队列") @RequestParam(required = false)
+          String queue,
+      @Parameter(description = "按关联数据集 ID 筛选") @RequestParam(required = false) Long datasetId) {
     return ApiResponse.ok(jobService.list(page, size, status, queue, datasetId));
   }
 
   @Operation(summary = "获取计算任务详情与进度")
   @GetMapping("/{id}")
-  public ApiResponse<GisJobView> get(@PathVariable Long id) {
+  public ApiResponse<GisJobView> get(@Parameter(description = "任务 ID") @PathVariable Long id) {
     return ApiResponse.ok(jobService.get(id));
   }
 
@@ -53,13 +57,13 @@ public class JobController {
 
   @Operation(summary = "重试失败或已取消的任务")
   @PostMapping("/{id}/retry")
-  public ApiResponse<GisJobView> retry(@PathVariable Long id) {
+  public ApiResponse<GisJobView> retry(@Parameter(description = "任务 ID") @PathVariable Long id) {
     return ApiResponse.ok(jobService.retry(id));
   }
 
   @Operation(summary = "取消待执行或运行中的任务")
   @PostMapping("/{id}/cancel")
-  public ApiResponse<GisJobView> cancel(@PathVariable Long id) {
+  public ApiResponse<GisJobView> cancel(@Parameter(description = "任务 ID") @PathVariable Long id) {
     return ApiResponse.ok(jobService.cancel(id));
   }
 }

@@ -5,6 +5,7 @@ import com.gis.console.common.ClientIpResolver;
 import com.gis.console.common.ErrorCode;
 import com.gis.console.service.gis.InternalLayerAuthService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.regex.Matcher;
@@ -37,10 +38,18 @@ public class InternalLayerAuthController {
   @Operation(summary = "校验图层访问权限")
   @GetMapping("/check-layer")
   public ResponseEntity<Void> checkLayer(
-      @RequestParam(value = "layer", required = false) String layerRef,
-      @RequestHeader(value = "X-Original-URI", required = false) String originalUri,
-      @RequestHeader(value = "Authorization", required = false) String authorization,
-      @RequestHeader(value = "X-API-Key", required = false) String apiKey,
+      @Parameter(description = "待鉴权的图层标识，支持图层 slug 或数字 ID")
+          @RequestParam(value = "layer", required = false)
+          String layerRef,
+      @Parameter(description = "网关透传的原始请求路径，未传 layer 时自动解析")
+          @RequestHeader(value = "X-Original-URI", required = false)
+          String originalUri,
+      @Parameter(description = "管理端认证令牌 Bearer JWT")
+          @RequestHeader(value = "Authorization", required = false)
+          String authorization,
+      @Parameter(description = "访问密钥 X-API-Key")
+          @RequestHeader(value = "X-API-Key", required = false)
+          String apiKey,
       HttpServletRequest request) {
     if (!clientIpResolver.isTrustedRemote(request.getRemoteAddr())) {
       throw new BizException(ErrorCode.FORBIDDEN, "仅允许可信网关调用内部鉴权接口");

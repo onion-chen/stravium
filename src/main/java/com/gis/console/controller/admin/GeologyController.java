@@ -6,6 +6,7 @@ import com.gis.console.entity.gis.vo.GeologyValidateView;
 import com.gis.console.service.gis.GeologyBoreholeService;
 import com.gis.console.service.gis.GeologyBoreholeService.TemplateFile;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
@@ -35,7 +36,8 @@ public class GeologyController {
 
   @Operation(summary = "下载钻孔数据模板")
   @GetMapping("/templates/{format}")
-  public ResponseEntity<byte[]> downloadTemplate(@PathVariable String format) {
+  public ResponseEntity<byte[]> downloadTemplate(
+      @Parameter(description = "模板文件格式：xlsx 或 csv") @PathVariable String format) {
     TemplateFile file = boreholeService.generateTemplate(format);
     ContentDisposition disposition =
         ContentDisposition.attachment().filename(file.filename()).build();
@@ -48,9 +50,14 @@ public class GeologyController {
   @Operation(summary = "钻孔数据质检预览")
   @PostMapping(value = "/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<GeologyValidateView> validateMultipart(
-      @RequestParam(value = "file", required = false) MultipartFile file,
-      @RequestParam(value = "datasetId", required = false) Long datasetId,
-      @RequestParam("srid") Integer srid) {
+      @Parameter(description = "待质检的钻孔数据文件，与 datasetId 二选一")
+          @RequestParam(value = "file", required = false)
+          MultipartFile file,
+      @Parameter(description = "已上传的钻孔数据集 ID，与 file 二选一")
+          @RequestParam(value = "datasetId", required = false)
+          Long datasetId,
+      @Parameter(description = "钻孔点位坐标系 EPSG 编号，如 4547、4490，范围 2000–100000") @RequestParam("srid")
+          Integer srid) {
     return ApiResponse.ok(boreholeService.validateUpload(file, datasetId, srid));
   }
 

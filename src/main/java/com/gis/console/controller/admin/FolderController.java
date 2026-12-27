@@ -7,6 +7,7 @@ import com.gis.console.entity.gis.vo.GisFolderTreeResponse;
 import com.gis.console.entity.gis.vo.GisFolderView;
 import com.gis.console.service.gis.GisFolderService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,7 +34,8 @@ public class FolderController {
 
   @Operation(summary = "获取目录树")
   @GetMapping("/tree")
-  public ApiResponse<GisFolderTreeResponse> tree(@RequestParam String scope) {
+  public ApiResponse<GisFolderTreeResponse> tree(
+      @Parameter(description = "目录作用域：dataset 数据集目录或 layer 图层目录") @RequestParam String scope) {
     return ApiResponse.ok(folderService.getTree(scope));
   }
 
@@ -46,13 +48,14 @@ public class FolderController {
   @Operation(summary = "重命名或移动文件夹")
   @PatchMapping("/{id}")
   public ApiResponse<GisFolderView> update(
-      @PathVariable Long id, @Valid @RequestBody GisFolderUpdateRequest request) {
+      @Parameter(description = "文件夹 ID") @PathVariable Long id,
+      @Valid @RequestBody GisFolderUpdateRequest request) {
     return ApiResponse.ok(folderService.update(id, request));
   }
 
   @Operation(summary = "删除文件夹")
   @DeleteMapping("/{id}")
-  public ApiResponse<Void> delete(@PathVariable Long id) {
+  public ApiResponse<Void> delete(@Parameter(description = "文件夹 ID") @PathVariable Long id) {
     folderService.delete(id);
     return ApiResponse.ok(null);
   }

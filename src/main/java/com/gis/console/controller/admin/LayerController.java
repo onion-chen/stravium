@@ -8,6 +8,7 @@ import com.gis.console.entity.gis.vo.GisLayerAdminView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.service.gis.GisLayerService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -37,13 +38,17 @@ public class LayerController {
   @Operation(summary = "分页查询已发布图层")
   @GetMapping
   public ApiResponse<PageResult<GisLayerAdminView>> list(
-      @RequestParam(defaultValue = "1") int page,
-      @RequestParam(defaultValue = "10") int size,
-      @RequestParam(required = false) String serviceType,
-      @RequestParam(required = false) String visibility,
-      @RequestParam(required = false) Boolean enabled,
-      @RequestParam(required = false) Long folderId,
-      @RequestParam(defaultValue = "false") boolean includeSubfolders) {
+      @Parameter(description = "页码，从 1 开始，默认 1") @RequestParam(defaultValue = "1") int page,
+      @Parameter(description = "每页条数，默认 10") @RequestParam(defaultValue = "10") int size,
+      @Parameter(description = "按服务类型筛选") @RequestParam(required = false) String serviceType,
+      @Parameter(description = "按可见性筛选：public 公开或 private 私有") @RequestParam(required = false)
+          String visibility,
+      @Parameter(description = "按启用状态筛选：true 启用 / false 停用") @RequestParam(required = false)
+          Boolean enabled,
+      @Parameter(description = "按所属文件夹 ID 筛选，0 表示根目录/未分类") @RequestParam(required = false)
+          Long folderId,
+      @Parameter(description = "指定文件夹时是否包含子文件夹中的图层，默认 false") @RequestParam(defaultValue = "false")
+          boolean includeSubfolders) {
     return ApiResponse.ok(
         layerService.list(
             page, size, serviceType, visibility, enabled, folderId, includeSubfolders));
@@ -52,17 +57,20 @@ public class LayerController {
   @Operation(summary = "获取工作台预览图层列表")
   @GetMapping("/preview")
   public ApiResponse<List<GisLayerPreviewView>> preview(
-      @RequestParam(required = false) String serviceType,
-      @RequestParam(required = false) String visibility,
-      @RequestParam(required = false) Long folderId,
-      @RequestParam(defaultValue = "true") boolean includeSubfolders) {
+      @Parameter(description = "按服务类型筛选") @RequestParam(required = false) String serviceType,
+      @Parameter(description = "按可见性筛选：public 公开或 private 私有") @RequestParam(required = false)
+          String visibility,
+      @Parameter(description = "按所属文件夹 ID 筛选") @RequestParam(required = false) Long folderId,
+      @Parameter(description = "指定文件夹时是否包含子文件夹中的图层，默认 true") @RequestParam(defaultValue = "true")
+          boolean includeSubfolders) {
     return ApiResponse.ok(
         layerService.listPreviewLayers(serviceType, visibility, folderId, includeSubfolders));
   }
 
   @Operation(summary = "获取图层详情")
   @GetMapping("/{id}")
-  public ApiResponse<GisLayerAdminView> get(@PathVariable Long id) {
+  public ApiResponse<GisLayerAdminView> get(
+      @Parameter(description = "图层 ID") @PathVariable Long id) {
     return ApiResponse.ok(layerService.get(id));
   }
 
@@ -75,7 +83,8 @@ public class LayerController {
   @Operation(summary = "更新图层配置与样式")
   @PutMapping("/{id}")
   public ApiResponse<GisLayerAdminView> update(
-      @PathVariable Long id, @Valid @RequestBody GisLayerSaveRequest request) {
+      @Parameter(description = "图层 ID") @PathVariable Long id,
+      @Valid @RequestBody GisLayerSaveRequest request) {
     return ApiResponse.ok(layerService.update(id, request));
   }
 
@@ -89,7 +98,7 @@ public class LayerController {
 
   @Operation(summary = "删除图层")
   @DeleteMapping("/{id}")
-  public ApiResponse<Void> delete(@PathVariable Long id) {
+  public ApiResponse<Void> delete(@Parameter(description = "图层 ID") @PathVariable Long id) {
     layerService.delete(id);
     return ApiResponse.ok(null);
   }
