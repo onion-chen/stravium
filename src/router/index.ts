@@ -130,16 +130,19 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '异步处理任务中心' },
       },
       {
+        // 旧版「数据工坊」已并入统一数据工坊 /toolbox；保留旧书签兼容，原地重定向并携带 query / hash。
         path: 'processing',
-        name: 'processing',
-        component: () => import('@/views/ProcessingView.vue'),
-        meta: { title: '数据工坊' },
+        redirect: (to) => ({
+          path: '/toolbox',
+          query: to.query,
+          hash: to.hash,
+        }),
       },
       {
         path: 'toolbox',
         name: 'toolbox',
         component: () => import('@/views/ToolboxView.vue'),
-        meta: { title: '数据处理工具箱' },
+        meta: { title: '数据工坊' },
       },
       {
         path: 'layers',

@@ -9,7 +9,7 @@
   - 请求头必填 `X-API-Key`；支持 `mode=tree`（按系统目录树返回，`folders` + `uncategorizedServices`）与 `mode=flat`（仅返回 `services` 平铺列表，方便调用方自行组织）。
   - 支持分页与过滤参数：`page`（默认 `1`）、`size`（默认 `20`，服务端硬上限 `maxSize=50`）、`folderId`、`includeSubfolders`、`serviceType`、`keyword`；响应含 `total`、`hasMore`、`maxSize`。
 
-## 2. v1.9 待办：资产命名、预切片 ZIP 上传与标准坐标系选择器
+## 2. v1.9 待办：资产命名与预切片 ZIP 上传
 
 - [ ] **全站资产文案规范化**
   - 将前端面向用户的「栅格影像」统一改为「**栅格数据**」、「栅格地形」统一改为「**地形数据**」（`category` 枚举保持 `imagery` / `terrain` 不变）。
@@ -19,12 +19,6 @@
   - 上传弹窗选择 `imagery` 或 `terrain` 时，文件选择器 `accept` 增加 `.zip`。
   - 提示文案说明：栅格数据支持原始影像或 `{z}/{x}/{y}.{png|webp|jpg}` 瓦片 `.zip`；地形数据支持原始 DEM 或 `layer.json` + `.terrain` / Terrain-RGB `.zip`。
   - 任务列表与详情补齐 `ingest_imagery_tiles`、`ingest_terrain_tiles` 中文标签。
-
-- [ ] **数据工坊「坐标系重投影」改为标准坐标系下拉选择器**
-  - `src/types/domain.ts` 新增 `CrsOption`，`GisDataset` 增加 `crsName?: string | null`。
-  - 新增 `fetchCrsCatalog(params?: { q?: string; type?: string; group?: string })` 对接 `GET /api/v1/admin/crs`。
-  - 重投影主交互改为按 `groupLabel` 分组的**可搜索下拉框**（展示 `name` + `code` + `areaOfUse`/分带提示，推荐项高亮），默认 `EPSG:4490`；保留「高级自定义 SRID」兜底入口（范围 `2000–100000`）。
-  - 数据集列表、详情抽屉与重投影源/目标信息优先展示 `crsName`（缺省兜底 `EPSG:${srid}`）。
 
 ## 3. v1.8 待办：三引擎兼容矩阵与左侧独立勾选改造
 

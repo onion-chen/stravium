@@ -20,6 +20,7 @@ import {
 import { CloseOutline, FolderOpenOutline } from '@vicons/ionicons5'
 import { listDatasets } from '@/api/datasets'
 import { createToolboxJob } from '@/api/toolbox'
+import CrsSelect from '@/components/CrsSelect.vue'
 import ToolboxFilePicker from '@/components/toolbox/ToolboxFilePicker.vue'
 import {
   isToolboxParamVisible,
@@ -49,6 +50,8 @@ import {
 const props = defineProps<{
   show: boolean
   tool: ToolboxTool | null
+  /** 从数据集页等入口带入的初始数据集；仅在工具支持数据集输入时生效。 */
+  initialDatasetId?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -69,6 +72,11 @@ const fieldErrors = reactive<Record<string, string>>({})
 const submitError = ref('')
 const submitting = ref(false)
 const pickerShow = ref(false)
+const fieldPickerShow = ref(false)
+const fieldPickerKey = ref<string | null>(null)
+const crsSelectRef = ref<
+  InstanceType<typeof CrsSelect> | InstanceType<typeof CrsSelect>[] | null
+>(null)
 
 const allFields = computed(() => toolboxParamFieldsFor(props.tool?.toolType))
 const visibleFields = computed(() =>
@@ -79,6 +87,12 @@ const outputPreview = computed(() =>
 )
 const acceptedExtensionsText = computed(() =>
   formatToolboxExtensions(props.tool?.acceptedExtensions ?? []),
+)
+const fieldPickerField = computed(
+  () => allFields.value.find((field) => field.key === fieldPickerKey.value) ?? null,
+)
+const fieldPickerExtensions = computed(
+  () => fieldPickerField.value?.fileExtensions ?? ['geojson', 'json'],
 )
 
 /* --------------------------------- 平台数据集 -------------------------------- */
@@ -94,7 +108,7 @@ const datasetOptions = computed(() => {
   const kind = String(paramValues.dataKind ?? 'vector')
   return datasets.value
     .filter((ds) => {
-      if (toolType === 'toolbox_format_reproject') {
+      if (toolType === 'toolbox_format_convert') {
         // 格式转换按数据类型匹配：矢量→矢量数据集，栅格→栅格数据集。
         return ds.category === (kind === 'raster' ? 'imagery' : 'vector')
       }
@@ -107,6 +121,15 @@ const datasetOptions = computed(() => {
     }))
 })
 
+function alignFormatConvertKindToDataset(dataset: GisDataset | undefined): void {
+  if (!dataset || props.tool?.toolType !== 'toolbox_format_convert') return
+  const nextKind = dataset.category === 'imagery' ? 'raster' : 'vector'
+  if (paramValues.dataKind !== nextKind) {
+    paramValues.dataKind = nextKind
+    paramValues.targetFormat = nextKind === 'raster' ? 'geotiff' : 'gpkg'
+  }
+}
+
 async function loadDatasets(force = false): Promise<void> {
   if (datasetsLoading.value) return
   if (datasetsLoaded.value && !force) return
@@ -114,8 +137,16 @@ async function loadDatasets(force = false): Promise<void> {
   datasetsError.value = ''
   try {
     const res = await listDatasets({ status: 'ready', page: 1, size: 100 }, { silentError: true })
-    datasets.value = res.list ?? []
+    const list = res.list ?? []
+    datasets.value = list
     datasetsLoaded.value = true
+    if (selectedDatasetId.value != null) {
+      const selected = list.find((ds) => ds.id === selectedDatasetId.value)
+      alignFormatConvertKindToDataset(selected)
+      if (!datasetOptions.value.some((option) => option.value === selectedDatasetId.value)) {
+        selectedDatasetId.value = null
+      }
+    }
   } catch {
     datasetsError.value = '可用数据集没有加载出来，请稍后重试。'
   } finally {
@@ -125,6 +156,11 @@ async function loadDatasets(force = false): Promise<void> {
 
 function handleDatasetChange(value: unknown): void {
   selectedDatasetId.value = typeof value === 'number' ? value : null
+  if (selectedDatasetId.value != null) {
+    alignFormatConvertKindToDataset(
+      datasets.value.find((dataset) => dataset.id === selectedDatasetId.value),
+    )
+  }
   delete fieldErrors.inputs
   submitError.value = ''
 }
@@ -233,7 +269,11 @@ function buildParams(): Record<string, unknown> {
     }
     if (field.control === 'number') {
       out[field.key] = Number(raw)
-    } else if (field.control === 'text' || field.control === 'color') {
+    } else if (
+      field.control === 'text' ||
+      field.control === 'color' ||
+      field.control === 'file'
+    ) {
       out[field.key] = String(raw).trim()
     } else {
       out[field.key] = raw
@@ -275,7 +315,16 @@ async function handleSubmit(): Promise<void> {
   }
 
   for (const field of visibleFields.value) {
-    const messageText = validateParamField(field, paramValues[field.key], paramValues)
+    let messageText = validateParamField(field, paramValues[field.key], paramValues)
+    if (!messageText && field.control === 'crs') {
+      const instance = Array.isArray(crsSelectRef.value)
+        ? crsSelectRef.value[0]
+        : crsSelectRef.value
+      const state = instance?.getState()
+      if (state && !state.valid) {
+        messageText = '请输入 2000–100000 之间的坐标系编号，或切回选择标准坐标系'
+      }
+    }
     if (messageText) {
       fieldErrors[field.key] = messageText
       valid = false
@@ -353,6 +402,21 @@ function onPicked(entries: ToolboxFileEntry[]): void {
   submitError.value = ''
 }
 
+function openFieldPicker(key: string): void {
+  fieldPickerKey.value = key
+  fieldPickerShow.value = true
+}
+
+function onFieldFilePicked(entries: ToolboxFileEntry[]): void {
+  const key = fieldPickerKey.value
+  const entry = entries[0]
+  if (!key || !entry) return
+  paramValues[key] = entry.relativePath
+  delete fieldErrors[key]
+  submitError.value = ''
+  fieldPickerShow.value = false
+}
+
 function removeSelected(path: string): void {
   selectedInputs.value = selectedInputs.value.filter((entry) => entry.relativePath !== path)
 }
@@ -379,13 +443,22 @@ function resetForm(): void {
   outputSubdir.value = ''
   registerAsDataset.value = false
   selectedInputs.value = []
-  selectedDatasetId.value = null
+  const modes = tool?.supportedInputModes ?? []
+  const initialDataset =
+    props.initialDatasetId != null && modes.includes('dataset') ? props.initialDatasetId : null
+  selectedDatasetId.value = initialDataset
   pickerShow.value = false
+  fieldPickerShow.value = false
+  fieldPickerKey.value = null
   submitError.value = ''
   clearFieldErrors()
 
-  const modes = tool?.supportedInputModes ?? []
-  inputMode.value = modes.includes('workspace') ? 'workspace' : (modes[0] ?? 'workspace')
+  inputMode.value =
+    initialDataset != null
+      ? 'dataset'
+      : modes.includes('workspace')
+        ? 'workspace'
+        : (modes[0] ?? 'workspace')
 
   for (const key of Object.keys(paramValues)) delete paramValues[key]
   const defaults = tool?.defaultParams ?? {}
@@ -413,6 +486,15 @@ watch(
 )
 
 watch(
+  () => props.initialDatasetId,
+  (value, previous) => {
+    if (!props.show || value === previous) return
+    resetForm()
+    void loadDatasetsIfNeeded()
+  },
+)
+
+watch(
   () => [props.show, inputMode.value, props.tool?.toolType] as const,
   () => {
     void loadDatasetsIfNeeded()
@@ -423,6 +505,9 @@ watch(
   () => paramValues.dataKind,
   () => {
     if (inputMode.value !== 'dataset' || selectedDatasetId.value == null) return
+    // 数据集列表尚未返回时下拉选项为空，不能在这个阶段把深链带入的数据集清掉；
+    // 列表加载完成后 loadDatasets 会按数据类型复核一次。
+    if (datasetsLoading.value || !datasetsLoaded.value) return
     const stillAvailable = datasetOptions.value.some(
       (option) => option.value === selectedDatasetId.value,
     )
@@ -739,6 +824,36 @@ watch(
                   :aria-label="field.label"
                   @update:value="(value) => setParamValue(field, value)"
                 />
+                <div v-else-if="field.control === 'file'" class="tbf-file-row">
+                  <NInput
+                    :value="textValue(field.key)"
+                    :placeholder="field.placeholder"
+                    :disabled="submitting"
+                    :data-testid="`toolbox-param-${field.key}`"
+                    :aria-label="field.label"
+                    @update:value="(value) => setParamValue(field, value)"
+                  />
+                  <NButton
+                    size="medium"
+                    secondary
+                    type="primary"
+                    :disabled="submitting"
+                    :data-testid="`toolbox-param-${field.key}-pick`"
+                    @click="openFieldPicker(field.key)"
+                  >
+                    <template #icon><NIcon><FolderOpenOutline /></NIcon></template>
+                    选择文件
+                  </NButton>
+                </div>
+                <CrsSelect
+                  v-else-if="field.control === 'crs'"
+                  ref="crsSelectRef"
+                  :model-value="numberValue(field.key)"
+                  :label="field.label"
+                  :disabled="submitting"
+                  hint="仅当标准坐标系目录未收录所需坐标系时使用；自定义时填写 EPSG 编号（2000–100000）。"
+                  @update:model-value="(value) => setParamValue(field, value)"
+                />
                 <NInputNumber
                   v-else-if="field.control === 'number'"
                   :value="numberValue(field.key)"
@@ -815,6 +930,14 @@ watch(
     :accepted-extensions="tool?.acceptedExtensions ?? []"
     initial-path=""
     @confirm="onPicked"
+  />
+  <ToolboxFilePicker
+    v-model:show="fieldPickerShow"
+    :title="fieldPickerField ? `选择${fieldPickerField.label}` : '选择文件'"
+    select-mode="file"
+    :multiple="false"
+    :accepted-extensions="fieldPickerExtensions"
+    @confirm="onFieldFilePicked"
   />
 </template>
 
@@ -897,6 +1020,22 @@ watch(
 .tbf-field .n-color-picker {
   width: 100%;
   max-width: 100%;
+}
+
+.tbf-file-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tbf-file-row .n-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.tbf-file-row .n-button {
+  flex: none;
 }
 
 .tbf-field-label {

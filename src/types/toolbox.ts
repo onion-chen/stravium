@@ -1,5 +1,5 @@
 /**
- * 数据处理工具箱（v1.11）契约类型。
+ * 数据工坊（v1.11）契约类型。
  * 对应控制面 `/api/v1/admin/toolbox/**` 接口。
  */
 import type { PageQuery } from './api'
@@ -15,9 +15,9 @@ export type ToolboxJobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 
 export interface ToolboxTool {
   toolType: string
   name: string
-  /** 分组编码：tiles3d / postprocess / processing */
+  /** 分组编码：imagery / terrain / vector / tiles3d / postprocess */
   group: string
-  /** 分组中文名：三维数据切片 / 瓦片与模型后处理 / 影像、地形与矢量加工 */
+  /** 分组中文名：栅格与影像处理 / 地形数据处理 / 矢量与通用加工 / 三维数据与模型切片 / 瓦片与模型后处理 */
   groupLabel: string
   /** 产物分类目录：tiles3d / postprocess / imagery / terrain / vector */
   outputCategory: string
@@ -123,13 +123,23 @@ export interface ToolboxJobCreateRequest {
   params?: Record<string, unknown>
 }
 
-/** 输入类型对应的平台数据集类别（与后端校验保持一致）。 */
+/**
+ * 输入类型对应的平台数据集类别（与后端校验保持一致）。
+ * 未列出的工具只支持从数据目录选择输入，或没有额外的数据集类别限制。
+ */
 export const TOOLBOX_DATASET_CATEGORIES: Record<string, AssetCategory[]> = {
-  toolbox_white_model_3dtiles: ['vector'],
-  toolbox_vector_tiles: ['vector'],
-  toolbox_model_to_3dtiles: ['model_3d'],
-  toolbox_3dtiles_transform: ['model_3d'],
-  toolbox_imagery_process: ['imagery'],
+  toolbox_imagery_tiles: ['imagery'],
+  toolbox_imagery_clip: ['imagery'],
+  toolbox_imagery_nodata: ['imagery'],
   toolbox_terrain_tiles: ['terrain'],
-  toolbox_format_reproject: ['vector', 'imagery'],
+  toolbox_dem_contour: ['terrain'],
+  toolbox_vector_tiles: ['vector'],
+  toolbox_vector_simplify: ['vector'],
+  toolbox_reproject: ['vector', 'imagery', 'terrain'],
+  toolbox_format_convert: ['vector', 'imagery'],
+  toolbox_white_model_3dtiles: ['vector'],
+  toolbox_model_to_3dtiles: ['model_3d'],
+  toolbox_model_convert: ['model_3d'],
+  toolbox_3dtiles_transform: ['model_3d'],
+  toolbox_3dtiles_compress: ['model_3d'],
 }

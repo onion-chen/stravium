@@ -1,15 +1,22 @@
 /**
- * 数据处理工具箱（v1.11）工具参数元数据。
+ * 数据工坊（v1.11）工具参数元数据。
  *
  * 说明：
  * - 每个工具的参数键与默认值以 `GET /api/v1/admin/toolbox/tools` 返回的 `defaultParams` 为准；
  *   这里只补充面向用户的中文标签、控件类型、选项、范围与联动规则。
- * - 不在 `defaultParams` 中的字段属于可选扩展参数（如 sourceSrid、clipGeoJsonPath），
+ * - 不在 `defaultParams` 中的字段属于可选扩展参数（如 sourceSrid、lng/lat），
  *   用户留空时不提交；提交的值需符合控制面 `ToolboxServiceImpl` 的校验规则。
  * - 界面文案使用简洁自然的大白话，不暴露内部实现术语。
  */
 
-export type ToolboxParamControl = 'text' | 'number' | 'switch' | 'select' | 'color'
+export type ToolboxParamControl =
+  | 'text'
+  | 'number'
+  | 'switch'
+  | 'select'
+  | 'color'
+  | 'file'
+  | 'crs'
 
 export interface ToolboxParamOption {
   label: string
@@ -37,6 +44,8 @@ export interface ToolboxParamField {
   onChange?: (value: unknown, values: Record<string, unknown>) => void
   /** 额外校验，返回中文错误或 null。 */
   validate?: (value: unknown, values: Record<string, unknown>) => string | null
+  /** `file` 控件可选择的数据目录文件扩展名（小写、不带点）。 */
+  fileExtensions?: string[]
 }
 
 const FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
@@ -56,6 +65,12 @@ function validateRelativeInputPath(value: unknown): string | null {
   const normalized = raw.replace(/\\/g, '/')
   if (normalized.split('/').includes('..')) return '路径不能包含 ..'
   if (/[<>:"|?*\u0000-\u001f]/.test(normalized)) return '路径不能包含 < > : " | ? * 等特殊字符'
+  return null
+}
+
+function validatePositive(value: unknown, message: string): string | null {
+  const num = Number(value)
+  if (!Number.isFinite(num) || num <= 0) return message
   return null
 }
 
@@ -86,12 +101,6 @@ const TRANSFORM_MODES: ToolboxParamOption[] = [
   { label: '直接设为填写的位置', value: 'absolute' },
 ]
 
-const PROCESS_ACTIONS: ToolboxParamOption[] = [
-  { label: '合并多个瓦片', value: 'merge' },
-  { label: '二次压缩', value: 'compress' },
-  { label: '升级到 1.1 版本', value: 'upgrade_1_1' },
-]
-
 const TILE_PACKAGES: ToolboxParamOption[] = [
   { label: 'MBTiles 单文件', value: 'mbtiles' },
   { label: '散列瓦片文件夹', value: 'directory' },
@@ -110,25 +119,21 @@ const TILE_IMAGE_FORMATS: ToolboxParamOption[] = [
   { label: 'JPG', value: 'jpg' },
 ]
 
-const IMAGERY_OPS: ToolboxParamOption[] = [
-  { label: '切片成瓦片', value: 'tile' },
-  { label: '多幅影像镶嵌', value: 'mosaic' },
-  { label: '按范围裁剪', value: 'clip' },
-  { label: '去除黑边', value: 'nodata_clean' },
-]
-
-const IMAGERY_FORMATS: ToolboxParamOption[] = [
+const IMAGERY_TILE_FORMATS: ToolboxParamOption[] = [
   { label: 'PNG', value: 'png' },
   { label: 'WebP', value: 'webp' },
   { label: 'JPG', value: 'jpg' },
-  { label: 'GeoTIFF 单文件', value: 'geotiff' },
 ]
 
-const IMAGERY_PACKAGES: ToolboxParamOption[] = [
-  { label: '散列瓦片文件夹', value: 'directory' },
-  { label: 'MBTiles 单文件', value: 'mbtiles' },
-  { label: 'ZIP 压缩包', value: 'zip' },
-  { label: '单文件成果', value: 'file' },
+const RASTER_OUTPUT_FORMATS: ToolboxParamOption[] = [
+  { label: 'GeoTIFF', value: 'geotiff' },
+  { label: 'COG（云优化 GeoTIFF）', value: 'cog' },
+]
+
+const SIMPLE_VECTOR_FORMATS: ToolboxParamOption[] = [
+  { label: 'GeoPackage', value: 'gpkg' },
+  { label: 'GeoJSON', value: 'geojson' },
+  { label: 'Shapefile', value: 'shp' },
 ]
 
 const RESAMPLINGS: ToolboxParamOption[] = [
@@ -157,6 +162,12 @@ const RASTER_TARGET_FORMATS: ToolboxParamOption[] = [
   { label: 'ERDAS IMG', value: 'img' },
 ]
 
+const MODEL_CONVERT_FORMATS: ToolboxParamOption[] = [
+  { label: 'GLB（单文件，含材质贴图）', value: 'glb' },
+  { label: 'glTF（分离文件）', value: 'gltf' },
+  { label: 'OBJ', value: 'obj' },
+]
+
 const DATA_KINDS: ToolboxParamOption[] = [
   { label: '矢量数据', value: 'vector' },
   { label: '栅格数据', value: 'raster' },
@@ -179,7 +190,7 @@ const TEXTURE_FORMAT_FIELD: ToolboxParamField = {
 
 const SOURCE_SRID_FIELD: ToolboxParamField = {
   key: 'sourceSrid',
-  label: '源坐标系 EPSG 编号（可选）',
+  label: '源数据坐标系 EPSG 编号（可选）',
   control: 'number',
   optional: true,
   integer: true,
@@ -190,8 +201,329 @@ const SOURCE_SRID_FIELD: ToolboxParamField = {
   hint: '原始数据坐标系不是 WGS84 时填写，只填 EPSG 后面的数字。',
 }
 
+function zoomMinField(max: number, hint: string): ToolboxParamField {
+  return {
+    key: 'minZoom',
+    label: '最小级别',
+    control: 'number',
+    integer: true,
+    min: 0,
+    max,
+    step: 1,
+    hint,
+  }
+}
+
+function zoomMaxField(max: number, hint: string): ToolboxParamField {
+  return {
+    key: 'maxZoom',
+    label: '最大级别',
+    control: 'number',
+    integer: true,
+    min: 0,
+    max,
+    step: 1,
+    hint,
+    validate: (value, values) => {
+      const rawMin = values.minZoom
+      if (rawMin == null || rawMin === '') return null
+      const min = Number(rawMin)
+      if (Number.isFinite(min) && Number(value) < min) return '最大级别不能小于最小级别'
+      return null
+    },
+  }
+}
+
 export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
-  /* ----------------------------- 三维数据切片 ----------------------------- */
+  /* ----------------------------- 栅格与影像处理 ----------------------------- */
+  toolbox_imagery_tiles: [
+    zoomMinField(22, '切片的最小层级，默认 0。'),
+    zoomMaxField(22, '切片的最大层级，默认 16；越大越清晰、文件也越多。'),
+    {
+      key: 'format',
+      label: '瓦片图片格式',
+      control: 'select',
+      options: IMAGERY_TILE_FORMATS,
+      hint: 'PNG 无损、WebP 体积更小、JPG 兼容性广。',
+    },
+    {
+      key: 'outputPackage',
+      label: '打包方式',
+      control: 'select',
+      options: TILE_PACKAGES,
+      hint: '文件夹适合直接发布，MBTiles 或 ZIP 适合拷贝分发。',
+    },
+    {
+      key: 'resampling',
+      label: '重采样方式',
+      control: 'select',
+      options: RESAMPLINGS,
+      hint: '缩放像素时的取样方式，一般使用双线性。',
+    },
+  ],
+
+  toolbox_imagery_mosaic: [
+    {
+      key: 'outputFormat',
+      label: '输出格式',
+      control: 'select',
+      options: RASTER_OUTPUT_FORMATS,
+      hint: 'GeoTIFF 便于继续加工，COG 更适合云端按需读取。',
+    },
+    {
+      key: 'resampling',
+      label: '重采样方式',
+      control: 'select',
+      options: RESAMPLINGS,
+      hint: '拼接时缩放像素的取样方式，一般使用双线性。',
+    },
+    {
+      key: 'nodata',
+      label: '无效值（可选）',
+      control: 'number',
+      optional: true,
+      step: 1,
+      placeholder: '留空沿用影像自带设置',
+      hint: '不参与拼接计算的像素值，例如 0 或 -9999；留空时按影像自带设置处理。',
+    },
+  ],
+
+  toolbox_imagery_clip: [
+    {
+      key: 'clipGeoJsonPath',
+      label: '裁剪范围文件',
+      control: 'file',
+      fileExtensions: ['geojson', 'json'],
+      placeholder: '选择数据目录里的范围文件，例如 inputs/范围.geojson',
+      hint: '从数据目录选择 GeoJSON 范围文件，裁剪后只保留范围线以内的内容。',
+      validate: validateRelativeInputPath,
+    },
+    {
+      key: 'outputFormat',
+      label: '输出格式',
+      control: 'select',
+      options: RASTER_OUTPUT_FORMATS,
+      hint: 'GeoTIFF 便于继续加工，COG 更适合云端按需读取。',
+    },
+    {
+      key: 'cropToCutline',
+      label: '严格按范围线裁剪',
+      control: 'switch',
+      hint: '开启后边界外不留任何多余像元；关闭时按像元中心是否落在范围内判断。',
+    },
+  ],
+
+  toolbox_imagery_nodata: [
+    {
+      key: 'nodataValue',
+      label: '黑边像素值',
+      control: 'number',
+      integer: true,
+      min: 0,
+      max: 255,
+      step: 1,
+      hint: '影像四周需要去掉的无效值，范围 0–255，黑色通常是 0。',
+    },
+    {
+      key: 'tolerance',
+      label: '容差范围',
+      control: 'number',
+      integer: true,
+      min: 0,
+      max: 50,
+      step: 1,
+      hint: '与黑边像素值相差多少以内都算无效，范围 0–50；越大清理越积极。',
+    },
+    {
+      key: 'outputFormat',
+      label: '输出格式',
+      control: 'select',
+      options: RASTER_OUTPUT_FORMATS,
+      hint: 'GeoTIFF 便于继续加工，COG 更适合云端按需读取。',
+    },
+    {
+      key: 'addAlpha',
+      label: '生成透明通道',
+      control: 'switch',
+      hint: '开启后去掉的黑色区域会变成透明，方便叠加到其他底图上。',
+    },
+  ],
+
+  /* ------------------------------ 地形数据处理 ------------------------------ */
+  toolbox_terrain_tiles: [
+    {
+      key: 'format',
+      label: '地形格式',
+      control: 'select',
+      options: TERRAIN_FORMATS,
+      hint: 'Quantized-Mesh 适合 Cesium 等三维引擎；Terrain-RGB 是常见的高程瓦片方案。',
+    },
+    zoomMinField(18, '切片的最小层级，默认 0。'),
+    zoomMaxField(18, '切片的最大层级，默认 14；越大地形越精细。'),
+    {
+      key: 'vertexNormals',
+      label: '生成顶点法线',
+      control: 'switch',
+      hint: '让地形光照更自然，开启后文件会略大。',
+    },
+    {
+      key: 'waterMask',
+      label: '生成水面遮罩',
+      control: 'switch',
+      hint: '标记水面区域，方便三维引擎渲染水面效果。',
+    },
+    {
+      key: 'outputPackage',
+      label: '打包方式',
+      control: 'select',
+      options: TILE_PACKAGES,
+      hint: '直接发布选文件夹，拷贝分发选 MBTiles 或 ZIP。',
+    },
+  ],
+
+  toolbox_terrain_mosaic: [
+    {
+      key: 'resampling',
+      label: '重采样方式',
+      control: 'select',
+      options: RESAMPLINGS,
+      hint: '拼接时缩放像素的取样方式，一般使用双线性。',
+    },
+    {
+      key: 'nodata',
+      label: '无效高程值',
+      control: 'number',
+      step: 1,
+      hint: '表示“这里没有高程”的数值，通常保持 -9999。',
+    },
+  ],
+
+  toolbox_dem_contour: [
+    {
+      key: 'interval',
+      label: '等高距（米）',
+      control: 'number',
+      step: 1,
+      min: 0,
+      hint: '相邻两条等高线的高程差，必须大于 0，默认 50 米。',
+      validate: (value) => validatePositive(value, '等高距必须大于 0'),
+    },
+    {
+      key: 'elevationField',
+      label: '高程字段名',
+      control: 'text',
+      placeholder: '例如 elevation',
+      hint: '输出等高线里保存高程的字段名，只能包含字母、数字和下划线，且不能以数字开头。',
+      validate: validateFieldName,
+    },
+    {
+      key: 'outputFormat',
+      label: '输出格式',
+      control: 'select',
+      options: SIMPLE_VECTOR_FORMATS,
+      hint: '按后续使用方式选择，GeoPackage 适合继续加工。',
+    },
+  ],
+
+  /* ----------------------------- 矢量与通用加工 ----------------------------- */
+  toolbox_vector_tiles: [
+    zoomMinField(20, '切片的最小层级，默认 0。'),
+    zoomMaxField(20, '切片的最大层级，默认 14；越大细节越多。'),
+    {
+      key: 'outputPackage',
+      label: '打包方式',
+      control: 'select',
+      options: TILE_PACKAGES,
+      hint: 'MBTiles 单文件适合拷贝分发，文件夹适合直接发布，ZIP 便于打包。',
+    },
+    {
+      key: 'simplify',
+      label: '简化几何',
+      control: 'switch',
+      hint: '开启后去掉过密的节点，瓦片更小、加载更流畅。',
+    },
+  ],
+
+  toolbox_vector_simplify: [
+    {
+      key: 'tolerance',
+      label: '抽稀容差',
+      control: 'number',
+      min: 0,
+      step: 0.0001,
+      hint: '容差越大，去掉的节点越多、图形越简略；必须大于 0，默认 0.0001。',
+      validate: (value) => validatePositive(value, '抽稀容差必须大于 0'),
+    },
+    {
+      key: 'preserveTopology',
+      label: '保持拓扑关系',
+      control: 'switch',
+      hint: '开启后尽量不让相邻图形出现缝隙或重叠。',
+    },
+    {
+      key: 'outputFormat',
+      label: '输出格式',
+      control: 'select',
+      options: SIMPLE_VECTOR_FORMATS,
+      hint: '按后续使用方式选择，GeoPackage 适合继续加工。',
+    },
+  ],
+
+  toolbox_reproject: [
+    {
+      key: 'targetSrid',
+      label: '目标坐标系',
+      control: 'crs',
+      hint: '默认 CGCS2000（EPSG:4490）；可按名称、EPSG 编号或分带搜索。',
+      validate: (value) => {
+        const num = Number(value)
+        if (!Number.isInteger(num) || num < 2000 || num > 100000) {
+          return '目标坐标系需为 2000–100000 之间的 EPSG 编号'
+        }
+        return null
+      },
+    },
+    {
+      key: 'resampling',
+      label: '重采样方式',
+      control: 'select',
+      options: RESAMPLINGS,
+      hint: '栅格或地形重投影时缩放像素的取样方式，一般使用双线性。',
+    },
+    SOURCE_SRID_FIELD,
+  ],
+
+  toolbox_format_convert: [
+    {
+      key: 'dataKind',
+      label: '数据类型',
+      control: 'select',
+      options: DATA_KINDS,
+      hint: '按输入数据选择；切换后目标格式选项会随之变化。',
+      onChange: (value, values) => {
+        // 后端默认目标格式：矢量 gpkg、栅格 geotiff；切换数据类型时一并复位。
+        values.targetFormat = value === 'raster' ? 'geotiff' : 'gpkg'
+      },
+    },
+    {
+      key: 'targetFormat',
+      label: '目标格式',
+      control: 'select',
+      optionsWhen: (values) =>
+        values.dataKind === 'raster' ? RASTER_TARGET_FORMATS : VECTOR_TARGET_FORMATS,
+      hint: '转换后的文件格式。',
+    },
+    {
+      key: 'encoding',
+      label: '矢量属性编码',
+      control: 'text',
+      placeholder: 'UTF-8',
+      visibleWhen: (values) => values.dataKind !== 'raster',
+      hint: '输出矢量数据里属性文字的编码，中文常用 UTF-8。',
+    },
+  ],
+
+  /* --------------------------- 三维数据与模型切片 --------------------------- */
   toolbox_white_model_3dtiles: [
     {
       key: 'heightField',
@@ -335,6 +667,32 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
     },
   ],
 
+  toolbox_model_convert: [
+    {
+      key: 'targetFormat',
+      label: '目标格式',
+      control: 'select',
+      options: MODEL_CONVERT_FORMATS,
+      hint: '按后续使用方式选择：GLB 单文件便于分发，glTF 可拆分配套文件，OBJ 通用性好。',
+    },
+    {
+      key: 'upAxis',
+      label: '模型向上轴',
+      control: 'select',
+      options: UP_AXES,
+      hint: '按目标软件要求选择；常见 OBJ、glTF 多为 Y 轴向上。',
+    },
+    DRACO_FIELD,
+    {
+      key: 'scale',
+      label: '缩放倍数',
+      control: 'number',
+      min: 0.001,
+      step: 0.1,
+      hint: '整体放大或缩小模型，默认 1。',
+    },
+  ],
+
   toolbox_pointcloud_3dtiles: [
     {
       key: 'maxPointsPerTile',
@@ -407,7 +765,7 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
     },
   ],
 
-  /* --------------------------- 瓦片与模型后处理 --------------------------- */
+  /* ----------------------------- 瓦片与模型后处理 ---------------------------- */
   toolbox_3dtiles_transform: [
     {
       key: 'mode',
@@ -490,25 +848,25 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
     },
   ],
 
-  toolbox_3dtiles_process: [
+  toolbox_3dtiles_merge: [
     {
-      key: 'action',
-      label: '处理方式',
-      control: 'select',
-      options: PROCESS_ACTIONS,
-      hint: '合并会把多个 3D Tiles 合成一个入口；压缩用于减小体积；升级用于适配 1.1 规范。',
+      key: 'geometricError',
+      label: '几何误差',
+      control: 'number',
+      min: 0.01,
+      step: 0.5,
+      hint: '合并后顶层瓦片的几何误差，默认 16；数值越大，远处越早切换为轻量内容。',
     },
+  ],
+
+  toolbox_3dtiles_compress: [
     DRACO_FIELD,
     TEXTURE_FORMAT_FIELD,
     {
-      key: 'geometricError',
-      label: '几何误差（可选）',
-      control: 'number',
-      optional: true,
-      min: 0.01,
-      step: 0.5,
-      placeholder: '例如 16',
-      hint: '留空沿用原设置；数值越大，远处细节切换得越早。',
+      key: 'upgradeTo11',
+      label: '升级到 3D Tiles 1.1',
+      control: 'switch',
+      hint: '开启后按 1.1 规范输出；仅当目标查看器支持时再打开。',
     },
   ],
 
@@ -570,209 +928,6 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
         return Number(value) < Number(rawMin) ? '最大级别不能小于最小级别' : null
       },
     },
-  ],
-
-  /* ------------------------ 影像、地形与矢量加工 ------------------------ */
-  toolbox_imagery_process: [
-    {
-      key: 'operation',
-      label: '处理方式',
-      control: 'select',
-      options: IMAGERY_OPS,
-      hint: '镶嵌适合把多幅影像拼成一幅；裁剪需要提供范围文件。',
-    },
-    {
-      key: 'minZoom',
-      label: '最小级别',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 22,
-      step: 1,
-      hint: '切片的最小层级，默认 0。',
-    },
-    {
-      key: 'maxZoom',
-      label: '最大级别',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 22,
-      step: 1,
-      hint: '切片的最大层级，默认 16；越大越清晰、文件也越多。',
-      validate: (value, values) => {
-        const min = Number(values.minZoom)
-        if (Number.isFinite(min) && Number(value) < min) return '最大级别不能小于最小级别'
-        return null
-      },
-    },
-    {
-      key: 'format',
-      label: '输出格式',
-      control: 'select',
-      options: IMAGERY_FORMATS,
-      hint: '瓦片通常选 PNG 或 WebP；需要整幅成果时选 GeoTIFF。',
-    },
-    {
-      key: 'outputPackage',
-      label: '打包方式',
-      control: 'select',
-      options: IMAGERY_PACKAGES,
-      hint: 'GeoTIFF 等单文件成果建议选「单文件成果」。',
-    },
-    {
-      key: 'resampling',
-      label: '重采样方式',
-      control: 'select',
-      options: RESAMPLINGS,
-      hint: '缩放像素时的取样方式，一般使用双线性。',
-    },
-    {
-      key: 'clipGeoJsonPath',
-      label: '裁剪范围文件（可选）',
-      control: 'text',
-      optional: true,
-      placeholder: '例如 inputs/范围.geojson',
-      visibleWhen: (values) => values.operation === 'clip',
-      hint: '填写数据目录里的 GeoJSON 范围文件相对路径；留空时按影像自身范围裁剪。',
-      validate: validateRelativeInputPath,
-    },
-  ],
-
-  toolbox_terrain_tiles: [
-    {
-      key: 'format',
-      label: '地形格式',
-      control: 'select',
-      options: TERRAIN_FORMATS,
-      hint: 'Quantized-Mesh 适合 Cesium 等三维引擎；Terrain-RGB 是常见的高程瓦片方案。',
-    },
-    {
-      key: 'minZoom',
-      label: '最小级别',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 18,
-      step: 1,
-      hint: '切片的最小层级，默认 0。',
-    },
-    {
-      key: 'maxZoom',
-      label: '最大级别',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 18,
-      step: 1,
-      hint: '切片的最大层级，默认 14；越大地形越精细。',
-      validate: (value, values) => {
-        const min = Number(values.minZoom)
-        if (Number.isFinite(min) && Number(value) < min) return '最大级别不能小于最小级别'
-        return null
-      },
-    },
-    {
-      key: 'vertexNormals',
-      label: '生成顶点法线',
-      control: 'switch',
-      hint: '让地形光照更自然，开启后文件会略大。',
-    },
-    {
-      key: 'waterMask',
-      label: '生成水面遮罩',
-      control: 'switch',
-      hint: '标记水面区域，方便三维引擎渲染水面效果。',
-    },
-    {
-      key: 'outputPackage',
-      label: '打包方式',
-      control: 'select',
-      options: TILE_PACKAGES,
-      hint: '按后续使用方式选择：直接发布选文件夹，拷贝分发选单文件或 ZIP。',
-    },
-  ],
-
-  toolbox_vector_tiles: [
-    {
-      key: 'minZoom',
-      label: '最小级别',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 20,
-      step: 1,
-      hint: '切片的最小层级，默认 0。',
-    },
-    {
-      key: 'maxZoom',
-      label: '最大级别',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 20,
-      step: 1,
-      hint: '切片的最大层级，默认 14；越大细节越多。',
-      validate: (value, values) => {
-        const min = Number(values.minZoom)
-        if (Number.isFinite(min) && Number(value) < min) return '最大级别不能小于最小级别'
-        return null
-      },
-    },
-    {
-      key: 'outputPackage',
-      label: '打包方式',
-      control: 'select',
-      options: TILE_PACKAGES,
-      hint: 'MBTiles 单文件适合拷贝分发，文件夹适合直接发布，ZIP 便于打包。',
-    },
-    {
-      key: 'simplify',
-      label: '简化几何',
-      control: 'switch',
-      hint: '开启后去掉过密的节点，瓦片更小、加载更流畅。',
-    },
-  ],
-
-  toolbox_format_reproject: [
-    {
-      key: 'dataKind',
-      label: '数据类型',
-      control: 'select',
-      options: DATA_KINDS,
-      hint: '按输入数据选择；切换后目标格式选项会随之变化。',
-      onChange: (value, values) => {
-        // 后端默认目标格式：矢量 gpkg、栅格 geotiff；切换数据类型时一并复位。
-        values.targetFormat = value === 'raster' ? 'geotiff' : 'gpkg'
-      },
-    },
-    {
-      key: 'targetFormat',
-      label: '目标格式',
-      control: 'select',
-      optionsWhen: (values) =>
-        values.dataKind === 'raster' ? RASTER_TARGET_FORMATS : VECTOR_TARGET_FORMATS,
-      hint: '转换后的文件格式。',
-    },
-    {
-      key: 'targetSrid',
-      label: '目标坐标系 EPSG 编号',
-      control: 'number',
-      integer: true,
-      min: 2000,
-      max: 100000,
-      step: 1,
-      hint: '默认 4490（CGCS2000 经纬度）；只填 EPSG 后面的数字。',
-    },
-    {
-      key: 'encoding',
-      label: '矢量属性编码',
-      control: 'text',
-      placeholder: 'UTF-8',
-      visibleWhen: (values) => values.dataKind !== 'raster',
-      hint: '输出矢量数据里属性文字的编码，中文常用 UTF-8。',
-    },
-    SOURCE_SRID_FIELD,
   ],
 }
 

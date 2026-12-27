@@ -22,7 +22,7 @@ import { extractMetaFields } from '@/utils/format'
 
 /**
  * 矢量白模挤出（extrude_3dtiles）表单：
- * - 「生成白模」弹窗（Extrude3dModal）与「数据工坊」（ProcessingWizard）共用同一字段/提交契约（弹窗为完整表单，向导按步骤拆分核心与高级参数）；
+ * - 「生成白模」弹窗（Extrude3dModal）使用本表单，字段与提交校验规则集中维护在这里；
  * - 字段列表来自数据集详情 metaJson；heightField 必填、baseHeightField 可选（留空不发送）。
  */
 const props = withDefaults(

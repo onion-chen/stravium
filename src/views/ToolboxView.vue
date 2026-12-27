@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type Component } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -23,7 +24,9 @@ import {
 import {
   CopyOutline,
   CubeOutline,
+  EarthOutline,
   EyeOutline,
+  GitNetworkOutline,
   HammerOutline,
   ImageOutline,
   LayersOutline,
@@ -31,6 +34,7 @@ import {
   RefreshOutline,
   SettingsOutline,
 } from '@vicons/ionicons5'
+import { getDataset } from '@/api/datasets'
 import {
   cancelToolboxJob,
   getToolboxJob,
@@ -49,12 +53,16 @@ import {
   TOOLBOX_INPUT_MODE_LABELS,
   TOOLBOX_JOB_STATUS_OPTIONS,
   TOOLBOX_JOB_TYPE_LABELS,
+  defaultToolboxToolForCategory,
   formatToolboxExtensions,
   groupToolboxTools,
   hasActiveToolboxJobs,
   isToolboxJobActive,
+  resolveToolboxToolQuery,
 } from '@/utils/toolbox'
 import type { ToolboxJob, ToolboxJobStatus, ToolboxSetting, ToolboxTool } from '@/types/toolbox'
+
+const route = useRoute()
 
 /* ------------------------------ 工具与数据目录 ------------------------------ */
 
@@ -95,9 +103,11 @@ const usableSpaceLabel = computed(() => {
 })
 
 const groupIconMap: Record<string, Component> = {
+  imagery: ImageOutline,
+  terrain: EarthOutline,
+  vector: GitNetworkOutline,
   tiles3d: CubeOutline,
   postprocess: LayersOutline,
-  processing: ImageOutline,
 }
 
 function groupIcon(group: string): Component {
@@ -114,6 +124,7 @@ async function loadTools(): Promise<void> {
   } finally {
     loadingTools.value = false
   }
+  if (tools.value.length) void applyDeepLink()
 }
 
 async function loadSettings(): Promise<void> {
@@ -447,6 +458,17 @@ const detailResultText = computed(() => {
   return JSON.stringify(parsed, null, 2)
 })
 
+/** 重投影任务的目标坐标系展示：优先使用后端解析的名称，缺省回退到 EPSG 编号。 */
+const detailTargetCrsText = computed(() => {
+  const parsed = parseJson(detailJob.value?.paramsJson)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return ''
+  const params = parsed as Record<string, unknown>
+  if (params.targetSrid == null) return ''
+  const srid = String(params.targetSrid)
+  const crsName = typeof params.targetCrsName === 'string' ? params.targetCrsName.trim() : ''
+  return crsName ? `${crsName}（EPSG:${srid}）` : `EPSG:${srid}`
+})
+
 /* ---------------------------------- 任务表格 --------------------------------- */
 
 const rowKey = (row: ToolboxJob): number => row.id
@@ -603,14 +625,67 @@ const columns: DataTableColumns<ToolboxJob> = [
 
 const createShow = ref(false)
 const createTool = ref<ToolboxTool | null>(null)
+const createInitialDatasetId = ref<number | null>(null)
 
-function openCreate(tool: ToolboxTool): void {
+function openCreate(tool: ToolboxTool, options: { initialDatasetId?: number | null } = {}): void {
   createTool.value = tool
+  createInitialDatasetId.value = options.initialDatasetId ?? null
   createShow.value = true
 }
 
+/* ------------------------------ 外部入口深链解析 ----------------------------- */
+
+let lastDeepLinkKey = ''
+
+function queryText(value: unknown): string {
+  if (typeof value === 'string') return value.trim()
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0].trim()
+  return ''
+}
+
+/**
+ * 支持从数据集页、任务中心或旧 /processing 链接进入：
+ * - ?tool=toolbox_xxx 或旧短名（imagery / terrain / model / extrude / reproject / simplify / contour）
+ * - ?datasetId=123（工具支持数据集输入时自动带入并选中）
+ * 仅带 datasetId 时，按数据集类别选择默认工具；同一组参数只处理一次，避免刷新列表时反复弹窗。
+ */
+async function applyDeepLink(): Promise<void> {
+  if (!tools.value.length) return
+  const rawTool = queryText(route.query.tool)
+  const rawDataset = queryText(route.query.datasetId)
+  if (!rawTool && !rawDataset) return
+  const key = `${rawTool}|${rawDataset}`
+  if (key === lastDeepLinkKey) return
+
+  let toolType = resolveToolboxToolQuery(rawTool)
+  const datasetId = /^\d+$/.test(rawDataset) ? Number(rawDataset) : null
+  if (!toolType && datasetId != null) {
+    try {
+      const dataset = await getDataset(datasetId)
+      toolType = defaultToolboxToolForCategory(dataset.category)
+    } catch {
+      return
+    }
+  }
+  if (!toolType) return
+  const tool = tools.value.find((item) => item.toolType === toolType)
+  if (!tool) return
+
+  lastDeepLinkKey = key
+  openCreate(tool, { initialDatasetId: datasetId })
+}
+
+watch(
+  () => [route.query.tool, route.query.datasetId],
+  () => {
+    lastDeepLinkKey = ''
+    void applyDeepLink()
+  },
+)
+
 async function handleSubmitted(): Promise<void> {
   createShow.value = false
+  createInitialDatasetId.value = null
   // 新任务排在列表最前：清空筛选并回到第一页，确保提交后立刻能看到。
   keywordDraft.value = ''
   if (keywordTimer) {
@@ -667,15 +742,15 @@ onBeforeUnmount(() => {
             </div>
             <div class="min-w-0">
               <div class="tb-kicker font-mono-code text-[11px] tracking-[0.18em]">
-                DATA TOOLBOX <span class="tb-faint">/</span> <span class="tb-faint">/toolbox</span>
+                DATA STUDIO <span class="tb-faint">/</span> <span class="tb-faint">/toolbox</span>
               </div>
-              <h2 class="tb-title m-0 mt-1.5 text-xl font-semibold">数据处理工具箱</h2>
+              <h2 class="tb-title m-0 mt-1.5 text-xl font-semibold">数据工坊</h2>
               <p class="tb-desc m-0 mt-1.5 max-w-2xl text-xs leading-relaxed">
-                三维切片、瓦片后处理、影像/地形/矢量加工，一个数据目录全搞定：选工具、挑输入、设参数，提交后就能在下方看进度和产物。
+                栅格与影像、地形、矢量、三维模型与瓦片后处理，20 类单职责工具各管一件事；选工具、挑输入、设参数，提交后就能在下方看进度和产物。
               </p>
               <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-code text-[11px]">
-                <span class="tb-stat"><strong>{{ tools.length || 11 }}</strong> 类工具</span>
-                <span class="tb-stat"><strong>3</strong> 大分组</span>
+                <span class="tb-stat"><strong>{{ tools.length || 20 }}</strong> 类工具</span>
+                <span class="tb-stat"><strong>{{ toolGroups.length || 5 }}</strong> 大分组</span>
                 <span class="tb-stat">一个数据目录</span>
               </div>
             </div>
@@ -819,13 +894,13 @@ onBeforeUnmount(() => {
       </div>
     </NCard>
 
-    <!-- 工具卡片：三组 -->
+    <!-- 工具卡片：五组 -->
     <NCard size="small" class="hud-card" content-style="padding: 0;" data-tour="toolbox-tools">
       <div class="flex flex-wrap items-end justify-between gap-2 px-5 pt-5 pb-1 sm:px-6">
         <div>
           <h3 class="tb-section-title m-0 text-sm font-semibold">选择工具</h3>
           <p class="tb-muted m-0 mt-1 text-[11px]">
-            三组共 {{ tools.length || 11 }} 类工具；点某张卡片的「开始处理」，选好输入、填好参数就能提交。
+            五组共 {{ tools.length || 20 }} 类单职责工具；点某张卡片的「开始处理」，选好输入、填好参数就能提交。
           </p>
         </div>
         <span class="tb-faint font-mono-code text-[11px]">01 / DATA PROCESSING</span>
@@ -847,7 +922,7 @@ onBeforeUnmount(() => {
           data-testid="toolbox-tools-loading"
           aria-busy="true"
         >
-          <div v-for="n in 6" :key="n" class="tb-skeleton" />
+          <div v-for="n in 8" :key="n" class="tb-skeleton" />
         </div>
         <div v-else-if="toolGroups.length === 0" class="py-8">
           <NEmpty description="暂时没有可用工具" />
@@ -1055,7 +1130,12 @@ onBeforeUnmount(() => {
     <!-- 设置数据目录 -->
     <ToolboxSettingsDialog v-model:show="settingsDialogShow" @saved="handleSettingsSaved" />
     <!-- 新建任务 -->
-    <ToolboxJobCreateDrawer v-model:show="createShow" :tool="createTool" @submitted="handleSubmitted" />
+    <ToolboxJobCreateDrawer
+      v-model:show="createShow"
+      :tool="createTool"
+      :initial-dataset-id="createInitialDatasetId"
+      @submitted="handleSubmitted"
+    />
 
     <!-- 任务详情抽屉 -->
     <NDrawer v-model:show="detailShow" width="min(560px, 100vw)" placement="right">
@@ -1093,6 +1173,9 @@ onBeforeUnmount(() => {
           <NDescriptions bordered :column="1" label-placement="left" size="small">
             <NDescriptionsItem label="任务名称">{{ detailJob.taskName }}</NDescriptionsItem>
             <NDescriptionsItem label="使用工具">{{ detailJob.toolName || detailJob.toolType }}</NDescriptionsItem>
+            <NDescriptionsItem v-if="detailTargetCrsText" label="目标坐标系">
+              <span data-testid="toolbox-detail-target-crs">{{ detailTargetCrsText }}</span>
+            </NDescriptionsItem>
             <NDescriptionsItem label="任务状态">
               <StatusBadge kind="jobStatus" :value="detailJob.status" />
             </NDescriptionsItem>
@@ -1247,16 +1330,24 @@ onBeforeUnmount(() => {
   --tb-accent: #64748b;
 }
 
+.tb-group--imagery {
+  --tb-accent: #f59e0b;
+}
+
+.tb-group--terrain {
+  --tb-accent: #10b981;
+}
+
+.tb-group--vector {
+  --tb-accent: #06b6d4;
+}
+
 .tb-group--tiles3d {
   --tb-accent: #0ea5e9;
 }
 
 .tb-group--postprocess {
   --tb-accent: #8b5cf6;
-}
-
-.tb-group--processing {
-  --tb-accent: #10b981;
 }
 
 .tb-group-head {

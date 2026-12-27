@@ -6,7 +6,7 @@
  * - `guideId` 仅有 `console` 一类（控制台全局入门与各页重点操作，含「图层预览」重点操作），
  *   对应 localStorage 完成态键：`gis_console_tour_done_v1_${userKey}`。
  * - 控制台侧栏菜单的 `data-tour`：`menu-overview`、`menu-datasets`、`menu-dataset-{category}`（六类）、
- *   `menu-processing`、`menu-toolbox`、`menu-jobs`、
+ *   `menu-toolbox`（数据工坊）、`menu-jobs`、
  *   `menu-layers`（图层服务）、`menu-layer-preview`（图层预览）、
  *   `menu-api-keys`。
  * - 顶栏/内容区：`topbar-guide`、`topbar-theme`、`topbar-health`、`topbar-user`、`topbar-actions`、`page-content`。
@@ -107,20 +107,11 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-processing-geology',
     title: '数据工坊与地质建模',
     description:
-      '「数据工坊」把重投影、简化、裁剪、等高线、格式转换等加工算子收进 3 步向导；地质模型的地质建模与配色贴图已并入「数据集管理 → 地质模型」，可在同一工作区的页签间切换。',
-    target: '[data-tour="menu-processing"]',
+      '「数据工坊」把影像处理、地形处理、矢量加工、三维切片与瓦片后处理收进同一个工作台，分 5 大组、共 20 类单职责工具：栅格与影像处理、地形数据处理、矢量与通用加工、三维数据与模型切片、瓦片与模型后处理。进入后选工具、选输入、填参数并提交，进度和产物都在页内查看；地质模型的地质建模与配色贴图仍在「数据集管理 → 地质模型」的页签里切换。',
+    target: '[data-tour="menu-toolbox"]',
     extraTargets: ['[data-tour="menu-dataset-geology"]'],
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true, expandedKeys: ['/datasets'] },
-  },
-  {
-    id: 'console-toolbox',
-    title: '数据处理工具箱',
-    description:
-      '「数据处理工具箱」把三维数据切片、瓦片与模型后处理、影像/地形/矢量加工分成三组共 11 类工具。先设置好数据工作目录，再选工具、挑输入、调参数并提交；进度、产物路径、重试与取消都能在工具箱里直接处理。',
-    target: '[data-tour="menu-toolbox"]',
-    highlightFrom: '.n-menu-item-content',
-    reveal: { sidebar: true },
   },
   {
     id: 'console-jobs',
@@ -156,7 +147,6 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
 export type ConsolePageGuideKey =
   | 'dashboard'
   | 'datasets'
-  | 'processing'
   | 'toolbox'
   | 'geology'
   | 'jobs'
@@ -172,7 +162,7 @@ export interface ConsolePageGuide {
   steps: GuideStep[]
 }
 
-/** 控制台重点页面上下文指引：dashboard / datasets / processing / geology / jobs / layers / layer-preview / api-keys。 */
+/** 控制台重点页面上下文指引：dashboard / datasets / toolbox / geology / jobs / layers / layer-preview / api-keys。 */
 export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuide> = {
   dashboard: {
     key: 'dashboard',
@@ -239,57 +229,39 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
       },
     ],
   },
-  processing: {
-    key: 'processing',
-    title: '数据工坊',
-    steps: [
-      {
-        id: 'processing-hero',
-        title: '数据工坊首页',
-        description:
-          '数据工坊把 7 个加工/分析算子收进 3 步向导：选择源数据 → 配置参数 → 确认并提交。一次只处理一个算子，任务均进入 heavy 队列。',
-        target: '[data-tour="processing-hero"]',
-      },
-      {
-        id: 'processing-tools',
-        title: '选择加工工具',
-        description:
-          '工具按「数据加工」与「空间分析」分组，每张算子卡片标明输入/输出类型；点击卡片或「开始」进入向导。',
-        target: '[data-tour="processing-tool-grid"]',
-      },
-      {
-        id: 'processing-jobs-link',
-        title: '跟踪任务进度',
-        description:
-          '提交后会生成异步任务。点击右上角「任务中心」或最近任务卡片的「查看全部任务」，即可查看进度、重试失败任务或取消活动任务。',
-        target: '[data-tour="processing-jobs-link"]',
-        fallbackTargets: ['[data-tour="processing-recent"]'],
-      },
-    ],
-  },
   toolbox: {
     key: 'toolbox',
-    title: '数据处理工具箱',
+    title: '数据工坊',
     steps: [
       {
         id: 'toolbox-toolbar',
         title: '数据工作目录',
         description:
-          '工具箱的输入文件与处理成果都放在这一个数据目录里。这里能看到目录位置、是否可用、剩余空间和标准子目录；点「数据目录设置」可以更换位置，并决定保存时是否自动建好标准子目录。',
+          '页头汇总「数据工坊」的数据工作目录：输入文件与处理成果都放在这个目录里，可查看位置、是否可用、剩余空间和标准子目录；点「数据目录设置」可以更换位置，并决定保存时是否自动建好标准子目录。下方把工具分成 5 大组、共 20 类，每个工具只负责一件事。',
         target: '[data-tour="toolbox-toolbar"]',
         fallbackTargets: ['[data-tour="toolbox-settings-btn"]'],
+        padding: 6,
       },
       {
         id: 'toolbox-tools',
-        title: '三组工具卡片',
+        title: '第 1 步：选工具',
         description:
-          '三维数据切片、瓦片与模型后处理、影像/地形/矢量加工，共 11 类工具。点某张卡片的「开始处理」，在右侧选择输入、填写参数并提交。',
+          '工具按「栅格与影像处理、地形数据处理、矢量与通用加工、三维数据与模型切片、瓦片与模型后处理」5 大组排列，共 20 类单职责工具。找到要用的工具，点卡片上的「开始处理」。',
         target: '[data-tour="toolbox-tools"]',
         padding: 6,
       },
       {
+        id: 'toolbox-create',
+        title: '第 2–3 步：选输入、填参数并提交',
+        description:
+          '点「开始处理」后右侧会打开任务抽屉：选择输入（数据目录里的文件，或平台已就绪的数据集）、按要求填写参数，确认无误后点「提交任务」；提交前可随时取消。',
+        target: '[data-tour="toolbox-tools"]',
+        fallbackTargets: ['[data-tour="toolbox-toolbar"]'],
+        padding: 6,
+      },
+      {
         id: 'toolbox-jobs',
-        title: '查看进度与产物',
+        title: '第 4 步：看进度与产物',
         description:
           '提交后任务会出现在这里：看进度与状态、复制产物位置、打开详情核对参数；失败或已取消的任务可以重试，等待中或运行中的任务可以取消。有任务在跑时列表会自动刷新。',
         target: '[data-tour="toolbox-jobs"]',
@@ -341,7 +313,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-create',
         title: '新建任务入口',
         description:
-          '「新建任务」跳转到数据工坊，用 3 步向导提交处理；需要手写参数时可用「高级自定义任务」直接创建。',
+          '「新建任务」会前往数据工坊，在 5 大分组、20 类单职责工具里选工具、选输入、填参数并提交；需要手写参数时可用「高级自定义任务」直接创建。',
         target: '[data-tour="jobs-create"]',
         fallbackTargets: ['[data-tour="jobs-hero"]'],
       },
@@ -479,7 +451,8 @@ export function resolveConsolePageGuideKey(path: string): ConsolePageGuideKey | 
   if (!path) return null
   const cleanPath = path.split(/[?#]/)[0]
   if (cleanPath === '/' || cleanPath === '') return 'dashboard'
-  if (cleanPath === '/processing' || cleanPath.startsWith('/processing/')) return 'processing'
+  // 旧 /processing 已重定向到 /toolbox；保留兼容判断，过渡期间同样返回数据工坊指引。
+  if (cleanPath === '/processing' || cleanPath.startsWith('/processing/')) return 'toolbox'
   if (cleanPath === '/toolbox' || cleanPath.startsWith('/toolbox/')) return 'toolbox'
   if (cleanPath === '/geo') return 'datasets'
   if (

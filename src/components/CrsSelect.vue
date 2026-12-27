@@ -12,6 +12,8 @@ const props = withDefaults(
     allowCustom?: boolean
     disabled?: boolean
     label?: string
+    /** 自定义 SRID 模式的补充说明；不传时沿用地质建模场景的说明。 */
+    hint?: string
   }>(),
   {
     allowCustom: true,
@@ -245,6 +247,8 @@ defineExpose({
     loading: loading.value,
     usingFallback: usingFallback.value,
     customMode: customMode.value,
+    customDraft: customDraft.value,
+    valid: !customMode.value || customValid.value,
     count: options.value.length,
   }),
 })
@@ -319,7 +323,10 @@ defineExpose({
         {{ selectedSummary }}
       </div>
       <div class="crs-hint">
-        高级入口：仅当目录未收录所需坐标系时使用；srid 必须为 2000–100000 的整数，建模/质检时将按该坐标系解析钻孔坐标。
+        {{
+          hint ||
+          '高级入口：仅当目录未收录所需坐标系时使用；srid 必须为 2000–100000 的整数，建模/质检时将按该坐标系解析钻孔坐标。'
+        }}
       </div>
     </template>
 

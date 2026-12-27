@@ -71,9 +71,9 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'processing',
     index: '02',
     title: '数据工坊',
-    desc: '影像/地形切片、模型转换或生成白模，3 步向导完成提交。',
-    meta: '3 步向导',
-    to: '/processing',
+    desc: '影像与地形处理、矢量加工、三维切片、瓦片后处理等 20 类单职责工具，分 5 大组；选工具、选输入、填参数并提交。',
+    meta: '5 大组 20 类工具',
+    to: '/toolbox',
     icon: ConstructOutline,
   },
   {
@@ -211,7 +211,7 @@ const quickStartHint = computed(() => {
       const active = jobStats.value?.active ?? null
       return active !== null && active > 0
         ? `有 ${active} 个任务处理中，可去数据工坊继续加工或查看进度。`
-        : '尚无就绪数据集，去数据工坊完成切片、转换或白模生成。'
+        : '尚无就绪数据集，去数据工坊选工具、选输入、填参数并提交。'
     }
     case 'publish':
       return `已有 ${datasetStats.value?.ready ?? 0} 个就绪数据集，可以发布第一个图层了。`
@@ -788,7 +788,7 @@ onMounted(() => {
           <template #empty>
             <div class="dash-table-empty">
               <EmptyState text="暂无任务记录" hint="在数据工坊提交处理任务后，这里会展示最近进度" />
-              <NButton size="small" secondary type="primary" @click="router.push('/processing')">
+              <NButton size="small" secondary type="primary" @click="router.push('/toolbox')">
                 去数据工坊 →
               </NButton>
             </div>

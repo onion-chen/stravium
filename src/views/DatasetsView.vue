@@ -93,7 +93,6 @@ import {
   DATASET_CATEGORY_PAGES,
   GEOLOGY_WORKSPACE_ROUTES,
 } from '@/utils/gisMeta'
-import type { StudioToolKey } from '@/utils/studioTools'
 
 type StatusChipValue = 'all' | DatasetStatus
 type StatusSummary = { all: number; ready: number; processing: number; failed: number }
@@ -102,18 +101,19 @@ const route = useRoute()
 const router = useRouter()
 
 /**
- * ready 数据集前往「数据工坊」时按类别直达对应加工向导。
+ * ready 数据集前往「数据工坊」时按类别直达对应的单职责工具：
+ * /toolbox?tool=<工具编码>&datasetId=<数据集 ID>，由数据工坊自动打开该工具的任务抽屉并回显数据集。
  * gravity_field 暂无对应的数据工坊工具，不配置映射（详情中隐藏「去数据工坊」入口）。
  * geology 使用地质模型工作区内的地质建模页签（/datasets/geology/modeling），不在此映射中。
  */
-const WORKSHOP_TOOL_BY_CATEGORY: Partial<Record<AssetCategory, StudioToolKey>> = {
-  imagery: 'imagery',
-  terrain: 'terrain',
-  model_3d: 'model',
-  vector: 'extrude',
+const WORKSHOP_TOOL_BY_CATEGORY: Partial<Record<AssetCategory, string>> = {
+  imagery: 'toolbox_imagery_tiles',
+  terrain: 'toolbox_terrain_tiles',
+  model_3d: 'toolbox_model_to_3dtiles',
+  vector: 'toolbox_white_model_3dtiles',
 }
 
-function workshopToolFor(cat: AssetCategory): StudioToolKey | null {
+function workshopToolFor(cat: AssetCategory): string | null {
   return WORKSHOP_TOOL_BY_CATEGORY[cat] ?? null
 }
 
@@ -347,7 +347,7 @@ const activeGeologyWizardLabel = computed(() =>
 )
 
 /** 仅当类别存在对应的数据工坊工具时才展示「去数据工坊」。 */
-const activeWorkshopTool = computed<StudioToolKey | null>(() =>
+const activeWorkshopTool = computed<string | null>(() =>
   activeDataset.value ? workshopToolFor(activeDataset.value.category) : null,
 )
 
@@ -970,7 +970,7 @@ function goWorkshop(dataset: GisDataset) {
   const tool = workshopToolFor(dataset.category)
   if (!tool) return
   void router.push({
-    path: '/processing',
+    path: '/toolbox',
     query: { tool, datasetId: String(dataset.id) },
   })
 }
@@ -1552,7 +1552,7 @@ const emptyStateHint = computed(() => {
                 size="small"
                 type="info"
                 secondary
-                :title="activeIsReady ? '在任务中心选择算子提交处理任务' : '重新提交处理任务'"
+                :title="activeIsReady ? '在任务中心选择任务类型提交处理任务' : '重新提交处理任务'"
                 data-detail-action="submit-task"
                 @click="goSubmitTask(activeDataset)"
               >

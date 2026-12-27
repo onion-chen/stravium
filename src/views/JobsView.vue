@@ -345,9 +345,9 @@ function openCreateModal() {
   createModalShow.value = true
 }
 
-/** 主入口：新建任务优先前往数据工坊，跟随 3 步向导完成（无需手写 JSON） */
+/** 主入口：新建任务优先前往数据工坊，在统一工作台选工具、选输入、填参数并提交（无需手写 JSON） */
 function goProcessing() {
-  void router.push('/processing')
+  void router.push('/toolbox')
 }
 
 function goStudioFromModal() {
@@ -547,8 +547,8 @@ onMounted(async () => {
             </NTag>
           </div>
           <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-            查看任务进度，失败或已取消的任务可重试，排队/运行中的任务可取消。新建任务推荐前往「数据工坊」跟随 3
-            步向导完成（选择源数据 → 配置参数 → 确认并提交），无需手写 JSON。
+            查看任务进度，失败或已取消的任务可重试，排队/运行中的任务可取消。新建任务推荐前往「数据工坊」，从
+            5 大分组、20 类单职责工具里选工具、选输入、填参数并提交，无需手写 JSON。
           </p>
         </div>
 
@@ -564,7 +564,7 @@ onMounted(async () => {
             </NButton>
           </NSpace>
           <span class="font-mono-code text-[10px] tracking-wide text-slate-500">
-            推荐：数据工坊 3 步向导 · 选择源数据 → 配置参数 → 确认并提交
+            推荐：数据工坊 · 5 大组 20 类单职责工具 · 选工具 → 选输入 → 填参数并提交
           </span>
         </div>
       </div>
@@ -647,7 +647,7 @@ onMounted(async () => {
     >
       <NForm label-placement="top">
         <div class="mb-3 rounded-lg border border-cyan-500/15 bg-cyan-500/[0.05] px-3 py-2 text-[11px] leading-relaxed text-slate-400">
-          高级自定义入口：适合需要手写 JSON 参数等高级场景；常规新建任务推荐使用「数据工坊」3 步向导，无需手写 JSON。
+          高级自定义入口：适合需要手写 JSON 参数等高级场景；常规新建任务推荐使用「数据工坊」，选工具、选输入、填参数并提交即可，无需手写 JSON。
         </div>
 
         <NFormItem label="目标数据集" required>

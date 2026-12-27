@@ -5,7 +5,7 @@ import Extrude3dForm from '@/components/Extrude3dForm.vue'
 import type { GisDataset, GisJob } from '@/types/domain'
 
 /**
- * 「生成白模」弹窗：表单主体为可复用的 Extrude3dForm（数据工坊 /processing 的「矢量生成白模」向导复用同一字段/校验/载荷契约）。
+ * 「生成白模」弹窗：表单主体为可复用的 Extrude3dForm，字段、校验与提交载荷集中维护在该组件中。
  */
 defineProps<{
   show: boolean

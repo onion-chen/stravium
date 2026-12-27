@@ -18,7 +18,6 @@ import {
   ChevronBackOutline,
   CloudUploadOutline,
   CompassOutline,
-  ConstructOutline,
   CubeOutline,
   EarthOutline,
   HammerOutline,
@@ -155,12 +154,7 @@ const menuOptions: MenuOption[] = [
     })),
   },
   {
-    label: renderMenuLabel('数据工坊', 'menu-processing'),
-    key: '/processing',
-    icon: renderIcon(ConstructOutline),
-  },
-  {
-    label: renderMenuLabel('数据处理工具箱', 'menu-toolbox'),
+    label: renderMenuLabel('数据工坊', 'menu-toolbox'),
     key: '/toolbox',
     icon: renderIcon(HammerOutline),
   },
@@ -185,8 +179,8 @@ const activeKey = computed(() => {
   }
   if (path.startsWith('/datasets')) return DATASET_CATEGORY_PAGES.vector.route
   if (path.startsWith('/jobs')) return '/jobs'
-  if (path.startsWith('/processing')) return '/processing'
-  if (path.startsWith('/toolbox')) return '/toolbox'
+  // 旧 /processing 会在路由层重定向到 /toolbox；这里同时兜底，保证过渡期间仍高亮唯一的数据工坊入口。
+  if (path.startsWith('/processing') || path.startsWith('/toolbox')) return '/toolbox'
   if (path === '/layers/preview' || path.startsWith('/layers/preview/')) return '/layers/preview'
   if (path.startsWith('/layers')) return '/layers'
   if (path.startsWith('/api-keys')) return '/api-keys'
@@ -500,7 +494,7 @@ onBeforeUnmount(() => {
                 <span class="guide-menu__item-text">
                   <span class="guide-menu__item-title">重看全局入门指引</span>
                   <span class="guide-menu__item-sub">
-                    工作台 → 图层预览 → 六类数据集 → 工坊、工具箱与地质工具 → 任务 → 图层服务 → 三服务探针 ·
+                    工作台 → 图层预览 → 六类数据集 → 数据工坊与地质建模 → 任务 → 图层服务 → 三服务探针 ·
                     {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
                   </span>
                 </span>

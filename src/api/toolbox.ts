@@ -12,7 +12,7 @@ import type {
   ToolboxTool,
 } from '@/types/toolbox'
 
-/** 获取工具箱全部工具定义（11 类）。 */
+/** 获取数据工坊全部工具定义（5 组 20 类单职责工具）。 */
 export function listToolboxTools(config?: AxiosRequestConfig): Promise<ToolboxTool[]> {
   return http.get<ToolboxTool[]>('/api/v1/admin/toolbox/tools', config)
 }

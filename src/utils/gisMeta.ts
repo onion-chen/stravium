@@ -319,18 +319,6 @@ export const ALL_JOB_TYPES: JobType[] = [
   'buffer',
 ]
 
-/** 「数据工坊」（/processing）承载的加工算子（均为 heavy 队列）。 */
-export const PROCESSING_JOB_TYPES: JobType[] = [
-  'build_cog',
-  'build_imagery_tiles',
-  'build_terrain',
-  'convert_model_3d',
-  'extrude_3dtiles',
-  'reproject',
-  'simplify',
-  'contour',
-]
-
 /** 加工任务完成后查看/发布派生结果对应的数据集类别（build_cog/build_terrain 回写源数据集）。 */
 export const JOB_DATASET_CATEGORY: Partial<Record<JobType, AssetCategory>> = {
   build_cog: 'imagery',
