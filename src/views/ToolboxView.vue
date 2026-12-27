@@ -22,6 +22,7 @@ import {
   type DataTableColumns,
 } from 'naive-ui'
 import {
+  ConstructOutline,
   CopyOutline,
   CubeOutline,
   EarthOutline,
@@ -108,6 +109,7 @@ const groupIconMap: Record<string, Component> = {
   vector: GitNetworkOutline,
   tiles3d: CubeOutline,
   postprocess: LayersOutline,
+  common: ConstructOutline,
 }
 
 function groupIcon(group: string): Component {
@@ -746,11 +748,11 @@ onBeforeUnmount(() => {
               </div>
               <h2 class="tb-title m-0 mt-1.5 text-xl font-semibold">数据工坊</h2>
               <p class="tb-desc m-0 mt-1.5 max-w-2xl text-xs leading-relaxed">
-                栅格与影像、地形、矢量、三维模型与瓦片后处理，20 类单职责工具各管一件事；选工具、挑输入、设参数，提交后就能在下方看进度和产物。
+                栅格与影像、地形、矢量、三维模型、后处理与通用工具，20 类单职责工具各管一件事；选工具、挑输入、设参数，提交后就能在下方看进度和产物。
               </p>
               <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono-code text-[11px]">
                 <span class="tb-stat"><strong>{{ tools.length || 20 }}</strong> 类工具</span>
-                <span class="tb-stat"><strong>{{ toolGroups.length || 5 }}</strong> 大分组</span>
+                <span class="tb-stat"><strong>{{ toolGroups.length || 6 }}</strong> 大分组</span>
                 <span class="tb-stat">一个数据目录</span>
               </div>
             </div>
@@ -900,7 +902,7 @@ onBeforeUnmount(() => {
         <div>
           <h3 class="tb-section-title m-0 text-sm font-semibold">选择工具</h3>
           <p class="tb-muted m-0 mt-1 text-[11px]">
-            五组共 {{ tools.length || 20 }} 类单职责工具；点某张卡片的「开始处理」，选好输入、填好参数就能提交。
+            {{ toolGroups.length || 6 }} 组共 {{ tools.length || 20 }} 类单职责工具；点某张卡片的「开始处理」，选好输入、填好参数就能提交。
           </p>
         </div>
         <span class="tb-faint font-mono-code text-[11px]">01 / DATA PROCESSING</span>
@@ -1357,6 +1359,10 @@ html.light .tb-group + .tb-group {
 
 .tb-group--postprocess {
   --tb-accent: #8b5cf6;
+}
+
+.tb-group--common {
+  --tb-accent: #6366f1;
 }
 
 .tb-group-head {

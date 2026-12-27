@@ -32,16 +32,24 @@ export const TOOLBOX_JOB_STATUS_OPTIONS: { label: string; value: ToolboxJobStatu
   { label: '已取消', value: 'canceled' },
 ]
 
-/** 工具分组展示顺序（与工具目录的五组保持一致）。 */
-export const TOOLBOX_TOOL_GROUP_ORDER = ['imagery', 'terrain', 'vector', 'tiles3d', 'postprocess'] as const
+/** 工具分组展示顺序（与工具目录的六组保持一致）。 */
+export const TOOLBOX_TOOL_GROUP_ORDER = [
+  'imagery',
+  'terrain',
+  'vector',
+  'tiles3d',
+  'postprocess',
+  'common',
+] as const
 
 /** 分组中文名兜底（后端 groupLabel 缺失时使用）。 */
 export const TOOLBOX_TOOL_GROUP_LABELS: Record<string, string> = {
   imagery: '栅格与影像处理',
   terrain: '地形数据处理',
-  vector: '矢量与通用加工',
+  vector: '矢量数据处理',
   tiles3d: '三维数据与模型切片',
   postprocess: '瓦片与模型后处理',
+  common: '通用工具',
 }
 
 /** 产物分类目录中文名（用于输出位置提示）。 */
