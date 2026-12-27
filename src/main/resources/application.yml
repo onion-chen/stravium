@@ -51,10 +51,12 @@ app:
   rate-limit:
     # memory（单机默认）| redis（集群多副本共享计数）
     store: ${RATE_LIMIT_STORE:memory}
-  captcha:
-    # redis（默认，共享验证码）| memory（纯内存兜底）
-    store: ${CAPTCHA_STORE:redis}
-    ttl: ${CAPTCHA_TTL:5m}
+  auth:
+    challenge:
+      # redis（默认，集群共享）| memory（单机纯内存兜底）
+      store: ${AUTH_CHALLENGE_STORE:${CAPTCHA_STORE:redis}}
+      ttl: ${AUTH_CHALLENGE_TTL:3m}
+      base-difficulty: ${AUTH_POW_BASE_DIFFICULTY:14}
   security:
     trusted-proxies: ${TRUSTED_PROXIES:127.0.0.0/8,::1/128}
   queue:

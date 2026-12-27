@@ -61,7 +61,7 @@ public class SecurityConfig {
             auth.requestMatchers(
                     "/api/v1/ping",
                     "/api/v1/open/layers",
-                    "/api/v1/auth/captcha",
+                    "/api/v1/auth/challenge",
                     "/api/v1/auth/login",
                     "/internal/auth/check-layer",
                     "/actuator/health",

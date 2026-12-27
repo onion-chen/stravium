@@ -1,6 +1,6 @@
 package com.gis.console.service.auth.impl;
 
-import com.gis.console.service.auth.LoginCaptchaStore;
+import com.gis.console.service.auth.LoginChallengeStore;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -8,10 +8,10 @@ import java.util.function.LongSupplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** 内存版登录验证码存储（{@code app.captcha.store=memory}）：容量上限 10000，满时优先淘汰过期项再淘汰最旧项。 */
+/** 内存版登录安全挑战存储（{@code app.auth.challenge.store=memory}）。 */
 @Component
-@ConditionalOnProperty(name = "app.captcha.store", havingValue = "memory")
-public class InMemoryLoginCaptchaStore implements LoginCaptchaStore {
+@ConditionalOnProperty(name = "app.auth.challenge.store", havingValue = "memory")
+public class InMemoryLoginChallengeStore implements LoginChallengeStore {
 
   private static final int DEFAULT_MAX_ENTRIES = 10_000;
 
@@ -19,45 +19,41 @@ public class InMemoryLoginCaptchaStore implements LoginCaptchaStore {
   private final int maxEntries;
   private final LongSupplier clock;
 
-  public InMemoryLoginCaptchaStore() {
+  public InMemoryLoginChallengeStore() {
     this(DEFAULT_MAX_ENTRIES, System::nanoTime);
   }
 
-  InMemoryLoginCaptchaStore(int maxEntries, LongSupplier clock) {
+  InMemoryLoginChallengeStore(int maxEntries, LongSupplier clock) {
     this.maxEntries = maxEntries;
     this.clock = clock;
   }
 
   @Override
-  public void save(String captchaId, String code, Duration ttl) {
+  public void save(String challengeId, ChallengeRecord record, Duration ttl) {
     long now = clock.getAsLong();
-    if (!entries.containsKey(captchaId) && entries.size() >= maxEntries) {
-      evictExpired(now);
-      if (!entries.containsKey(captchaId) && entries.size() >= maxEntries) {
+    if (!entries.containsKey(challengeId) && entries.size() >= maxEntries) {
+      entries.entrySet().removeIf(item -> (now - item.getValue().expiresAtNanos) >= 0);
+      if (!entries.containsKey(challengeId) && entries.size() >= maxEntries) {
         evictOldest();
       }
     }
-    entries.put(captchaId, new Entry(code, now + ttl.toNanos(), now));
+    entries.put(challengeId, new Entry(record, now + ttl.toNanos(), now));
   }
 
   @Override
-  public String consume(String captchaId) {
-    if (captchaId == null || captchaId.isBlank()) {
+  public ChallengeRecord consume(String challengeId) {
+    if (challengeId == null || challengeId.isBlank()) {
       return null;
     }
-    Entry entry = entries.remove(captchaId);
+    Entry entry = entries.remove(challengeId);
     if (entry == null || (clock.getAsLong() - entry.expiresAtNanos) >= 0) {
       return null;
     }
-    return entry.code;
+    return entry.record;
   }
 
   int size() {
     return entries.size();
-  }
-
-  private void evictExpired(long now) {
-    entries.entrySet().removeIf(item -> (now - item.getValue().expiresAtNanos) >= 0);
   }
 
   private void evictOldest() {
@@ -75,5 +71,5 @@ public class InMemoryLoginCaptchaStore implements LoginCaptchaStore {
     }
   }
 
-  private record Entry(String code, long expiresAtNanos, long createdAtNanos) {}
+  private record Entry(ChallengeRecord record, long expiresAtNanos, long createdAtNanos) {}
 }

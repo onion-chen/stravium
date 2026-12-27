@@ -7,7 +7,7 @@ import com.gis.console.entity.auth.vo.MeResponse;
 public interface AuthService {
 
   LoginResponse login(
-      String username, String password, String captchaId, String captchaCode, String clientIp);
+      String username, String password, String challengeId, String nonce, String clientIp);
 
   MeResponse me(String username);
 }
