@@ -42,6 +42,15 @@
 - [ ] **验收标准**
   - `pnpm build` 零错误；验证 OpenLayers / Cesium / Three.js 切换、独立勾选、计数/全选逻辑与 Cesium 叠加 OGC 图层均正常。
 
-## 4. 上游依赖
+## 4. v1.13 待办：数据工坊影像工具收敛与切片增强（2026-12-27）
+
+- [ ] **移除已下线的 3 个影像工具**
+  - 从工具新建/选择列表中移除 `toolbox_imagery_mosaic`（影像镶嵌）、`toolbox_imagery_clip`（影像裁剪）、`toolbox_imagery_nodata`（影像去黑边），与 `/api/v1/admin/toolbox/tools` 返回的 **6 组 17 个**工具对齐；历史任务列表/详情保留兜底中文标签。
+- [ ] **升级「影像切片」（`toolbox_imagery_tiles`）提交表单**
+  - **多栅格选择**：工作目录模式下支持多选栅格文件并通过 `inputPaths` 提交（`supportsMultiInput: true`）。
+  - **切片坐标系（`tileSrid`）**：新增下拉/单选，支持 `3857`（Web Mercator，默认）与 `4326`（WGS84 经纬度切片）。
+  - **无效背景颜色/去黑边（`nodataColor` + `nodataTolerance`）**：提供颜色选择器与快捷项（不启用 `""` / 黑色 `#000000` 去黑边 / 白色 `#FFFFFF` 去白边 / 自定义 6 位 `#RRGGBB`），以及去黑边容差（整数 `0..50`，默认 `5`）。
+
+## 5. 上游依赖
 
 - `ingest_imagery_tiles` / `ingest_terrain_tiles` 真实 Worker 执行待 `gis-processor` 完成；预切片栅格瓦片 `/tiles/` 直出分支待 `gis-map-server` 完成。
