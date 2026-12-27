@@ -6,14 +6,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** 数据工坊标准工具目录（统一维护 6 大领域 20 类单职责处理工具的元数据与默认参数）。 */
+/** 数据工坊标准工具目录（统一维护 6 大领域 17 类单职责处理工具的元数据与默认参数）。 */
 public final class ToolboxCatalog {
 
   // ---- 栅格与影像处理 ----
   public static final String IMAGERY_TILES = "toolbox_imagery_tiles";
-  public static final String IMAGERY_MOSAIC = "toolbox_imagery_mosaic";
-  public static final String IMAGERY_CLIP = "toolbox_imagery_clip";
-  public static final String IMAGERY_NODATA = "toolbox_imagery_nodata";
 
   // ---- 地形数据处理 ----
   public static final String TERRAIN_TILES = "toolbox_terrain_tiles";
@@ -50,55 +47,27 @@ public final class ToolboxCatalog {
               "imagery",
               "栅格与影像处理",
               "imagery",
-              "将单幅栅格影像切分为指定级别与格式的瓦片目录、MBTiles 或 ZIP 包。",
+              "将单幅或多幅栅格影像合并切分为指定级别、坐标系（EPSG:3857 / EPSG:4326）与格式的瓦片目录、MBTiles 或 ZIP 包，支持按指定颜色去除黑边或纯色背景。",
               List.of("workspace", "dataset"),
-              List.of("tif", "tiff", "img", "jp2", "vrt"),
-              false,
-              orderedMap(
-                  "minZoom", 0,
-                  "maxZoom", 16,
-                  "format", "png",
-                  "outputPackage", "directory",
-                  "resampling", "bilinear")),
-          new ToolboxToolView(
-              IMAGERY_MOSAIC,
-              "影像镶嵌",
-              "imagery",
-              "栅格与影像处理",
-              "imagery",
-              "将多幅相邻栅格影像拼接合并为一幅完整影像，支持输出 GeoTIFF 或云优化格式。",
-              List.of("workspace"),
               List.of("tif", "tiff", "img", "jp2", "vrt"),
               true,
               orderedMap(
-                  "outputFormat", "geotiff",
-                  "resampling", "bilinear")),
-          new ToolboxToolView(
-              IMAGERY_CLIP,
-              "影像裁剪",
-              "imagery",
-              "栅格与影像处理",
-              "imagery",
-              "按指定的范围边界文件裁剪栅格影像，仅保留目标区域内的像元。",
-              List.of("workspace", "dataset"),
-              List.of("tif", "tiff", "img", "jp2", "vrt"),
-              false,
-              orderedMap(
-                  "clipGeoJsonPath", "",
-                  "outputFormat", "geotiff",
-                  "cropToCutline", true)),
-          new ToolboxToolView(
-              IMAGERY_NODATA,
-              "影像去黑边",
-              "imagery",
-              "栅格与影像处理",
-              "imagery",
-              "识别并清除影像四周的无效黑边或纯色背景区域，可选生成透明通道。",
-              List.of("workspace", "dataset"),
-              List.of("tif", "tiff", "img", "jp2"),
-              false,
-              orderedMap(
-                  "nodataValue", 0, "tolerance", 5, "outputFormat", "geotiff", "addAlpha", true)),
+                  "minZoom",
+                  0,
+                  "maxZoom",
+                  16,
+                  "tileSrid",
+                  3857,
+                  "format",
+                  "png",
+                  "outputPackage",
+                  "directory",
+                  "resampling",
+                  "bilinear",
+                  "nodataColor",
+                  "",
+                  "nodataTolerance",
+                  5)),
           // 2. 地形数据处理
           new ToolboxToolView(
               TERRAIN_TILES,

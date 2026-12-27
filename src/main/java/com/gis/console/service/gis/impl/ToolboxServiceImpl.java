@@ -35,7 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-/** 数据工坊任务编排实现：校验输入与 20 类单职责工具参数，分配规范输出目录，并同事务写入 gis_jobs + gis_outbox。 */
+/** 数据工坊任务编排实现：校验输入与 17 类单职责工具参数，分配规范输出目录，并同事务写入 gis_jobs + gis_outbox。 */
 @Service
 public class ToolboxServiceImpl implements ToolboxService {
 
@@ -45,6 +45,7 @@ public class ToolboxServiceImpl implements ToolboxService {
 
   private static final Pattern FIELD_NAME_PATTERN =
       Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
+  private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("^#[0-9A-Fa-f]{6}$");
 
   private static final Set<String> TEXTURE_MODES = Set.of("none", "facade");
   private static final Set<String> TEXTURE_FORMATS = Set.of("original", "webp", "ktx2");
@@ -55,7 +56,6 @@ public class ToolboxServiceImpl implements ToolboxService {
   private static final Set<String> TILE_SCHEMES = Set.of("xyz", "tms");
   private static final Set<String> TILE_IMAGE_FORMATS = Set.of("keep", "png", "webp", "jpg");
   private static final Set<String> IMAGERY_TILE_FORMATS = Set.of("png", "webp", "jpg");
-  private static final Set<String> RASTER_OUTPUT_FORMATS = Set.of("geotiff", "cog");
   private static final Set<String> RESAMPLINGS = Set.of("nearest", "bilinear", "cubic", "average");
   private static final Set<String> TERRAIN_FORMATS = Set.of("quantized_mesh", "terrain_rgb");
   private static final Set<String> SIMPLE_VECTOR_FORMATS = Set.of("gpkg", "geojson", "shp");
@@ -173,11 +173,14 @@ public class ToolboxServiceImpl implements ToolboxService {
             dataDir, outputCategory, taskName, job.getId(), request.outputSubdir());
 
     if (registerAsDataset) {
-      Integer derivedSrid =
-          ToolboxCatalog.REPROJECT.equals(tool.toolType())
-                  && jobParams.get("targetSrid") instanceof Integer targetSrid
-              ? targetSrid
-              : null;
+      Integer derivedSrid = null;
+      if (ToolboxCatalog.REPROJECT.equals(tool.toolType())
+          && jobParams.get("targetSrid") instanceof Integer targetSrid) {
+        derivedSrid = targetSrid;
+      } else if (ToolboxCatalog.IMAGERY_TILES.equals(tool.toolType())
+          && jobParams.get("tileSrid") instanceof Integer tileSrid) {
+        derivedSrid = tileSrid;
+      }
       GisDataset derived =
           createDerivedDataset(
               job.getTenantId(),
@@ -306,10 +309,7 @@ public class ToolboxServiceImpl implements ToolboxService {
           ToolboxCatalog.TILES3D_TRANSFORM,
           ToolboxCatalog.TILES3D_COMPRESS ->
           Set.of("model_3d");
-      case ToolboxCatalog.IMAGERY_TILES,
-          ToolboxCatalog.IMAGERY_CLIP,
-          ToolboxCatalog.IMAGERY_NODATA ->
-          Set.of("imagery");
+      case ToolboxCatalog.IMAGERY_TILES -> Set.of("imagery");
       case ToolboxCatalog.TERRAIN_TILES, ToolboxCatalog.DEM_CONTOUR -> Set.of("terrain");
       case ToolboxCatalog.REPROJECT -> Set.of("vector", "imagery", "terrain");
       case ToolboxCatalog.FORMAT_CONVERT -> Set.of("vector", "imagery");
@@ -333,46 +333,15 @@ public class ToolboxServiceImpl implements ToolboxService {
         }
         params.put("minZoom", minZ);
         params.put("maxZoom", maxZ);
+        params.put("tileSrid", toTileSrid(params.get("tileSrid"), 3857));
         params.put("format", toEnum(params.get("format"), "png", IMAGERY_TILE_FORMATS, "输出格式"));
         params.put(
             "outputPackage",
             toEnum(params.get("outputPackage"), "directory", TILE_PACKAGES, "打包方式"));
         params.put(
             "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
-        yield "imagery";
-      }
-      case ToolboxCatalog.IMAGERY_MOSAIC -> {
-        params.put(
-            "outputFormat",
-            toEnum(params.get("outputFormat"), "geotiff", RASTER_OUTPUT_FORMATS, "输出格式"));
-        params.put(
-            "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
-        if (params.get("nodata") != null
-            && !(params.get("nodata") instanceof String s && s.isBlank())) {
-          params.put("nodata", toFiniteDouble(params.get("nodata"), "无效值"));
-        }
-        yield "imagery";
-      }
-      case ToolboxCatalog.IMAGERY_CLIP -> {
-        Object rawClip = params.get("clipGeoJsonPath");
-        if (!(rawClip instanceof String clipRel) || clipRel.isBlank()) {
-          throw new BizException(ErrorCode.VALIDATION, "请指定用于裁剪的范围文件");
-        }
-        Path clipPath = workspaceService.resolveAndValidateInput(dataDir, clipRel);
-        params.put("clipGeoJsonPath", dataDir.relativize(clipPath).toString().replace('\\', '/'));
-        params.put(
-            "outputFormat",
-            toEnum(params.get("outputFormat"), "geotiff", RASTER_OUTPUT_FORMATS, "输出格式"));
-        params.putIfAbsent("cropToCutline", true);
-        yield "imagery";
-      }
-      case ToolboxCatalog.IMAGERY_NODATA -> {
-        params.put("nodataValue", toIntRange(params.get("nodataValue"), 0, 0, 255, "黑边像素值"));
-        params.put("tolerance", toIntRange(params.get("tolerance"), 5, 0, 50, "容差范围"));
-        params.put(
-            "outputFormat",
-            toEnum(params.get("outputFormat"), "geotiff", RASTER_OUTPUT_FORMATS, "输出格式"));
-        params.putIfAbsent("addAlpha", true);
+        params.put("nodataColor", toOptionalHexColor(params.get("nodataColor"), "无效背景颜色"));
+        params.put("nodataTolerance", toIntRange(params.get("nodataTolerance"), 5, 0, 50, "去黑边容差"));
         yield "imagery";
       }
       // ---- 2. 地形数据处理 ----
@@ -711,6 +680,46 @@ public class ToolboxServiceImpl implements ToolboxService {
       throw new BizException(ErrorCode.VALIDATION, label + " 超出允许范围 [" + min + ", " + max + "]");
     }
     return value;
+  }
+
+  private static int toTileSrid(Object raw, int fallback) {
+    if (raw == null || (raw instanceof String s && s.isBlank())) {
+      return fallback;
+    }
+    int value;
+    if (raw instanceof Number number) {
+      value = number.intValue();
+    } else if (raw instanceof String text) {
+      String normalized = text.trim().toUpperCase(Locale.ROOT);
+      if (normalized.startsWith("EPSG:")) {
+        normalized = normalized.substring(5).trim();
+      }
+      try {
+        value = Integer.parseInt(normalized);
+      } catch (NumberFormatException ex) {
+        throw new BizException(ErrorCode.VALIDATION, "切片坐标系仅支持 3857 或 4326");
+      }
+    } else {
+      throw new BizException(ErrorCode.VALIDATION, "切片坐标系仅支持 3857 或 4326");
+    }
+    if (value != 3857 && value != 4326) {
+      throw new BizException(ErrorCode.VALIDATION, "切片坐标系仅支持 3857 或 4326");
+    }
+    return value;
+  }
+
+  private static String toOptionalHexColor(Object raw, String label) {
+    if (raw == null || (raw instanceof String s && s.isBlank())) {
+      return "";
+    }
+    if (!(raw instanceof String text)) {
+      throw new BizException(ErrorCode.VALIDATION, label + " 必须为 6 位十六进制颜色值，例如 #000000");
+    }
+    String trimmed = text.trim();
+    if (!HEX_COLOR_PATTERN.matcher(trimmed).matches()) {
+      throw new BizException(ErrorCode.VALIDATION, label + " 必须为 6 位十六进制颜色值，例如 #000000");
+    }
+    return trimmed.toUpperCase(Locale.ROOT);
   }
 
   private static double toFiniteDouble(Object raw, String label) {

@@ -63,13 +63,24 @@ class ToolboxServiceImplTest {
   }
 
   @Test
-  void shouldListAllTwentySinglePurposeToolsInSixGroups() {
+  void shouldListAllSeventeenSinglePurposeToolsInSixGroups() {
     List<ToolboxToolView> tools = service.listTools();
-    assertThat(tools).hasSize(20);
+    assertThat(tools).hasSize(17);
     Set<String> groups = tools.stream().map(ToolboxToolView::group).collect(Collectors.toSet());
     assertThat(groups)
         .containsExactlyInAnyOrder(
             "imagery", "terrain", "vector", "tiles3d", "postprocess", "common");
+
+    ToolboxToolView imageryTiles =
+        tools.stream()
+            .filter(tool -> ToolboxCatalog.IMAGERY_TILES.equals(tool.toolType()))
+            .findFirst()
+            .orElseThrow();
+    assertThat(imageryTiles.supportsMultiInput()).isTrue();
+    assertThat(imageryTiles.defaultParams())
+        .containsEntry("tileSrid", 3857)
+        .containsEntry("nodataColor", "")
+        .containsEntry("nodataTolerance", 5);
 
     assertThat(tools)
         .filteredOn(tool -> "common".equals(tool.group()))
@@ -81,9 +92,6 @@ class ToolboxServiceImplTest {
         .extracting(ToolboxToolView::toolType)
         .containsExactlyInAnyOrder(
             ToolboxCatalog.IMAGERY_TILES,
-            ToolboxCatalog.IMAGERY_MOSAIC,
-            ToolboxCatalog.IMAGERY_CLIP,
-            ToolboxCatalog.IMAGERY_NODATA,
             ToolboxCatalog.TERRAIN_TILES,
             ToolboxCatalog.TERRAIN_MOSAIC,
             ToolboxCatalog.DEM_CONTOUR,
@@ -105,7 +113,13 @@ class ToolboxServiceImplTest {
   @Test
   void shouldRejectDeprecatedCompositeTools() {
     for (String deprecated :
-        List.of("toolbox_imagery_process", "toolbox_3dtiles_process", "toolbox_format_reproject")) {
+        List.of(
+            "toolbox_imagery_process",
+            "toolbox_3dtiles_process",
+            "toolbox_format_reproject",
+            "toolbox_imagery_mosaic",
+            "toolbox_imagery_clip",
+            "toolbox_imagery_nodata")) {
       assertThatThrownBy(() ->
               service.submitJob(
                   new ToolboxJobCreateRequest(
@@ -123,46 +137,123 @@ class ToolboxServiceImplTest {
     }
     // 历史工具箱任务类型仍可被识别，确保可查询/取消/重试
     assertThat(ToolboxCatalog.isToolboxJobType("toolbox_imagery_process")).isTrue();
+    assertThat(ToolboxCatalog.isToolboxJobType("toolbox_imagery_mosaic")).isTrue();
   }
 
   @Test
-  void shouldValidateImageryClipRequiresCutlineFile() throws Exception {
+  void shouldSupportMultiRasterNodataColorAndTileSridForImageryTiles() throws Exception {
     Path dataDir = workspaceService.currentDataDir();
-    Files.writeString(dataDir.resolve("inputs/scene.tif"), "tif");
-    Files.writeString(dataDir.resolve("inputs/aoi.geojson"), "{}");
+    Files.writeString(dataDir.resolve("inputs/a.tif"), "a");
+    Files.writeString(dataDir.resolve("inputs/b.tif"), "b");
     stubJobInsert(105L);
 
-    assertThatThrownBy(() ->
-            service.submitJob(
-                new ToolboxJobCreateRequest(
-                    ToolboxCatalog.IMAGERY_CLIP,
-                    "影像裁剪",
-                    "workspace",
-                    "inputs/scene.tif",
-                    null,
-                    null,
-                    null,
-                    false,
-                    Map.of("outputFormat", "cog"))))
-        .isInstanceOf(BizException.class)
-        .hasMessageContaining("裁剪的范围文件");
-
-    ToolboxJobView ok =
+    ToolboxJobView multi =
         service.submitJob(
             new ToolboxJobCreateRequest(
-                ToolboxCatalog.IMAGERY_CLIP,
-                "影像裁剪",
+                ToolboxCatalog.IMAGERY_TILES,
+                "多幅影像切片",
                 "workspace",
-                "inputs/scene.tif",
+                null,
+                List.of("inputs/a.tif", "inputs/b.tif"),
+                null,
+                null,
+                false,
+                Map.of(
+                    "tileSrid", 4326,
+                    "nodataColor", "#000000",
+                    "nodataTolerance", 8)));
+    assertThat(multi.outputDir()).startsWith("outputs/imagery/");
+    assertThat(multi.paramsJson())
+        .contains("\"inputPaths\":[\"inputs/a.tif\",\"inputs/b.tif\"]")
+        .contains("\"tileSrid\":4326")
+        .contains("\"nodataColor\":\"#000000\"")
+        .contains("\"nodataTolerance\":8");
+
+    ToolboxJobView defaults =
+        service.submitJob(
+            new ToolboxJobCreateRequest(
+                ToolboxCatalog.IMAGERY_TILES,
+                "默认参数切片",
+                "workspace",
+                "inputs/a.tif",
                 null,
                 null,
                 null,
                 false,
-                Map.of("clipGeoJsonPath", "inputs/aoi.geojson", "outputFormat", "cog")));
+                Map.of("nodataColor", "#ffffff")));
+    assertThat(defaults.paramsJson())
+        .contains("\"tileSrid\":3857")
+        .contains("\"nodataColor\":\"#FFFFFF\"")
+        .contains("\"nodataTolerance\":5");
 
-    assertThat(ok.outputDir()).startsWith("outputs/imagery/");
-    assertThat(ok.paramsJson()).contains("\"clipGeoJsonPath\":\"inputs/aoi.geojson\"");
-    assertThat(ok.paramsJson()).contains("\"outputFormat\":\"cog\"");
+    AtomicReference<GisDataset> savedDerived = new AtomicReference<>();
+    doAnswer(
+            inv -> {
+              GisDataset d = inv.getArgument(0);
+              d.setId(77L);
+              savedDerived.set(d);
+              return 1;
+            })
+        .when(datasetMapper)
+        .insert(any(GisDataset.class));
+    service.submitJob(
+        new ToolboxJobCreateRequest(
+            ToolboxCatalog.IMAGERY_TILES,
+            "登记4326影像切片",
+            "workspace",
+            "inputs/a.tif",
+            null,
+            null,
+            null,
+            true,
+            Map.of("tileSrid", "EPSG:4326")));
+    assertThat(savedDerived.get()).isNotNull();
+    assertThat(savedDerived.get().getSrid()).isEqualTo(4326);
+
+    assertThatThrownBy(() ->
+            service.submitJob(
+                new ToolboxJobCreateRequest(
+                    ToolboxCatalog.IMAGERY_TILES,
+                    "非法坐标系",
+                    "workspace",
+                    "inputs/a.tif",
+                    null,
+                    null,
+                    null,
+                    false,
+                    Map.of("tileSrid", 4490))))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("3857 或 4326");
+
+    assertThatThrownBy(() ->
+            service.submitJob(
+                new ToolboxJobCreateRequest(
+                    ToolboxCatalog.IMAGERY_TILES,
+                    "非法颜色",
+                    "workspace",
+                    "inputs/a.tif",
+                    null,
+                    null,
+                    null,
+                    false,
+                    Map.of("nodataColor", "black"))))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("十六进制颜色");
+
+    assertThatThrownBy(() ->
+            service.submitJob(
+                new ToolboxJobCreateRequest(
+                    ToolboxCatalog.IMAGERY_TILES,
+                    "短颜色",
+                    "workspace",
+                    "inputs/a.tif",
+                    null,
+                    null,
+                    null,
+                    false,
+                    Map.of("nodataColor", "#000"))))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("十六进制颜色");
   }
 
   @Test
@@ -176,38 +267,6 @@ class ToolboxServiceImplTest {
     Files.writeString(dataDir.resolve("inputs/t1.json"), "{}");
     Files.writeString(dataDir.resolve("inputs/t2.json"), "{}");
     stubJobInsert(500L);
-
-    assertThat(
-            service
-                .submitJob(
-                    new ToolboxJobCreateRequest(
-                        ToolboxCatalog.IMAGERY_MOSAIC,
-                        "镶嵌",
-                        "workspace",
-                        null,
-                        List.of("inputs/a.tif", "inputs/b.tif"),
-                        null,
-                        null,
-                        false,
-                        Map.of("outputFormat", "geotiff", "nodata", -9999)))
-                .outputDir())
-        .startsWith("outputs/imagery/");
-
-    assertThat(
-            service
-                .submitJob(
-                    new ToolboxJobCreateRequest(
-                        ToolboxCatalog.IMAGERY_NODATA,
-                        "去黑边",
-                        "workspace",
-                        "inputs/a.tif",
-                        null,
-                        null,
-                        null,
-                        false,
-                        Map.of("nodataValue", 0, "tolerance", 10, "addAlpha", true)))
-                .outputDir())
-        .startsWith("outputs/imagery/");
 
     assertThat(
             service
