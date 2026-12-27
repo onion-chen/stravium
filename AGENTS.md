@@ -101,6 +101,7 @@ docker compose -f deploy/docker-compose.dev.yml ps  # 查看前置容器状态
 - `TraceIdFilter` 校验 `[A-Za-z0-9._-]{1,64}` 防日志注入；`ObjectStorageClient` 校验相对 Key 禁 `..` 与 `/vsi`。
 - 严禁提交真实口令、`JWT_SECRET` 或 `.env` 文件。
 - **用户文案大白话原则**：后端返回给前端展示的业务提示（`BizException` / 校验消息）及下发给 `gis-console-web` 的界面文案须使用简洁自然的大白话，不向最终用户暴露内部实现逻辑与技术术语（如 `metaJson`、`style_json`、`styleVersion`、`rawKey`、`Mapnik XML`、`RustFS`、`heavy 队列`、`不搬运文件` 等）。
+- **OpenAPI 接口文档中文描述规范**：所有 Controller（`@Tag`、`@Operation`）、请求参数（`@RequestParam`、`@PathVariable`、`@RequestHeader` 均须标注 `@Parameter(description = ...)`）及请求 DTO 类/字段（含嵌套 record，均须标注 `@Schema(description = ...)`）必须提供简洁自然的中文描述（写明用途、可选值、默认值或范围），新增接口或请求 DTO 时须同步纳入 `OpenApiConfigTest` 覆盖率校验。
 - **跨仓库协同与契约同步**：见下方「跨仓库协同与任务下发约束」。
 - **任务完成即本地提交**：每完成一个独立任务（功能、修复或待办项）并通过格式化与测试验证后，必须及时执行本地 `git add` 与 `git commit`（提交信息清晰准确，严禁将 `.env`、密钥、日志或临时构建产物纳入提交；除非用户明确要求，仅本地提交不自动 `git push`）。
 
