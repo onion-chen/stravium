@@ -86,12 +86,13 @@ public class GisJobServiceImpl implements GisJobService {
   @Override
   @Transactional(readOnly = true)
   public PageResult<GisJobView> list(
-      int page, int size, String status, String queue, Long datasetId) {
+      int page, int size, String status, String queue, Long datasetId, String jobType) {
     PageQuery query = PageQuery.of(page, size);
     LambdaQueryWrapper<GisJob> wrapper = new LambdaQueryWrapper<>();
     wrapper.eq(status != null && !status.isBlank(), GisJob::getStatus, status);
     wrapper.eq(queue != null && !queue.isBlank(), GisJob::getQueue, queue);
     wrapper.eq(datasetId != null, GisJob::getDatasetId, datasetId);
+    wrapper.eq(jobType != null && !jobType.isBlank(), GisJob::getJobType, jobType.trim());
     wrapper.orderByDesc(GisJob::getId);
     IPage<GisJob> result = jobMapper.selectPage(query.toPage(), wrapper);
     return PageUtils.of(result, GisJobServiceImpl::toView);

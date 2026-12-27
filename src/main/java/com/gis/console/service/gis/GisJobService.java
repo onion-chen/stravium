@@ -7,7 +7,8 @@ import com.gis.console.entity.gis.vo.GisJobView;
 /** GIS 异步任务编排服务接口。 */
 public interface GisJobService {
 
-  PageResult<GisJobView> list(int page, int size, String status, String queue, Long datasetId);
+  PageResult<GisJobView> list(
+      int page, int size, String status, String queue, Long datasetId, String jobType);
 
   GisJobView get(Long id);
 

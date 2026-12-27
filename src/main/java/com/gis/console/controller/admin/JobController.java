@@ -39,8 +39,11 @@ public class JobController {
           String status,
       @Parameter(description = "按任务队列筛选：light 轻量队列或 heavy 重计算队列") @RequestParam(required = false)
           String queue,
-      @Parameter(description = "按关联数据集 ID 筛选") @RequestParam(required = false) Long datasetId) {
-    return ApiResponse.ok(jobService.list(page, size, status, queue, datasetId));
+      @Parameter(description = "按关联数据集 ID 筛选") @RequestParam(required = false) Long datasetId,
+      @Parameter(description = "按工具或任务类型筛选，例如 toolbox_imagery_tiles、reproject")
+          @RequestParam(required = false)
+          String jobType) {
+    return ApiResponse.ok(jobService.list(page, size, status, queue, datasetId, jobType));
   }
 
   @Operation(summary = "获取计算任务详情与进度")
