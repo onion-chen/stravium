@@ -4,6 +4,8 @@ import com.gis.console.common.BizException;
 import com.gis.console.common.ClientIpResolver;
 import com.gis.console.common.ErrorCode;
 import com.gis.console.service.gis.InternalLayerAuthService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 内部网关鉴权接口：供 Nginx / APISIX / Ingress 的 auth_request 校验图层权限。 */
+@Tag(name = "内部网关鉴权", description = "供可信网关 auth_request 校验私有图层访问权限")
 @RestController
 @RequestMapping("/internal/auth")
 public class InternalLayerAuthController {
@@ -31,6 +34,7 @@ public class InternalLayerAuthController {
     this.clientIpResolver = clientIpResolver;
   }
 
+  @Operation(summary = "校验图层访问权限")
   @GetMapping("/check-layer")
   public ResponseEntity<Void> checkLayer(
       @RequestParam(value = "layer", required = false) String layerRef,

@@ -12,6 +12,8 @@ import com.gis.console.entity.auth.vo.MeResponse;
 import com.gis.console.service.auth.AuthService;
 import com.gis.console.service.auth.LoginChallengeService;
 import com.gis.console.service.auth.LoginProtectionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 鉴权接口：安全挑战签发、登录签发令牌与当前用户查询。 */
+@Tag(name = "认证与登录", description = "获取登录安全挑战、账号登录与当前用户信息")
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
@@ -43,6 +46,7 @@ public class AuthController {
   }
 
   /** 获取动态登录安全挑战（匿名可访问，按 IP 限流）。 */
+  @Operation(summary = "获取登录安全挑战")
   @PostMapping("/challenge")
   public ApiResponse<LoginChallengeResponse> challenge(
       @Valid @RequestBody(required = false) LoginChallengeRequest request,
@@ -56,6 +60,7 @@ public class AuthController {
     return ApiResponse.ok(loginChallengeService.generate(clientIp, failureLevel));
   }
 
+  @Operation(summary = "账号登录获取令牌")
   @PostMapping("/login")
   public ApiResponse<LoginResponse> login(
       @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
@@ -68,6 +73,7 @@ public class AuthController {
             clientIpResolver.resolveClientIp(servletRequest)));
   }
 
+  @Operation(summary = "获取当前登录用户信息")
   @GetMapping("/me")
   public ApiResponse<MeResponse> me(Authentication authentication) {
     return ApiResponse.ok(authService.me(authentication.getName()));

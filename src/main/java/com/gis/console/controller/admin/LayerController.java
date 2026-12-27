@@ -7,6 +7,7 @@ import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.service.gis.GisLayerService;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -33,6 +34,7 @@ public class LayerController {
     this.layerService = layerService;
   }
 
+  @Operation(summary = "分页查询已发布图层")
   @GetMapping
   public ApiResponse<PageResult<GisLayerAdminView>> list(
       @RequestParam(defaultValue = "1") int page,
@@ -47,6 +49,7 @@ public class LayerController {
             page, size, serviceType, visibility, enabled, folderId, includeSubfolders));
   }
 
+  @Operation(summary = "获取工作台预览图层列表")
   @GetMapping("/preview")
   public ApiResponse<List<GisLayerPreviewView>> preview(
       @RequestParam(required = false) String serviceType,
@@ -57,22 +60,26 @@ public class LayerController {
         layerService.listPreviewLayers(serviceType, visibility, folderId, includeSubfolders));
   }
 
+  @Operation(summary = "获取图层详情")
   @GetMapping("/{id}")
   public ApiResponse<GisLayerAdminView> get(@PathVariable Long id) {
     return ApiResponse.ok(layerService.get(id));
   }
 
+  @Operation(summary = "发布新图层")
   @PostMapping
   public ApiResponse<GisLayerAdminView> create(@Valid @RequestBody GisLayerSaveRequest request) {
     return ApiResponse.ok(layerService.create(request));
   }
 
+  @Operation(summary = "更新图层配置与样式")
   @PutMapping("/{id}")
   public ApiResponse<GisLayerAdminView> update(
       @PathVariable Long id, @Valid @RequestBody GisLayerSaveRequest request) {
     return ApiResponse.ok(layerService.update(id, request));
   }
 
+  @Operation(summary = "批量移动图层到文件夹")
   @PostMapping("/move")
   public ApiResponse<Map<String, Integer>> move(
       @Valid @RequestBody GisBatchMoveFolderRequest request) {
@@ -80,6 +87,7 @@ public class LayerController {
     return ApiResponse.ok(Map.of("moved", moved));
   }
 
+  @Operation(summary = "删除图层")
   @DeleteMapping("/{id}")
   public ApiResponse<Void> delete(@PathVariable Long id) {
     layerService.delete(id);

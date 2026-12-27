@@ -5,6 +5,8 @@ import com.gis.console.entity.gis.dto.GeologyValidateRequest;
 import com.gis.console.entity.gis.vo.GeologyValidateView;
 import com.gis.console.service.gis.GeologyBoreholeService;
 import com.gis.console.service.gis.GeologyBoreholeService.TemplateFile;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /** 管理端钻孔模板下载与质检预览接口。 */
+@Tag(name = "地质钻孔质检与模板", description = "下载钻孔数据模板与上传质检预览")
 @RestController
 @RequestMapping("/api/v1/admin/geology")
 public class GeologyController {
@@ -30,6 +33,7 @@ public class GeologyController {
     this.boreholeService = boreholeService;
   }
 
+  @Operation(summary = "下载钻孔数据模板")
   @GetMapping("/templates/{format}")
   public ResponseEntity<byte[]> downloadTemplate(@PathVariable String format) {
     TemplateFile file = boreholeService.generateTemplate(format);
@@ -41,6 +45,7 @@ public class GeologyController {
         .body(file.content());
   }
 
+  @Operation(summary = "钻孔数据质检预览")
   @PostMapping(value = "/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ApiResponse<GeologyValidateView> validateMultipart(
       @RequestParam(value = "file", required = false) MultipartFile file,
@@ -49,6 +54,7 @@ public class GeologyController {
     return ApiResponse.ok(boreholeService.validateUpload(file, datasetId, srid));
   }
 
+  @Operation(summary = "钻孔数据质检预览")
   @PostMapping(value = "/validate", consumes = MediaType.APPLICATION_JSON_VALUE)
   public ApiResponse<GeologyValidateView> validateJson(
       @Valid @RequestBody GeologyValidateRequest request) {

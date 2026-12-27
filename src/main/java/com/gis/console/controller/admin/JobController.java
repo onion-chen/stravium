@@ -28,6 +28,7 @@ public class JobController {
     this.jobService = jobService;
   }
 
+  @Operation(summary = "分页查询计算任务列表")
   @GetMapping
   public ApiResponse<PageResult<GisJobView>> list(
       @RequestParam(defaultValue = "1") int page,
@@ -38,6 +39,7 @@ public class JobController {
     return ApiResponse.ok(jobService.list(page, size, status, queue, datasetId));
   }
 
+  @Operation(summary = "获取计算任务详情与进度")
   @GetMapping("/{id}")
   public ApiResponse<GisJobView> get(@PathVariable Long id) {
     return ApiResponse.ok(jobService.get(id));
@@ -49,11 +51,13 @@ public class JobController {
     return ApiResponse.ok(jobService.submit(request));
   }
 
+  @Operation(summary = "重试失败或已取消的任务")
   @PostMapping("/{id}/retry")
   public ApiResponse<GisJobView> retry(@PathVariable Long id) {
     return ApiResponse.ok(jobService.retry(id));
   }
 
+  @Operation(summary = "取消待执行或运行中的任务")
   @PostMapping("/{id}/cancel")
   public ApiResponse<GisJobView> cancel(@PathVariable Long id) {
     return ApiResponse.ok(jobService.cancel(id));
