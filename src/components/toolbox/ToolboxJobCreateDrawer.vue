@@ -28,9 +28,17 @@ import { createToolboxJob } from '@/api/toolbox'
 import CrsSelect from '@/components/CrsSelect.vue'
 import ToolboxFilePicker from '@/components/toolbox/ToolboxFilePicker.vue'
 import {
+  describeToolboxColorValue,
   isToolboxParamVisible,
+  normalizeToolboxHexColor,
+  serializeToolboxParamValue,
+  toolboxColorChoice,
+  toolboxColorPresetChoice,
+  toolboxColorPresetValue,
   toolboxParamFieldsFor,
   toolboxParamOptions,
+  TOOLBOX_COLOR_CUSTOM_CHOICE,
+  TOOLBOX_COLOR_OFF_CHOICE,
   type ToolboxParamField,
 } from '@/config/toolboxParams'
 import type { GisDataset } from '@/types/domain'
@@ -129,6 +137,82 @@ const fieldPickerField = computed(
 const fieldPickerExtensions = computed(
   () => fieldPickerField.value?.fileExtensions ?? ['geojson', 'json'],
 )
+
+/* ------------------------------ 输入与多选提示 ------------------------------ */
+
+const isImageryTiles = computed(() => props.tool?.toolType === 'toolbox_imagery_tiles')
+const workspaceModeHint = computed(() => {
+  if (inputMode.value !== 'workspace') return '直接使用平台里已经就绪的数据集。'
+  if (isImageryTiles.value) return '从数据工作目录里挑一幅或多幅栅格数据；选多幅时会合并成一套切片。'
+  if (props.tool?.supportsMultiInput) return '从数据工作目录里挑一个或多个文件或文件夹；选多项时会一起处理。'
+  return '从数据工作目录里挑一个文件或文件夹；也可以直接选文件夹。'
+})
+const workspaceInputLabel = computed(() =>
+  isImageryTiles.value ? '选择栅格数据' : '选择文件或文件夹',
+)
+const workspaceEmptyHint = computed(() => {
+  if (isImageryTiles.value) return '还没有选择输入；可以一次选多幅栅格数据。'
+  if (props.tool?.supportsMultiInput) return '还没有选择输入；可以一次选多个文件或文件夹。'
+  return '还没有选择输入；文件或文件夹都可以。'
+})
+const inputPickerTitle = computed(() => {
+  const multi = Boolean(props.tool?.supportsMultiInput)
+  if (isImageryTiles.value) return multi ? '选择栅格数据（可多选）' : '选择栅格数据'
+  return multi ? '选择输入文件或文件夹（可多选）' : '选择输入文件或文件夹'
+})
+
+/* ------------------------------ 颜色快捷项与自定义 ------------------------------ */
+
+const CUSTOM_DEFAULT_COLOR = '#808080'
+const customColorMemory = reactive<Record<string, string>>({})
+
+/** 颜色字段是否按「不启用 / 黑色 / 白色 + 自定义颜色」方式展示。 */
+function usesColorPresets(field: ToolboxParamField): boolean {
+  return field.control === 'color' && (field.colorPresets?.length ?? 0) > 0
+}
+
+function isCustomColorSelected(field: ToolboxParamField): boolean {
+  return toolboxColorChoice(field, paramValues[field.key]) === TOOLBOX_COLOR_CUSTOM_CHOICE
+}
+
+/** 自定义颜色选择器的值：始终是有效的 6 位颜色；不启用时不会渲染选择器。 */
+function customColorPickerValue(field: ToolboxParamField): string {
+  return (
+    normalizeToolboxHexColor(paramValues[field.key]) ||
+    customColorMemory[field.key] ||
+    CUSTOM_DEFAULT_COLOR
+  )
+}
+
+function handleColorChoiceChange(field: ToolboxParamField, value: unknown): void {
+  const choice = String(value ?? '')
+  if (choice === TOOLBOX_COLOR_OFF_CHOICE) {
+    // 不启用：清空颜色，提交时不带颜色参数，避免把空值当成已启用。
+    setParamValue(field, '')
+    return
+  }
+  if (choice === TOOLBOX_COLOR_CUSTOM_CHOICE) {
+    const current = normalizeToolboxHexColor(paramValues[field.key])
+    const presetValues = (field.colorPresets ?? []).map((preset) =>
+      toolboxColorPresetValue(preset.value),
+    )
+    if (current && !presetValues.includes(current)) {
+      customColorMemory[field.key] = current
+      setParamValue(field, current)
+      return
+    }
+    setParamValue(field, customColorMemory[field.key] || CUSTOM_DEFAULT_COLOR)
+    return
+  }
+  setParamValue(field, normalizeToolboxHexColor(choice) || choice)
+}
+
+function handleCustomColorChange(field: ToolboxParamField, value: unknown): void {
+  const hex = normalizeToolboxHexColor(value)
+  if (!hex) return
+  customColorMemory[field.key] = hex
+  setParamValue(field, hex)
+}
 
 /* --------------------------------- 平台数据集 -------------------------------- */
 
@@ -236,9 +320,13 @@ function numberValue(key: string): number | null {
   return Number.isFinite(num) ? num : null
 }
 
-function selectValue(field: ToolboxParamField): string | null {
+function selectValue(field: ToolboxParamField): string | number | null {
   const raw = paramValues[field.key]
   if (raw == null || raw === '') return null
+  if (field.numericValue) {
+    const num = Number(raw)
+    return Number.isFinite(num) ? num : null
+  }
   return typeof raw === 'string' ? raw : String(raw)
 }
 
@@ -252,7 +340,12 @@ function optionsFor(field: ToolboxParamField): SelectOption[] {
 }
 
 function isWideField(field: ToolboxParamField): boolean {
-  return field.control === 'switch' || field.control === 'file' || field.control === 'crs'
+  return (
+    field.control === 'switch' ||
+    field.control === 'file' ||
+    field.control === 'crs' ||
+    usesColorPresets(field)
+  )
 }
 
 function setParamValue(field: ToolboxParamField, value: unknown): void {
@@ -284,6 +377,15 @@ interface ParamSummaryItem {
 const paramSummaryItems = computed<ParamSummaryItem[]>(() =>
   visibleFields.value.map((field) => {
     const raw = paramValues[field.key]
+    if (usesColorPresets(field)) {
+      const described = describeToolboxColorValue(field, raw)
+      return {
+        key: field.key,
+        label: field.label,
+        display: described.display,
+        color: described.color,
+      }
+    }
     if (field.control === 'switch') {
       return {
         key: field.key,
@@ -358,6 +460,9 @@ function validateParamField(
     if (field.integer && !Number.isInteger(num)) return `${field.label}需要填写整数`
     if (field.min != null && num < field.min) return `${field.label}不能小于 ${field.min}`
     if (field.max != null && num > field.max) return `${field.label}不能大于 ${field.max}`
+  }
+  if (field.control === 'select' && field.numericValue && !Number.isFinite(Number(raw))) {
+    return `请选择${field.label}`
   }
   if (field.control === 'color') {
     if (!/^#[0-9a-fA-F]{6}$/.test(String(raw))) return '请选择有效的颜色'
@@ -470,27 +575,9 @@ function goToStep(target: number): void {
 function buildParams(): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const field of visibleFields.value) {
-    const raw = paramValues[field.key]
-    if (field.control === 'switch') {
-      out[field.key] = Boolean(raw)
-      continue
-    }
-    const empty = raw == null || (typeof raw === 'string' && raw.trim() === '')
-    if (empty) {
-      // 可选字段留空不提交；必填字段的空值已在上一步校验中拦截。
-      continue
-    }
-    if (field.control === 'number') {
-      out[field.key] = Number(raw)
-    } else if (
-      field.control === 'text' ||
-      field.control === 'color' ||
-      field.control === 'file'
-    ) {
-      out[field.key] = String(raw).trim()
-    } else {
-      out[field.key] = raw
-    }
+    const value = serializeToolboxParamValue(field, paramValues[field.key])
+    if (value === undefined) continue
+    out[field.key] = value
   }
   return out
 }
@@ -806,11 +893,7 @@ watch(
               </NRadio>
             </NRadioGroup>
             <div class="tbf-field-hint">
-              {{
-                inputMode === 'workspace'
-                  ? '从数据工作目录里挑一个文件或文件夹；也可以直接选文件夹。'
-                  : '直接使用平台里已经就绪的数据集。'
-              }}
+              {{ workspaceModeHint }}
             </div>
           </div>
 
@@ -818,7 +901,7 @@ watch(
           <div v-if="inputMode === 'workspace'" class="tbf-field">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="tbf-field-label">
-                选择文件或文件夹 <span class="tbf-required">*</span>
+                {{ workspaceInputLabel }} <span class="tbf-required">*</span>
               </div>
               <NButton
                 size="small"
@@ -863,11 +946,7 @@ watch(
               </div>
             </div>
             <div v-else class="tbf-empty-hint">
-              {{
-                tool.supportsMultiInput
-                  ? '还没有选择输入；可以一次选多个文件或文件夹。'
-                  : '还没有选择输入；文件或文件夹都可以。'
-              }}
+              {{ workspaceEmptyHint }}
             </div>
 
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1044,6 +1123,50 @@ watch(
                   :aria-label="field.label"
                   @update:value="(value) => setParamValue(field, value)"
                 />
+                <div v-else-if="usesColorPresets(field)" class="tbf-color-control">
+                  <NRadioGroup
+                    class="tbf-color-options"
+                    :value="toolboxColorChoice(field, paramValues[field.key])"
+                    :disabled="submitting"
+                    :data-testid="`toolbox-param-${field.key}`"
+                    :aria-label="field.label"
+                    @update:value="(value) => handleColorChoiceChange(field, value)"
+                  >
+                    <NRadio
+                      v-for="preset in field.colorPresets ?? []"
+                      :key="`preset-${String(preset.value)}`"
+                      :value="toolboxColorPresetChoice(preset.value)"
+                      :data-testid="`toolbox-param-${field.key}-${preset.value === '' ? 'off' : String(preset.value).replace('#', '').toLowerCase()}`"
+                    >
+                      <span class="tbf-color-option">
+                        <span
+                          v-if="preset.value !== ''"
+                          class="tbf-color-swatch"
+                          :style="{ backgroundColor: String(preset.value) }"
+                          aria-hidden="true"
+                        />
+                        {{ preset.label }}
+                      </span>
+                    </NRadio>
+                    <NRadio
+                      :value="TOOLBOX_COLOR_CUSTOM_CHOICE"
+                      :data-testid="`toolbox-param-${field.key}-custom`"
+                    >
+                      自定义颜色
+                    </NRadio>
+                  </NRadioGroup>
+                  <NColorPicker
+                    v-if="isCustomColorSelected(field)"
+                    class="tbf-color-custom-picker"
+                    :value="customColorPickerValue(field)"
+                    :modes="['hex']"
+                    :show-alpha="false"
+                    :disabled="submitting"
+                    :data-testid="`toolbox-param-${field.key}-picker`"
+                    :aria-label="`${field.label}自定义颜色`"
+                    @update:value="(value) => handleCustomColorChange(field, value)"
+                  />
+                </div>
                 <NColorPicker
                   v-else-if="field.control === 'color'"
                   :value="colorValue(field.key)"
@@ -1266,11 +1389,7 @@ watch(
 
   <ToolboxFilePicker
     v-model:show="pickerShow"
-    :title="
-      tool?.supportsMultiInput
-        ? '选择输入文件或文件夹（可多选）'
-        : '选择输入文件或文件夹'
-    "
+    :title="inputPickerTitle"
     select-mode="any"
     :multiple="Boolean(tool?.supportsMultiInput)"
     :accepted-extensions="tool?.acceptedExtensions ?? []"
@@ -1530,6 +1649,37 @@ html.light .tbf-stepbar__item.is-current .tbf-stepbar__marker {
 
 .tbf-file-row .n-button {
   flex: none;
+}
+
+.tbf-color-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tbf-color-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  min-width: 0;
+}
+
+.tbf-color-options .n-radio {
+  margin-right: 0;
+}
+
+.tbf-color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tbf-field .tbf-color-custom-picker {
+  width: 180px;
+  max-width: 100%;
 }
 
 .tbf-field-label {

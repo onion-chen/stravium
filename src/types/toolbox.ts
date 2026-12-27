@@ -1,5 +1,5 @@
 /**
- * 数据工坊（v1.11）契约类型。
+ * 数据工坊（v1.13）契约类型。
  * 对应控制面 `/api/v1/admin/toolbox/**` 接口。
  */
 import type { PageQuery } from './api'
@@ -15,9 +15,9 @@ export type ToolboxJobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 
 export interface ToolboxTool {
   toolType: string
   name: string
-  /** 分组编码：imagery / terrain / vector / tiles3d / postprocess */
+  /** 分组编码：imagery / terrain / vector / tiles3d / postprocess / common */
   group: string
-  /** 分组中文名：栅格与影像处理 / 地形数据处理 / 矢量与通用加工 / 三维数据与模型切片 / 瓦片与模型后处理 */
+  /** 分组中文名：栅格与影像处理 / 地形数据处理 / 矢量数据处理 / 三维数据与模型切片 / 瓦片与模型后处理 / 通用工具 */
   groupLabel: string
   /** 产物分类目录：tiles3d / postprocess / imagery / terrain / vector */
   outputCategory: string
@@ -25,7 +25,7 @@ export interface ToolboxTool {
   supportedInputModes: ToolboxInputMode[]
   /** 允许的文件扩展名（小写、不带点）；文件夹输入始终允许。 */
   acceptedExtensions: string[]
-  /** 是否支持一次选择多个输入项（合并、镶嵌等）。 */
+  /** 是否支持一次选择多个输入项（如多幅栅格合并切片）。 */
   supportsMultiInput: boolean
   /** 工具默认参数（键值对）。 */
   defaultParams: Record<string, unknown>
@@ -129,8 +129,6 @@ export interface ToolboxJobCreateRequest {
  */
 export const TOOLBOX_DATASET_CATEGORIES: Record<string, AssetCategory[]> = {
   toolbox_imagery_tiles: ['imagery'],
-  toolbox_imagery_clip: ['imagery'],
-  toolbox_imagery_nodata: ['imagery'],
   toolbox_terrain_tiles: ['terrain'],
   toolbox_dem_contour: ['terrain'],
   toolbox_vector_tiles: ['vector'],

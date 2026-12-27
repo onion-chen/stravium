@@ -72,15 +72,12 @@ export const TOOLBOX_DATASET_CATEGORY_LABELS: Record<AssetCategory, string> = {
 }
 
 /**
- * 当前 20 类数据工坊工具编码 → 中文名称。
+ * 当前 6 组 17 类数据工坊工具编码 → 中文名称。
  * 仅用于通用任务中心（JobsView）等无法直接拿到工具目录时的中文兜底展示；
  * 数据工坊页面本身始终以 `GET /api/v1/admin/toolbox/tools` 返回的名称为准。
  */
 export const TOOLBOX_JOB_TYPE_LABELS: Record<string, string> = {
   toolbox_imagery_tiles: '影像切片',
-  toolbox_imagery_mosaic: '影像镶嵌',
-  toolbox_imagery_clip: '影像裁剪',
-  toolbox_imagery_nodata: '影像去黑边',
   toolbox_terrain_tiles: '地形切片',
   toolbox_terrain_mosaic: '地形镶嵌',
   toolbox_dem_contour: 'DEM 等高线提取',
@@ -100,10 +97,13 @@ export const TOOLBOX_JOB_TYPE_LABELS: Record<string, string> = {
 }
 
 /**
- * 已废弃的复合工具仅保留中文名称，用于历史任务查询、重试与取消时的展示；
+ * 已下线的工具仅保留中文名称，用于历史任务列表、详情、重试与取消时的展示；
  * 工具目录不再返回它们，也不能用于新提交。
  */
 export const TOOLBOX_LEGACY_JOB_TYPE_LABELS: Record<string, string> = {
+  toolbox_imagery_mosaic: '影像镶嵌',
+  toolbox_imagery_clip: '影像裁剪',
+  toolbox_imagery_nodata: '影像去黑边',
   toolbox_3dtiles_process: '3D Tiles 合并与压缩',
   toolbox_imagery_process: '影像镶嵌、裁剪与切片',
   toolbox_format_reproject: '格式转换与坐标系重投影',
@@ -162,7 +162,7 @@ export interface ToolboxToolGroup {
 }
 
 /**
- * 按后端分组归并工具卡片：分组顺序固定为五组；未知分组按出现顺序追加在后；
+ * 按后端分组归并工具卡片：分组顺序固定为六组；未知分组按出现顺序追加在后；
  * 空分组不展示。组内保持后端返回顺序。
  */
 export function groupToolboxTools(tools: ToolboxTool[]): ToolboxToolGroup[] {

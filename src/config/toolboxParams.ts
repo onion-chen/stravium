@@ -1,5 +1,5 @@
 /**
- * 数据工坊（v1.11）工具参数元数据。
+ * 数据工坊（v1.13）工具参数元数据。
  *
  * 说明：
  * - 每个工具的参数键与默认值以 `GET /api/v1/admin/toolbox/tools` 返回的 `defaultParams` 为准；
@@ -31,6 +31,10 @@ export interface ToolboxParamField {
   placeholder?: string
   /** 可选字段：留空时不提交；未标 optional 的字段为必填。 */
   optional?: boolean
+  /** 下拉选项的值为数字时使用（如切片坐标系编号），校验与提交都按数字处理。 */
+  numericValue?: boolean
+  /** 颜色快捷选项；值 `''` 表示不启用。设置后按「快捷项 + 自定义颜色」的方式展示。 */
+  colorPresets?: ToolboxParamOption[]
   min?: number
   max?: number
   step?: number
@@ -49,22 +53,13 @@ export interface ToolboxParamField {
 }
 
 const FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
 
 function validateFieldName(value: unknown): string | null {
   const text = String(value ?? '').trim()
   if (!FIELD_NAME_PATTERN.test(text)) {
     return '字段名只能包含字母、数字和下划线，且不能以数字开头'
   }
-  return null
-}
-
-function validateRelativeInputPath(value: unknown): string | null {
-  const raw = String(value ?? '').trim()
-  if (!raw) return null
-  if (/^([A-Za-z]:|[\\/])/.test(raw)) return '请填写数据目录内的相对路径，例如 inputs/范围.geojson'
-  const normalized = raw.replace(/\\/g, '/')
-  if (normalized.split('/').includes('..')) return '路径不能包含 ..'
-  if (/[<>:"|?*\u0000-\u001f]/.test(normalized)) return '路径不能包含 < > : " | ? * 等特殊字符'
   return null
 }
 
@@ -125,9 +120,15 @@ const IMAGERY_TILE_FORMATS: ToolboxParamOption[] = [
   { label: 'JPG', value: 'jpg' },
 ]
 
-const RASTER_OUTPUT_FORMATS: ToolboxParamOption[] = [
-  { label: 'GeoTIFF', value: 'geotiff' },
-  { label: 'COG（云优化 GeoTIFF）', value: 'cog' },
+const TILE_SRIDS: ToolboxParamOption[] = [
+  { label: 'Web Mercator（EPSG:3857，默认）', value: 3857 },
+  { label: 'WGS84 经纬度（EPSG:4326）', value: 4326 },
+]
+
+const NODATA_COLOR_PRESETS: ToolboxParamOption[] = [
+  { label: '不启用', value: '' },
+  { label: '黑色 #000000', value: '#000000' },
+  { label: '白色 #FFFFFF', value: '#FFFFFF' },
 ]
 
 const SIMPLE_VECTOR_FORMATS: ToolboxParamOption[] = [
@@ -240,6 +241,18 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
     zoomMinField(22, '切片的最小层级，默认 0。'),
     zoomMaxField(22, '切片的最大层级，默认 16；越大越清晰、文件也越多。'),
     {
+      key: 'tileSrid',
+      label: '切片坐标系',
+      control: 'select',
+      numericValue: true,
+      options: TILE_SRIDS,
+      hint: '3857 适合大多数网页地图；4326 按经纬度切分，适合需要经纬度瓦片的场景。',
+      validate: (value) =>
+        Number(value) === 3857 || Number(value) === 4326
+          ? null
+          : '切片坐标系仅支持 3857 或 4326',
+    },
+    {
       key: 'format',
       label: '瓦片图片格式',
       control: 'select',
@@ -260,92 +273,29 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
       options: RESAMPLINGS,
       hint: '缩放像素时的取样方式，一般使用双线性。',
     },
-  ],
-
-  toolbox_imagery_mosaic: [
     {
-      key: 'outputFormat',
-      label: '输出格式',
-      control: 'select',
-      options: RASTER_OUTPUT_FORMATS,
-      hint: 'GeoTIFF 便于继续加工，COG 更适合云端按需读取。',
-    },
-    {
-      key: 'resampling',
-      label: '重采样方式',
-      control: 'select',
-      options: RESAMPLINGS,
-      hint: '拼接时缩放像素的取样方式，一般使用双线性。',
-    },
-    {
-      key: 'nodata',
-      label: '无效值（可选）',
-      control: 'number',
+      key: 'nodataColor',
+      label: '无效背景颜色',
+      control: 'color',
       optional: true,
-      step: 1,
-      placeholder: '留空沿用影像自带设置',
-      hint: '不参与拼接计算的像素值，例如 0 或 -9999；留空时按影像自带设置处理。',
-    },
-  ],
-
-  toolbox_imagery_clip: [
-    {
-      key: 'clipGeoJsonPath',
-      label: '裁剪范围文件',
-      control: 'file',
-      fileExtensions: ['geojson', 'json'],
-      placeholder: '选择数据目录里的范围文件，例如 inputs/范围.geojson',
-      hint: '从数据目录选择 GeoJSON 范围文件，裁剪后只保留范围线以内的内容。',
-      validate: validateRelativeInputPath,
+      colorPresets: NODATA_COLOR_PRESETS,
+      hint: '把影像边缘的纯色背景（如黑边、白边）当作无效值处理；默认不启用，原样保留。',
+      validate: (value) => {
+        if (value == null || String(value).trim() === '') return null
+        return isValidToolboxHexColor(value)
+          ? null
+          : '无效背景颜色需要填写 6 位十六进制颜色，例如 #000000'
+      },
     },
     {
-      key: 'outputFormat',
-      label: '输出格式',
-      control: 'select',
-      options: RASTER_OUTPUT_FORMATS,
-      hint: 'GeoTIFF 便于继续加工，COG 更适合云端按需读取。',
-    },
-    {
-      key: 'cropToCutline',
-      label: '严格按范围线裁剪',
-      control: 'switch',
-      hint: '开启后边界外不留任何多余像元；关闭时按像元中心是否落在范围内判断。',
-    },
-  ],
-
-  toolbox_imagery_nodata: [
-    {
-      key: 'nodataValue',
-      label: '黑边像素值',
-      control: 'number',
-      integer: true,
-      min: 0,
-      max: 255,
-      step: 1,
-      hint: '影像四周需要去掉的无效值，范围 0–255，黑色通常是 0。',
-    },
-    {
-      key: 'tolerance',
-      label: '容差范围',
+      key: 'nodataTolerance',
+      label: '去黑边容差',
       control: 'number',
       integer: true,
       min: 0,
       max: 50,
       step: 1,
-      hint: '与黑边像素值相差多少以内都算无效，范围 0–50；越大清理越积极。',
-    },
-    {
-      key: 'outputFormat',
-      label: '输出格式',
-      control: 'select',
-      options: RASTER_OUTPUT_FORMATS,
-      hint: 'GeoTIFF 便于继续加工，COG 更适合云端按需读取。',
-    },
-    {
-      key: 'addAlpha',
-      label: '生成透明通道',
-      control: 'switch',
-      hint: '开启后去掉的黑色区域会变成透明，方便叠加到其他底图上。',
+      hint: '范围 0–50，默认 5；数值越大，颜色越接近背景的像素越容易被当作背景去掉。不设置背景颜色时不影响结果。',
     },
   ],
 
@@ -952,4 +902,102 @@ export function toolboxParamOptions(
 ): ToolboxParamOption[] {
   if (field.optionsWhen) return field.optionsWhen(values)
   return field.options ?? []
+}
+
+/* ----------------------------- 颜色字段辅助逻辑 ----------------------------- */
+
+/** 颜色快捷项「自定义颜色」对应的内部选项值。 */
+export const TOOLBOX_COLOR_CUSTOM_CHOICE = '__custom__'
+/** 颜色快捷项「不启用」对应的内部选项值。 */
+export const TOOLBOX_COLOR_OFF_CHOICE = '__off__'
+
+/** 校验是否为 6 位十六进制颜色（#RRGGBB）。 */
+export function isValidToolboxHexColor(value: unknown): boolean {
+  return HEX_COLOR_PATTERN.test(String(value ?? '').trim())
+}
+
+/** 把颜色值规范为 #RRGGBB（大写）；空值或无法识别时返回空字符串。 */
+export function normalizeToolboxHexColor(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const text = value.trim().toUpperCase()
+  if (HEX_COLOR_PATTERN.test(text)) return text
+  if (/^[0-9A-F]{6}$/.test(text)) return `#${text}`
+  if (/^#[0-9A-F]{3}$/.test(text)) {
+    return `#${text
+      .slice(1)
+      .split('')
+      .map((ch) => ch + ch)
+      .join('')}`
+  }
+  return ''
+}
+
+/** 读取颜色快捷项的规范值：'' 表示不启用，其余为 #RRGGBB；未填写时返回空字符串。 */
+export function toolboxColorPresetValue(value: unknown): string {
+  if (value == null) return ''
+  const text = String(value).trim()
+  if (!text) return ''
+  return normalizeToolboxHexColor(text) || text.toUpperCase()
+}
+
+/** 颜色快捷项在单选组里的选项值（「不启用」用内部哨兵值表示）。 */
+export function toolboxColorPresetChoice(value: unknown): string {
+  const preset = toolboxColorPresetValue(value)
+  return preset === '' ? TOOLBOX_COLOR_OFF_CHOICE : preset
+}
+
+/** 当前颜色值对应哪个选项：不启用、命中某个快捷项，或自定义颜色。 */
+export function toolboxColorChoice(field: ToolboxParamField, value: unknown): string {
+  const hex = normalizeToolboxHexColor(value)
+  if (!hex) return TOOLBOX_COLOR_OFF_CHOICE
+  const matched = (field.colorPresets ?? []).find(
+    (preset) => normalizeToolboxHexColor(preset.value) === hex,
+  )
+  return matched ? toolboxColorPresetChoice(matched.value) : TOOLBOX_COLOR_CUSTOM_CHOICE
+}
+
+export interface ToolboxColorDisplay {
+  display: string
+  color?: string
+}
+
+/** 确认页使用：把颜色值转成易懂的展示文案，不启用的颜色不带色块。 */
+export function describeToolboxColorValue(
+  field: ToolboxParamField,
+  value: unknown,
+): ToolboxColorDisplay {
+  const presets = field.colorPresets ?? []
+  const hex = normalizeToolboxHexColor(value)
+  if (!hex) {
+    const offPreset = presets.find((preset) => toolboxColorPresetValue(preset.value) === '')
+    return { display: offPreset?.label ?? '不启用' }
+  }
+  const matched = presets.find((preset) => normalizeToolboxHexColor(preset.value) === hex)
+  return matched
+    ? { display: matched.label, color: hex }
+    : { display: hex, color: hex }
+}
+
+/**
+ * 把表单项当前值整理成提交参数：
+ * - 开关始终提交布尔值；
+ * - 留空的可选字段不提交（不启用的颜色因此不会带上颜色值）；
+ * - 数字与设置了 numericValue 的下拉按数字提交；
+ * - 文本、颜色、文件路径去掉首尾空白后提交。
+ * 返回 undefined 表示该字段不提交。
+ */
+export function serializeToolboxParamValue(
+  field: ToolboxParamField,
+  raw: unknown,
+): unknown {
+  if (field.control === 'switch') return Boolean(raw)
+  const empty = raw == null || (typeof raw === 'string' && raw.trim() === '')
+  if (empty) return undefined
+  if (field.control === 'number' || (field.control === 'select' && field.numericValue)) {
+    return Number(raw)
+  }
+  if (field.control === 'text' || field.control === 'color' || field.control === 'file') {
+    return String(raw).trim()
+  }
+  return raw
 }
