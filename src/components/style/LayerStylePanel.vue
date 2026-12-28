@@ -352,16 +352,15 @@ function renderRampLabel(option: unknown) {
   return h(
     'div',
     {
-      style:
-        'display:flex;align-items:center;gap:8px;min-width:0;padding:1px 0;',
+      style: `position:relative;display:flex;align-items:center;flex:1 1 auto;width:100%;min-width:0;height:22px;border-radius:4px;overflow:hidden;border:1px solid rgba(148,163,184,0.45);background:${rampGradient(rampId)};`,
     },
     [
-      h('span', {
-        style: `display:inline-block;flex:none;width:72px;height:16px;border-radius:4px;border:1px solid rgba(148,163,184,0.45);background:${rampGradient(rampId)};`,
-      }),
       h(
         'span',
-        { style: 'font-size:12px;line-height:1.4;white-space:nowrap;' },
+        {
+          style:
+            'position:relative;margin-left:4px;padding:1px 6px;border-radius:3px;background:rgba(15,23,42,0.58);color:#f8fafc;font-size:11px;line-height:1.35;white-space:nowrap;',
+        },
         String(item.label ?? rampId),
       ),
     ],
@@ -825,6 +824,7 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
             :value="style.graduated.colorRamp"
             :options="[...COLOR_RAMP_OPTIONS]"
             :render-label="renderRampLabel"
+            :menu-props="{ class: 'style-ramp-select-menu' }"
             placeholder="请选择色带"
             data-style-ramp-select
             @update:value="(value) => handleRampChange(String(value))"

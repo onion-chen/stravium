@@ -2459,3 +2459,10 @@ html.light .studio-success-meta {
     width: 100%;
   }
 }
+
+/* 分级渲染色带下拉：让渐变条选项铺满整行（参考 ArcGIS 配色方案选择） */
+.style-ramp-select-menu .n-base-select-option__content {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
