@@ -308,11 +308,9 @@ const centerCoordText = computed(() => {
   return `lng: ${lng}, lat: ${lat}, alt: ${alt}`
 })
 
-/** SRID 展示：优先使用后端解析的 crsName，缺省回退 `EPSG:${srid}`。 */
-function sridDisplay(ds: Pick<GisDataset, 'srid' | 'crsName'> | null | undefined): string {
+/** SRID 展示：统一显示 `EPSG:${srid}`，不拼接坐标系中文名称。 */
+function sridDisplay(ds: Pick<GisDataset, 'srid'> | null | undefined): string {
   if (!ds) return '-'
-  const crsName = typeof ds.crsName === 'string' ? ds.crsName.trim() : ''
-  if (crsName) return crsName
   return ds.srid !== null && ds.srid !== undefined ? `EPSG:${ds.srid}` : '-'
 }
 
@@ -643,7 +641,7 @@ const columns: DataTableColumns<GisDataset> = [
   {
     title: 'SRID',
     key: 'srid',
-    width: 140,
+    width: 110,
     ellipsis: { tooltip: true },
     render: (row) =>
       h(
