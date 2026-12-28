@@ -215,13 +215,160 @@ export interface CreateJobRequest {
 
 export type LayerVisibility = 'public' | 'private'
 
-export interface LayerStyle {
+/** 新版受控样式（v1.21）：支持单一符号、分类渲染、分级渲染与文字标注，兼顾旧版 6 个扁平字段。 */
+export type StyleRenderMode = 'single' | 'categorized' | 'graduated'
+export type PointMarkerShape = 'circle' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross'
+export type LineDashStyle = 'solid' | 'dash' | 'dot' | 'dash_dot' | 'long_dash'
+
+export interface GisSymbolOverride {
+  fillColor?: string
+  fillOpacity?: number
+  strokeColor?: string
+  strokeWidth?: number
+  strokeOpacity?: number
+  dashStyle?: LineDashStyle
+  pointSize?: number
+  pointShape?: PointMarkerShape
+}
+
+export interface GisPointStyle {
+  shape?: PointMarkerShape
+  /** 2–64，默认 8 */
+  size?: number
+  fillColor?: string
+  fillOpacity?: number
+  strokeColor?: string
+  strokeWidth?: number
+  strokeOpacity?: number
+  allowOverlap?: boolean
+}
+
+export interface GisLineStyle {
+  color?: string
+  /** 0–20，默认 2.0 */
+  width?: number
+  opacity?: number
+  dashStyle?: LineDashStyle
+  lineCap?: 'round' | 'butt' | 'square'
+  lineJoin?: 'round' | 'miter' | 'bevel'
+  casingEnabled?: boolean
+  casingColor?: string
+  casingWidth?: number
+}
+
+export interface GisPolygonStyle {
+  fillColor?: string
+  fillOpacity?: number
+  strokeColor?: string
+  strokeWidth?: number
+  strokeOpacity?: number
+  strokeDashStyle?: LineDashStyle
+}
+
+export interface GisLabelStyle {
+  enabled?: boolean
+  field?: string
+  color?: string
+  opacity?: number
+  /** 8–48，默认 12 */
+  size?: number
+  haloColor?: string
+  /** 0–8，默认 1.5 */
+  haloRadius?: number
+  placement?: 'point' | 'line' | 'interior'
+  /** -50–50，默认 0 */
+  offsetX?: number
+  /** -50–50，默认 0 */
+  offsetY?: number
+  allowOverlap?: boolean
+  /** 0–200，默认 10 */
+  minDistance?: number
+  /** 0–22，可选 */
+  minZoom?: number
+  /** 0–22，可选 */
+  maxZoom?: number
+}
+
+export interface GisCategorizedItem {
+  value: string | number | boolean
+  label?: string
+  symbol?: GisSymbolOverride
+}
+
+export interface GisCategorizedStyle {
+  field: string
+  /** ≤100 项 */
+  items: GisCategorizedItem[]
+  showOther?: boolean
+  otherLabel?: string
+  otherSymbol?: GisSymbolOverride
+}
+
+export interface GisGraduatedBreak {
+  min?: number | null
+  max?: number | null
+  label?: string
+  symbol?: GisSymbolOverride
+}
+
+export interface GisGraduatedStyle {
+  field: string
+  method?: 'equal_interval' | 'quantile' | 'manual'
+  colorRamp?: string
+  /** ≤32 项 */
+  breaks: GisGraduatedBreak[]
+  showOther?: boolean
+  otherLabel?: string
+  otherSymbol?: GisSymbolOverride
+}
+
+export interface GisRasterStyle {
+  opacity?: number
+  scaling?: 'near' | 'bilinear' | 'lanczos'
+}
+
+export interface GisStyleConfig {
+  // 保留顶层 6 个扁平字段向后兼容旧版配置；优先读取下方结构化分组
   fillColor?: string
   fillOpacity?: number
   strokeColor?: string
   strokeWidth?: number
   labelField?: string
   labelColor?: string
+
+  renderMode?: StyleRenderMode
+  point?: GisPointStyle
+  line?: GisLineStyle
+  polygon?: GisPolygonStyle
+  label?: GisLabelStyle
+  categorized?: GisCategorizedStyle
+  graduated?: GisGraduatedStyle
+  raster?: GisRasterStyle
+}
+
+/** 旧名称兼容别名（v1.21 起统一使用 GisStyleConfig）。 */
+export type LayerStyle = GisStyleConfig
+
+/** 数据集字段统计（GET /api/v1/admin/datasets/{id}/field-stats），用于一键分类与自动分级。 */
+export interface GisDatasetFieldStatsValue {
+  value: string | number | boolean
+  count: number
+}
+
+export interface GisDatasetFieldStatsView {
+  datasetId: number
+  field: string
+  dataType: 'string' | 'number' | 'boolean'
+  totalCount: number
+  nullCount: number
+  distinctCount: number
+  truncated: boolean
+  distinctValues: GisDatasetFieldStatsValue[]
+  min: number | null
+  max: number | null
+  avg: number | null
+  equalIntervalBreaks: number[]
+  quantileBreaks: number[]
 }
 
 export interface GisLayer {
@@ -261,7 +408,7 @@ export interface SaveLayerRequest {
   minZoom?: number
   maxZoom?: number
   enabled?: boolean
-  style?: LayerStyle
+  style?: GisStyleConfig
   /** 地质模型图层样式（仅 serviceType = geology_model；写入 style_json，跳过 Mapnik XML） */
   geologyStyle?: GeologyStyleConfig
   /** 所属图层文件夹 ID（创建缺省未分类；更新不传保持原目录，传 0 移回根目录） */

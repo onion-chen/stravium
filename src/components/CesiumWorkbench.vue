@@ -36,6 +36,12 @@ import { useTheme } from '@/composables/useTheme'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
 import { buildTileUrl, copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
+import {
+  darkenHexColor,
+  hasGisStylePayload,
+  resolveGisStyleConfig,
+  type ResolvedGisStyleConfig,
+} from '@/utils/gisStyle'
 import { getLayerAuthHeaderRecord, getLayerAuthToken, layerFetch } from '@/utils/layerAuth'
 import {
   BUILTIN_FALLBACK_RULES,
@@ -466,6 +472,10 @@ const wfsLayerSignature = computed(() =>
 /** WFS 透明度单独触发，不进入 wfsLayerSignature，避免拖动滑块时重新拉取要素 */
 const wfsOpacitySignature = computed(() =>
   JSON.stringify(visibleWfsLayers.value.map((layer) => [layer.id, layer.opacity ?? 0.9])),
+)
+/** WFS 样式单独触发：只就地重着色与重标注，不重新拉取要素 */
+const wfsStyleSignature = computed(() =>
+  JSON.stringify(visibleWfsLayers.value.map((layer) => [layer.id, layer.styleJson || ''])),
 )
 /** 多个 gravity 图层时取第一个可见图层；隐藏/切换/出现会改变签名并触发重载 */
 const activeGravityLayer = computed<WorkbenchLayerItem | null>(
@@ -1376,39 +1386,217 @@ function wfsLayerOpacity(layer: WorkbenchLayerItem): number {
     : 0.9
 }
 
+function parseCesiumWfsStyle(layer: WorkbenchLayerItem): ResolvedGisStyleConfig | null {
+  if (!layer.styleJson) return null
+  try {
+    const raw: unknown =
+      typeof layer.styleJson === 'string' ? JSON.parse(layer.styleJson) : layer.styleJson
+    if (!hasGisStylePayload(raw)) return null
+    return resolveGisStyleConfig(raw)
+  } catch {
+    return null
+  }
+}
+
+function cesiumAlphaColor(hex: string, alpha: number): import('cesium').Color | null {
+  if (!Cesium) return null
+  try {
+    return Cesium.Color.fromCssColorString(hex).withAlpha(Math.min(1, Math.max(0, alpha)))
+  } catch {
+    return null
+  }
+}
+
+function wfsEntityProperties(entity: import('cesium').Entity): Record<string, unknown> {
+  if (!Cesium) return {}
+  const props = entity.properties as unknown as
+    | {
+        getValue?: (time: unknown) => unknown
+        propertyNames?: string[]
+        [key: string]: unknown
+      }
+    | undefined
+  if (!props) return {}
+  const out: Record<string, unknown> = {}
+  try {
+    const now = Cesium.JulianDate.now()
+    if (typeof props.getValue === 'function') {
+      const bag = props.getValue(now) as unknown
+      if (bag && typeof bag === 'object') {
+        for (const [key, value] of Object.entries(bag as Record<string, unknown>)) {
+          if (key !== 'propertyNames') out[key] = value
+        }
+      }
+    }
+    if (Object.keys(out).length === 0 && Array.isArray(props.propertyNames)) {
+      for (const key of props.propertyNames) {
+        const prop = props[key] as unknown
+        if (prop && typeof prop === 'object' && 'getValue' in prop) {
+          const getter = prop as { getValue: (time: unknown) => unknown }
+          out[key] = getter.getValue(now)
+        } else {
+          out[key] = prop
+        }
+      }
+    }
+  } catch {
+    // 属性读取失败时保持空对象，回退基础样式
+  }
+  return out
+}
+
+function wfsPropertyValue(props: Record<string, unknown>, field: string): unknown {
+  const key = field.trim()
+  if (!key) return undefined
+  if (Object.prototype.hasOwnProperty.call(props, key)) return props[key]
+  const lower = key.toLowerCase()
+  for (const propKey of Object.keys(props)) {
+    if (propKey.toLowerCase() === lower) return props[propKey]
+  }
+  return undefined
+}
+
+function wfsOverrideSymbol(
+  props: Record<string, unknown>,
+  style: ResolvedGisStyleConfig,
+) {
+  if (style.renderMode === 'categorized' && style.categorized.field.trim()) {
+    const value = wfsPropertyValue(props, style.categorized.field)
+    if (value !== undefined && value !== null) {
+      const text = String(value)
+      const hit = style.categorized.items.find((item) => String(item.value) === text)
+      if (hit?.symbol) return hit.symbol
+    }
+    if (style.categorized.showOther) return style.categorized.otherSymbol
+    return undefined
+  }
+  if (style.renderMode === 'graduated' && style.graduated.field.trim()) {
+    const raw = wfsPropertyValue(props, style.graduated.field)
+    const num = typeof raw === 'number' ? raw : Number(raw)
+    if (Number.isFinite(num)) {
+      for (const br of style.graduated.breaks) {
+        const minOk = br.min === null || num >= br.min
+        const maxOk = br.max === null || num <= br.max
+        if (minOk && maxOk) {
+          if (br.symbol && Object.keys(br.symbol).length > 0) return br.symbol
+          break
+        }
+      }
+    }
+    if (style.graduated.showOther) return style.graduated.otherSymbol
+  }
+  return undefined
+}
+
 /**
- * 把图层透明度实时应用到已加载的 WFS 矢量要素上（不重新拉取数据）：
- * 面 → 填充材质（基础 alpha 0.28）与轮廓；线 → 线材质；点 → 标记/点颜色（基础 alpha 1）。
- * 透明度按基础颜色 alpha 等比缩放，重复拖动滑块不会让 alpha 逐次衰减。
+ * 把图层样式与透明度应用到已加载的 WFS 矢量要素上（不重新拉取数据）：
+ * 优先读取 styleJson 的单符号 / 分类 / 分级与标注配置，缺失时回退服务类型主题色。
  */
-function applyWfsLayerOpacity(
+function applyWfsLayerStyle(
   dataSource: import('cesium').GeoJsonDataSource,
   layer: WorkbenchLayerItem,
 ): void {
   if (!Cesium || !dataSource) return
   const opacity = wfsLayerOpacity(layer)
+  const style = parseCesiumWfsStyle(layer)
   const baseStroke = Cesium.Color.fromCssColorString(WFS_STROKE_COLOR_CSS)
   const baseFill = baseStroke.withAlpha(WFS_FILL_ALPHA)
   for (const entity of dataSource.entities.values) {
     try {
+      const props = style ? wfsEntityProperties(entity) : {}
+      const override = style ? wfsOverrideSymbol(props, style) : undefined
+
       if (entity.polygon) {
-        entity.polygon.material = new Cesium.ColorMaterialProperty(
-          baseFill.withAlpha(WFS_FILL_ALPHA * opacity),
-        )
-        if (entity.polygon.outlineColor !== undefined) {
-          entity.polygon.outlineColor = new Cesium.ConstantProperty(baseStroke.withAlpha(opacity))
+        if (style) {
+          const base = style.polygon
+          const fillHex = override?.fillColor ?? base.fillColor
+          const fillAlpha = (override?.fillOpacity ?? base.fillOpacity) * opacity
+          const strokeHex =
+            override?.strokeColor ??
+            (override?.fillColor ? darkenHexColor(override.fillColor, 0.75) : base.strokeColor)
+          const strokeAlpha = (override?.strokeOpacity ?? base.strokeOpacity) * opacity
+          const fillColor = cesiumAlphaColor(fillHex, fillAlpha)
+          const strokeColor = cesiumAlphaColor(strokeHex, strokeAlpha)
+          if (fillColor) entity.polygon.material = new Cesium.ColorMaterialProperty(fillColor)
+          if (strokeColor && entity.polygon.outlineColor !== undefined) {
+            entity.polygon.outlineColor = new Cesium.ConstantProperty(strokeColor)
+          }
+        } else {
+          entity.polygon.material = new Cesium.ColorMaterialProperty(
+            baseFill.withAlpha(WFS_FILL_ALPHA * opacity),
+          )
+          if (entity.polygon.outlineColor !== undefined) {
+            entity.polygon.outlineColor = new Cesium.ConstantProperty(baseStroke.withAlpha(opacity))
+          }
         }
       }
+
       if (entity.polyline) {
-        entity.polyline.material = new Cesium.ColorMaterialProperty(baseStroke.withAlpha(opacity))
+        if (style) {
+          const base = style.line
+          const lineHex = override?.strokeColor ?? override?.fillColor ?? base.color
+          const lineAlpha = (override?.strokeOpacity ?? base.opacity) * opacity
+          const color = cesiumAlphaColor(lineHex, lineAlpha)
+          if (color) entity.polyline.material = new Cesium.ColorMaterialProperty(color)
+          const width = override?.strokeWidth ?? base.width
+          if (width > 0) entity.polyline.width = new Cesium.ConstantProperty(width)
+        } else {
+          entity.polyline.material = new Cesium.ColorMaterialProperty(baseStroke.withAlpha(opacity))
+        }
       }
-      if (entity.billboard) {
-        // GeoJsonDataSource 的点要素把 markerColor 直接画进图标画布，这里用白色 + 透明度做整体淡出，
-        // 避免再乘一次主题色导致图标颜色发暗。
-        entity.billboard.color = new Cesium.ConstantProperty(Cesium.Color.WHITE.withAlpha(opacity))
+
+      if (entity.billboard || entity.point) {
+        if (style) {
+          const base = style.point
+          const pointHex = override?.fillColor ?? base.fillColor
+          const pointAlpha = (override?.fillOpacity ?? base.fillOpacity) * opacity
+          const pointColor = cesiumAlphaColor(pointHex, pointAlpha)
+          if (pointColor) {
+            if (entity.billboard) entity.billboard.color = new Cesium.ConstantProperty(pointColor)
+            if (entity.point) entity.point.color = new Cesium.ConstantProperty(pointColor)
+          }
+          if (entity.point) {
+            entity.point.pixelSize = new Cesium.ConstantProperty(
+              override?.pointSize ?? base.size,
+            )
+          }
+        } else {
+          if (entity.billboard) {
+            entity.billboard.color = new Cesium.ConstantProperty(Cesium.Color.WHITE.withAlpha(opacity))
+          }
+          if (entity.point) {
+            entity.point.color = new Cesium.ConstantProperty(baseStroke.withAlpha(opacity))
+          }
+        }
       }
-      if (entity.point) {
-        entity.point.color = new Cesium.ConstantProperty(baseStroke.withAlpha(opacity))
+
+      if (style?.label.enabled && style.label.field.trim()) {
+        const raw = wfsPropertyValue(props, style.label.field)
+        const text =
+          raw === undefined || raw === null ? '' : String(raw).trim()
+        if (text) {
+          const fillColor =
+            cesiumAlphaColor(style.label.color, style.label.opacity * opacity) ??
+            Cesium.Color.WHITE
+          const outlineColor =
+            cesiumAlphaColor(style.label.haloColor, style.label.opacity * opacity) ??
+            Cesium.Color.BLACK
+          entity.label = new Cesium.LabelGraphics({
+            text,
+            font: `600 ${Math.round(style.label.size)}px "Microsoft YaHei", sans-serif`,
+            fillColor,
+            outlineColor,
+            outlineWidth: style.label.haloRadius * 2,
+            style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+            pixelOffset: new Cesium.Cartesian2(style.label.offsetX, style.label.offsetY),
+            horizontalOrigin: Cesium.HorizontalOrigin.CENTER,
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+          })
+        } else if (entity.label) {
+          entity.label = undefined
+        }
+      } else if (entity.label) {
+        entity.label = undefined
       }
     } catch {
       // 单个要素样式异常不影响其他要素
@@ -1478,8 +1666,8 @@ async function syncWfsLayers() {
       if (seq !== wfsRefreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
       ;(dataSource as unknown as { __gisWfsLayer?: WorkbenchLayerItem }).__gisWfsLayer = layer
       await viewer.dataSources.add(dataSource)
-      // 首次加载即按图层透明度着色，后续透明度变化由 wfsOpacitySignature watcher 就地刷新
-      applyWfsLayerOpacity(dataSource, layer)
+      // 首次加载即按图层样式与透明度着色，后续变化由 wfsStyleSignature / wfsOpacitySignature watcher 就地刷新
+      applyWfsLayerStyle(dataSource, layer)
       wfsDataSourceMap.set(key, { dataSource, layer, signature: info.signature })
       loadedWfsCount.value = wfsDataSourceMap.size
     } catch (err) {
@@ -3795,7 +3983,18 @@ watch(wfsOpacitySignature, () => {
     const entry = wfsDataSourceMap.get(String(layer.id))
     if (!entry) continue
     entry.layer = layer
-    applyWfsLayerOpacity(entry.dataSource, layer)
+    applyWfsLayerStyle(entry.dataSource, layer)
+  }
+  viewer?.scene.requestRender()
+})
+watch(wfsStyleSignature, () => {
+  if (!ready.value) return
+  // 样式变化只就地更新已加载要素的颜色/标注，不重新请求 WFS、不重建数据源
+  for (const layer of visibleWfsLayers.value) {
+    const entry = wfsDataSourceMap.get(String(layer.id))
+    if (!entry) continue
+    entry.layer = layer
+    applyWfsLayerStyle(entry.dataSource, layer)
   }
   viewer?.scene.requestRender()
 })

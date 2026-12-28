@@ -23,6 +23,8 @@ import { CloseOutline, LocateOutline, WarningOutline } from '@vicons/ionicons5'
 import type { AssetCategory, BboxTuple, ServiceType } from '@/types/domain'
 import { useTheme } from '@/composables/useTheme'
 import { buildTileUrl, buildWmsEndpointBase, copyText } from '@/utils/format'
+import { hasGisStylePayload, resolveGisStyleConfig, type ResolvedGisStyleConfig } from '@/utils/gisStyle'
+import { buildOpenLayersStyleFunction } from '@/utils/gisStyleOpenLayers'
 import { formatServiceVersionLabel, normalizeServiceVersion } from '@/utils/gisMeta'
 import { getLayerAuthHeaders, getLayerAuthToken, layerFetch } from '@/utils/layerAuth'
 import {
@@ -88,6 +90,8 @@ interface OverlayEntry {
   name: string
   keySignature: string
   layer: TileLayer | VectorLayer | VectorTileLayer
+  /** MVT / WFS 的 styleJson 签名：变化时就地替换样式函数，不重建数据源 */
+  styleSignature?: string
 }
 
 interface FeatureInfoEntry {
@@ -387,6 +391,44 @@ function wfsPreviewStyle() {
     })
 }
 
+function parseWorkbenchStyle(styleJson: string | null | undefined): ResolvedGisStyleConfig | null {
+  if (!styleJson) return null
+  try {
+    const raw: unknown = typeof styleJson === 'string' ? JSON.parse(styleJson) : styleJson
+    if (!hasGisStylePayload(raw)) return null
+    return resolveGisStyleConfig(raw)
+  } catch {
+    return null
+  }
+}
+
+function currentMapZoom(): number | null {
+  const zoom = map?.getView().getZoom()
+  return typeof zoom === 'number' && Number.isFinite(zoom) ? zoom : null
+}
+
+/** MVT 矢量瓦片样式：优先读取图层 styleJson，缺失时回退服务类型主题色。 */
+function mvtStyleFor(item: WorkbenchLayerItem) {
+  return buildOpenLayersStyleFunction(parseWorkbenchStyle(item.styleJson), {
+    fallback: () => {
+      const color = bboxColorOf('mvt')
+      return new Style({
+        fill: new Fill({ color: `${color}33` }),
+        stroke: new Stroke({ color, width: 1.2 }),
+      })
+    },
+    getZoom: currentMapZoom,
+  })
+}
+
+/** WFS 要素样式：优先读取图层 styleJson，缺失时回退服务类型主题色。 */
+function wfsStyleFor(item: WorkbenchLayerItem) {
+  return buildOpenLayersStyleFunction(parseWorkbenchStyle(item.styleJson), {
+    fallback: wfsPreviewStyle(),
+    getZoom: currentMapZoom,
+  })
+}
+
 function applyBasemapVisibility() {
   gridLayer?.setVisible(basemapMode.value === 'blank')
   osmLayer?.setVisible(basemapMode.value === 'osm')
@@ -627,13 +669,7 @@ function createMvtOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
     opacity,
     zIndex,
     declutter: true,
-    style: () => {
-      const color = bboxColorOf('mvt')
-      return new Style({
-        fill: new Fill({ color: `${color}33` }),
-        stroke: new Stroke({ color, width: 1.2 }),
-      })
-    },
+    style: mvtStyleFor(item),
   })
   map.addLayer(layer)
   activeLayerState.set(key, {
@@ -641,6 +677,7 @@ function createMvtOverlay(key: string, item: WorkbenchLayerItem, specSignature: 
     key,
     name: item.name,
     keySignature: specSignature,
+    styleSignature: item.styleJson || '',
     layer,
   })
 }
@@ -689,7 +726,8 @@ function createWfsPreviewOverlay(
     source,
     visible,
     opacity,
-    style: wfsPreviewStyle(),
+    declutter: true,
+    style: wfsStyleFor(item),
     zIndex,
   })
   map.addLayer(layer)
@@ -698,6 +736,7 @@ function createWfsPreviewOverlay(
     key,
     name: item.name,
     keySignature: specSignature,
+    styleSignature: item.styleJson || '',
     layer,
   })
 }
@@ -712,6 +751,7 @@ function syncOverlayLayers() {
     kind: OverlayKind
     item: WorkbenchLayerItem
     signature: string
+    styleSignature?: string
     zIndex: number
     previewUrl?: string
   }
@@ -742,6 +782,7 @@ function syncOverlayLayers() {
         kind: 'mvt',
         item,
         signature: `${mvtUrl}|${minzoom}|${maxzoom}`,
+        styleSignature: item.styleJson || '',
         zIndex: overlayZIndex(layerIndex, 'mvt'),
       })
       continue
@@ -766,6 +807,7 @@ function syncOverlayLayers() {
         kind: 'wfs',
         item,
         signature: preview.url,
+        styleSignature: item.styleJson || '',
         previewUrl: preview.url,
         zIndex: overlayZIndex(layerIndex, 'wfs'),
       })
@@ -799,6 +841,15 @@ function syncOverlayLayers() {
     entry.layer.setZIndex(spec.zIndex)
     // 透明度对 WMS / MVT / WFS / bbox 全部生效，且只更新图层属性、不重建 source
     entry.layer.setOpacity(opacity)
+    // styleJson 变化时就地替换矢量样式函数，不重新拉取瓦片或要素
+    if (
+      (kind === 'mvt' || kind === 'wfs') &&
+      (entry.styleSignature ?? '') !== (spec.styleSignature ?? '')
+    ) {
+      const styledLayer = entry.layer as VectorLayer | VectorTileLayer
+      styledLayer.setStyle(kind === 'mvt' ? mvtStyleFor(item) : wfsStyleFor(item))
+      entry.styleSignature = spec.styleSignature ?? ''
+    }
     if (kind === 'wms') {
       const minzoom = typeof item.minZoom === 'number' ? Math.max(0, item.minZoom) : 0
       const maxzoom = typeof item.maxZoom === 'number' ? Math.min(24, item.maxZoom) : 22

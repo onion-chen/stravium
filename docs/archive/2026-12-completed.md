@@ -1,6 +1,6 @@
 # 2026-12 已完成任务归档（gis-console-web）
 
-> 归档日期：2026-12-20（最近更新 2026-12-26）。以下任务均已实现并通过验收；当前未完成任务见 [../TASKS.md](../TASKS.md)，稳定契约见 [../前端开发任务与接口契约.md](../前端开发任务与接口契约.md)。
+> 归档日期：2026-12-20（最近更新 2026-12-28）。以下任务均已实现并通过验收；当前未完成任务见 [../TASKS.md](../TASKS.md)，稳定契约见 [../前端开发任务与接口契约.md](../前端开发任务与接口契约.md)。
 
 ## 1. 遗留修复
 
@@ -454,3 +454,14 @@
 - [x] **抽屉自动探测与联动**：`ToolboxJobCreateDrawer.vue` 仅对影像切片：工作目录模式在输入选择/移除/清空或切换回工作目录时自动调用探测接口，序号防竞态并静默失败兜底；平台数据集模式直接读取所选数据集的 `srid` / `crsName`；第 2 步展示状态提示（已识别 / 缺失高亮并聚焦原始坐标系字段、无地理定位补充配准提示 / 多幅不一致 / 格式不支持 / 读取失败）。
 - [x] **校验与确认页**：`needsManualSrid` 为真且未填 `sourceSrid` 时阻止继续并提示；第 4 步摘要展示自动识别或手动指定的原始坐标系。
 - **验证**：`vue-tsc --noEmit` 与 `vite build` 均通过；真实浏览器打开影像切片向导核验第 1 步输入选择、第 2 步 `sourceSrid` 控件与状态提示（本机控制面 `/files/inspect-crs` 当前返回 50000，前端按读取失败提示并允许手动指定）。
+
+## 20. v1.21 QGIS 风格矢量样式配置面板重构与 V12 目录表拆分兼容（2026-12-28）
+> 触发：下发 `docs/TASKS.md` v1.21 P0「QGIS 风格矢量样式配置面板重构」「开放 mvt / wfs 矢量样式编辑」与「目录表拆分兼容（V12）」待办；完成后已从活跃任务移除。本轮仅改前端，未改后端业务、地图服务与处理器。
+
+- [x] **样式类型与接口**：`src/types/domain.ts` 同步 v1.21 `GisStyleConfig`（`renderMode`、`point`、`line`、`polygon`、`label`、`categorized`、`graduated`、`raster` 与 `GisSymbolOverride`），保留 `LayerStyle` 别名；新增 `GisDatasetFieldStatsView`；`src/api/datasets.ts` 新增 `getDatasetFieldStats(id, { field, mode, classes, limit })` 调用 `GET /api/v1/admin/datasets/{id}/field-stats`。
+- [x] **样式归一与预设工具**：新增 `src/utils/gisStyle.ts`：默认/归一化（兼容旧版 6 个扁平字段回显、影像 `fillOpacity` 回退）、提交载荷生成与校验（对齐后端点符号/颜色/范围/字段名规则）、几何类型识别、5 套风格预设（浅色行政区 / 道路双线描边 / 水系蓝线 / 醒目兴趣点 / 高对比标注）、12 色分类色板、4 套分级色带（蓝渐变 / 绿黄红 / Viridis / 暖色）。
+- [x] **样式配置面板**：新增 `src/components/style/LayerStylePanel.vue` 与 `LayerStylePreview.vue`：顶部风格预设一键套用 + 实时 SVG 符号/图例预览卡片；单一符号按点/线/面智能分组并按数据集几何类型默认展开；分类渲染支持选择字段、一键分类（`/field-stats` distinct）、色板自动分配、图例名/颜色/取值可编辑、增删行与「其他」兜底；分级渲染支持数值字段、2–20 级、等间距/分位数、色带切换、自动分级（`/field-stats` range）、区间手动微调、增删区间与「其他」兜底；独立「文字标注」折叠区（启用、字段、字号、颜色/透明度、光晕、放置方式、偏移、防重叠、最小/最大显示层级）；imagery 图层仅显示不透明度与重采样方式（最近邻/双线性/兰索斯）；界面文案均为自然中文，不暴露内部字段名与技术术语。
+- [x] **开放 mvt / wfs 样式编辑**：`LayerEditorView.vue` 对 `mvt` / `wfs` 同样展示「样式配置」页签并随保存提交 `style`；旧样式回显、影像 WMS 与地质模型既有行为保留；样式版本标签文案改为「版本 vN」。
+- [x] **内置预览优先消费 styleJson**：`MapWorkbench.vue` 对 MVT / WFS 优先按 `styleJson` 渲染（单符号 / 分类 / 分级 / 文字标注 / 道路外轮廓 / 线型端点 / 透明度），缺省回退原主题色；样式变化就地替换样式函数不重建数据源/不重复拉取要素；`CesiumWorkbench.vue` 的 WFS 叠加同步读取 `styleJson`（按要素分类/分级配色、点线面基础样式、标注文本与透明度），样式/透明度变化就地重着色。
+- [x] **V12 目录表拆分兼容**：`src/api/folders.ts` 的 `updateFolder` / `deleteFolder` 支持可选 `scope?: FolderScope` 查询参数（`PATCH/DELETE /api/v1/admin/folders/{id}?scope=...`），兼容旧调用不传；`FolderTreePanel.vue` 重命名、移动、删除时直接透传当前 `props.scope`。
+- **验证**：`vue-tsc --noEmit` 退出码 0；`vite build` 通过（仅既有大 chunk 提示）；浏览器 mock 烟测 27/27（预设、几何分组自动展开、一键分类/自动分级、图例增删、文字标注、MVT/WFS 提交结构化 `style` 与旧版扁平字段、新页面 WFS 提交、影像仅光栅控件、默认 mock 零 console/pageerror）；OpenLayers 样式函数单测覆盖点/线/面、外轮廓、虚线、分类/分级与标注层级；目录 `scope` 查询参数与 `field-stats` 查询参数经浏览器请求 URL 核验。

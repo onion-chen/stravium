@@ -8,6 +8,7 @@ import type {
   DatasetStatus,
   GisDataset,
   GisDatasetDownloadUrlResponse,
+  GisDatasetFieldStatsView,
   PresignRequest,
   PresignResponse,
 } from '@/types/domain'
@@ -127,4 +128,27 @@ export function moveDatasets(
 
 export function deleteDataset(id: number): Promise<void> {
   return http.delete<void>(`/api/v1/admin/datasets/${id}`)
+}
+
+export interface DatasetFieldStatsQuery {
+  /** 字段名（必填） */
+  field: string
+  /** auto 默认 | distinct 唯一值 | range 数值区间 */
+  mode?: 'auto' | 'distinct' | 'range'
+  /** 分级数量 2–20，默认 5 */
+  classes?: number
+  /** 唯一值返回上限 1–100，默认 20 */
+  limit?: number
+}
+
+/** 获取已就绪矢量数据集的字段统计（分类唯一值 / 分级断点 / 最值等）。 */
+export function getDatasetFieldStats(
+  id: number,
+  params: DatasetFieldStatsQuery,
+  config?: AxiosRequestConfig,
+): Promise<GisDatasetFieldStatsView> {
+  return http.get<GisDatasetFieldStatsView>(`/api/v1/admin/datasets/${id}/field-stats`, {
+    ...config,
+    params: { ...config?.params, ...params },
+  })
 }

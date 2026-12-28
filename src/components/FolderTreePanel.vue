@@ -198,7 +198,7 @@ async function submitFolderName() {
       }
     } else if (nameTarget.value) {
       const targetId = nameTarget.value.id
-      await updateFolder(targetId, { name: trimmed })
+      await updateFolder(targetId, { name: trimmed }, props.scope)
       message.success('文件夹已重命名')
       nameModalShow.value = false
       emit('changed')
@@ -219,7 +219,7 @@ async function handleMoveConfirm(targetFolderId: number | null) {
   try {
     const payload: UpdateFolderRequest =
       targetFolderId === null ? { moveToRoot: true } : { parentId: targetFolderId }
-    await updateFolder(node.id, payload)
+    await updateFolder(node.id, payload, props.scope)
     message.success(
       targetFolderId === null ? '文件夹已移回最上层' : '文件夹已移动',
     )
@@ -243,7 +243,7 @@ function handleDeleteNode(node: GisFolderTreeNodeView) {
     positiveButtonProps: { type: 'error' },
     onPositiveClick: async () => {
       try {
-        await deleteFolder(node.id, { silentError: true })
+        await deleteFolder(node.id, { silentError: true }, props.scope)
         message.success('文件夹已删除')
         const next = new Set(collapsedIds.value)
         next.delete(node.id)

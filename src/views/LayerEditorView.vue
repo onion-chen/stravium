@@ -5,7 +5,6 @@ import {
   NAlert,
   NButton,
   NCard,
-  NColorPicker,
   NForm,
   NFormItem,
   NGrid,
@@ -17,7 +16,6 @@ import {
   NRadioButton,
   NRadioGroup,
   NSelect,
-  NSlider,
   NSpace,
   NSwitch,
   NTag,
@@ -39,6 +37,7 @@ import { createFolder, fetchFolderTree } from '@/api/folders'
 import { createLayer, getLayer, updateLayer } from '@/api/layers'
 import { listGeologySchemes } from '@/api/geology'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
+import LayerStylePanel from '@/components/style/LayerStylePanel.vue'
 import { ApiError } from '@/types/api'
 import type {
   BboxTuple,
@@ -52,7 +51,7 @@ import type {
 import type { GeologyScheme, GeologyStyleConfig } from '@/types/geology'
 import { message } from '@/utils/discrete'
 import { flattenFolderTree } from '@/utils/folders'
-import { copyText, extractMetaFields, parseBbox, toAbsoluteUrl } from '@/utils/format'
+import { copyText, parseBbox, toAbsoluteUrl } from '@/utils/format'
 import {
   buildServiceUrl,
   CATEGORY_LABELS,
@@ -75,6 +74,13 @@ import {
   recommendedPreviewEngine,
   type PreviewEngine,
 } from '@/utils/previewEngine'
+import {
+  createDefaultStyleConfig,
+  hasGisStylePayload,
+  resolveGisStyleConfig,
+  toGisStylePayload,
+  validateGisStyle,
+} from '@/utils/gisStyle'
 
 const CesiumWorkbench = defineAsyncComponent(() => import('@/components/CesiumWorkbench.vue'))
 const GeologyThreeWorkbench = defineAsyncComponent(
@@ -127,15 +133,6 @@ const submitStyle = ref(false)
 let suppressStyleWatch = false
 let suppressGeologyStyleWatch = false
 
-const DEFAULT_LAYER_STYLE = {
-  fillColor: '#3b82f6',
-  fillOpacity: 0.45,
-  strokeColor: '#1d4ed8',
-  strokeWidth: 1.5,
-  labelField: '',
-  labelColor: '#0f172a',
-}
-
 const form = reactive({
   name: '',
   slug: '',
@@ -148,7 +145,7 @@ const form = reactive({
   enabled: true,
   minZoom: 0,
   maxZoom: 18,
-  style: { ...DEFAULT_LAYER_STYLE },
+  style: createDefaultStyleConfig(),
   geologyStyle: {
     schemeId: null as number | null,
     displayMode: 'scheme' as GeologyStyleConfig['displayMode'],
@@ -158,8 +155,6 @@ const form = reactive({
 })
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,119}$/
-const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
-const LABEL_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 
 const rules: FormRules = {
   name: [
@@ -388,7 +383,24 @@ const serviceVersionOptions = computed(() => {
 
 const isWmsWmts = computed(() => form.serviceType === 'wms_wmts')
 const isGeology = computed(() => form.serviceType === 'geology_model')
-const hasStyleTab = computed(() => isWmsWmts.value || isGeology.value)
+const isVectorProtocol = computed(() => form.serviceType === 'mvt' || form.serviceType === 'wfs')
+const selectedDatasetCategory = computed(
+  () =>
+    selectedDatasetDetail.value?.category ??
+    readyDatasets.value.find((item) => item.id === form.datasetId)?.category ??
+    null,
+)
+const isRasterLayer = computed(
+  () => isWmsWmts.value && selectedDatasetCategory.value === 'imagery',
+)
+const hasStyleTab = computed(
+  () => isWmsWmts.value || isGeology.value || isVectorProtocol.value,
+)
+const stylePanelKind = computed(() => {
+  if (isGeology.value) return 'geology'
+  if (isWmsWmts.value) return 'wms'
+  return 'vector'
+})
 
 /** 当前图层（已保存）支持的预览引擎；未保存时允许全部三引擎手动切换。 */
 const supportedEngines = computed<PreviewEngine[]>(() =>
@@ -427,16 +439,6 @@ const selectedGeologyScheme = computed<GeologyScheme | null>(() => {
   return geologySchemes.value.find((item) => item.id === id) ?? null
 })
 
-const labelFieldOptions = computed(() => {
-  const fields = extractMetaFields(selectedDatasetDetail.value?.metaJson)
-  // 已回显的 labelField 即使不在当前数据集探测字段中，也保证下拉能展示该值
-  const restoredField = form.style.labelField.trim()
-  if (restoredField && !fields.includes(restoredField)) {
-    fields.push(restoredField)
-  }
-  return fields.map((f) => ({ label: f, value: f }))
-})
-
 const currentBbox = computed<BboxTuple | null>(() => {
   const ds = selectedDatasetDetail.value
   if (!ds) return null
@@ -470,7 +472,9 @@ const previewLayers = computed<WorkbenchLayerItem[]>(() => {
       styleVersion: savedLayer.value.styleVersion,
       styleJson: isGeology.value
         ? JSON.stringify(form.geologyStyle)
-        : savedLayer.value.styleJson,
+        : isWmsWmts.value || isVectorProtocol.value
+          ? JSON.stringify(toGisStylePayload(form.style))
+          : savedLayer.value.styleJson,
       supportedEngines: savedLayer.value.supportedEngines,
       visible: true,
       opacity: 1,
@@ -555,7 +559,7 @@ watch(
 watch(
   () => form.style,
   () => {
-    if (!suppressStyleWatch && isEdit.value && isWmsWmts.value) {
+    if (!suppressStyleWatch && isEdit.value && (isWmsWmts.value || isVectorProtocol.value)) {
       submitStyle.value = true
     }
   },
@@ -618,7 +622,7 @@ function regenerateSlug() {
 }
 
 function resetStyleDefaults() {
-  Object.assign(form.style, DEFAULT_LAYER_STYLE)
+  Object.assign(form.style, createDefaultStyleConfig())
 }
 
 function parseStyleJson(styleJson: string | null | undefined): Record<string, unknown> | null {
@@ -633,42 +637,16 @@ function parseStyleJson(styleJson: string | null | undefined): Record<string, un
 }
 
 /**
- * 解析后端 V2 返回的 styleJson 并回填受控样式表单。
- * 字段缺失/非法时保留默认值；返回是否至少回填了一个合法字段。
+ * 解析后端返回的样式 JSON 并回填受控样式表单。
+ * 兼容旧版 6 个扁平字段与新版分组建模；字段缺失/非法时保留默认值。
+ * 返回是否至少回填了一个可识别的样式字段。
  */
 function applySavedStyle(styleJson: string | null | undefined): boolean {
   resetStyleDefaults()
   const saved = parseStyleJson(styleJson)
-  if (!saved) return false
-  let restored = false
-  if (typeof saved.fillColor === 'string' && HEX_COLOR_RE.test(saved.fillColor)) {
-    form.style.fillColor = saved.fillColor
-    restored = true
-  }
-  if (typeof saved.fillOpacity === 'number' && Number.isFinite(saved.fillOpacity)) {
-    form.style.fillOpacity = Math.min(1, Math.max(0, saved.fillOpacity))
-    restored = true
-  }
-  if (typeof saved.strokeColor === 'string' && HEX_COLOR_RE.test(saved.strokeColor)) {
-    form.style.strokeColor = saved.strokeColor
-    restored = true
-  }
-  if (typeof saved.strokeWidth === 'number' && Number.isFinite(saved.strokeWidth)) {
-    form.style.strokeWidth = Math.min(20, Math.max(0, saved.strokeWidth))
-    restored = true
-  }
-  if (
-    typeof saved.labelField === 'string' &&
-    (saved.labelField === '' || LABEL_FIELD_RE.test(saved.labelField))
-  ) {
-    form.style.labelField = saved.labelField
-    restored = true
-  }
-  if (typeof saved.labelColor === 'string' && HEX_COLOR_RE.test(saved.labelColor)) {
-    form.style.labelColor = saved.labelColor
-    restored = true
-  }
-  return restored
+  if (!hasGisStylePayload(saved)) return false
+  Object.assign(form.style, resolveGisStyleConfig(saved))
+  return true
 }
 
 function resetGeologyStyleDefaults() {
@@ -834,20 +812,7 @@ async function loadLayer() {
 }
 
 function validateStyleFields(): string | null {
-  if (!HEX_COLOR_RE.test(form.style.fillColor)) {
-    return '填充颜色 fillColor 必须为 #RGB 或 #RRGGBB 格式'
-  }
-  if (!HEX_COLOR_RE.test(form.style.strokeColor)) {
-    return '描边颜色 strokeColor 必须为 #RGB 或 #RRGGBB 格式'
-  }
-  if (!HEX_COLOR_RE.test(form.style.labelColor)) {
-    return '标注颜色 labelColor 必须为 #RGB 或 #RRGGBB 格式'
-  }
-  const lf = form.style.labelField.trim()
-  if (lf && !LABEL_FIELD_RE.test(lf)) {
-    return '标注字段 labelField 须以字母或下划线开头，仅含字母、数字与下划线（≤64位）'
-  }
-  return null
+  return validateGisStyle(form.style, isRasterLayer.value)
 }
 
 function validateGeologyStyleFields(): string | null {
@@ -905,7 +870,8 @@ async function handleSave() {
     return
   }
 
-  const shouldSendStyle = isWmsWmts.value && (!isEdit.value || submitStyle.value)
+  const shouldSendStyle =
+    (isWmsWmts.value || isVectorProtocol.value) && (!isEdit.value || submitStyle.value)
   if (shouldSendStyle) {
     const styleErr = validateStyleFields()
     if (styleErr) {
@@ -939,14 +905,7 @@ async function handleSave() {
     }
 
     if (shouldSendStyle) {
-      payload.style = {
-        fillColor: form.style.fillColor,
-        fillOpacity: form.style.fillOpacity,
-        strokeColor: form.style.strokeColor,
-        strokeWidth: form.style.strokeWidth,
-        labelField: form.style.labelField.trim() || undefined,
-        labelColor: form.style.labelColor,
-      }
+      payload.style = toGisStylePayload(form.style)
     }
     if (shouldSendGeologyStyle) {
       payload.geologyStyle = {
@@ -1043,7 +1002,7 @@ onMounted(async () => {
             {{ isEdit ? `编辑图层 · ${form.name || layerId}` : '新建图层' }}
           </h2>
           <NTag v-if="savedLayer" type="info" size="small" :bordered="false" class="font-mono-code">
-            styleVersion: v{{ savedLayer.styleVersion }}
+            版本 v{{ savedLayer.styleVersion }}
           </NTag>
           <NTag v-if="savedLayer" type="success" size="small" :bordered="false" class="font-mono-code">
             {{ formatServiceVersionLabel(savedLayer.serviceType, savedLayer.serviceVersion) }}
@@ -1107,7 +1066,9 @@ onMounted(async () => {
                 {{
                   isGeology
                     ? '配色方案 · 纯色/纹理 · 垂直夸张'
-                    : 'Mapnik 受控样式 · 填充 / 描边 / 标注'
+                    : isRasterLayer
+                      ? '影像不透明度 · 重采样方式'
+                      : '点线面符号 · 分类分级 · 文字标注'
                 }}
               </span>
             </button>
@@ -1240,7 +1201,7 @@ onMounted(async () => {
             </div>
           </Transition>
 
-          <!-- ② 样式配置：WMS/WMTS 为 Mapnik 受控样式；geology_model 为地质样式 -->
+          <!-- ② 样式配置：矢量 / 影像 WMS 与 MVT/WFS 使用统一矢量样式面板；geology_model 为地质样式 -->
           <Transition name="gis-tab-fade">
             <div
               v-if="hasStyleTab && activeSection === 'style'"
@@ -1249,95 +1210,46 @@ onMounted(async () => {
               aria-labelledby="layer-tab-style"
               class="layer-panel"
               data-section-panel="style"
-              :data-style-kind="isGeology ? 'geology' : 'wms'"
+              :data-style-kind="stylePanelKind"
             >
-            <template v-if="isWmsWmts">
-            <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
-                  Mapnik 受控样式 // Style
+            <template v-if="isWmsWmts || isVectorProtocol">
+              <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
+                    {{ isRasterLayer ? '影像样式' : '矢量样式' }}
+                  </div>
+                  <p class="layer-panel-intro layer-panel-intro--tight">
+                    {{
+                      isRasterLayer
+                        ? '按需调整影像透明度和重采样方式；未修改时保持默认值即可。'
+                        : '可套用风格模板，或按点、线、面分别设置符号与文字标注；修改后点击保存生效。'
+                    }}
+                  </p>
                 </div>
-                <p class="layer-panel-intro layer-panel-intro--tight">
-                  按需调整填充、描边与标注；未修改时保持默认值即可。
-                </p>
+                <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
+                  <span>更新图层样式</span>
+                  <NSwitch v-model:value="submitStyle" size="small" />
+                </div>
               </div>
-              <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
-                <span>更新图层样式</span>
-                <NSwitch v-model:value="submitStyle" size="small" />
+
+              <div v-if="isEdit" class="layer-style-hint">
+                <template v-if="styleRestoredFromServer">
+                  已加载上次保存的样式，修改后点击保存即可更新。
+                </template>
+                <template v-else>
+                  当前为默认样式，修改后点击保存即可应用。
+                </template>
               </div>
-            </div>
 
-            <div v-if="isEdit" class="layer-style-hint">
-              <template v-if="styleRestoredFromServer">
-                已加载上次保存的样式，修改后点击保存即可更新。
-              </template>
-              <template v-else>
-                当前为默认样式，修改后点击保存即可应用。
-              </template>
-            </div>
+              <LayerStylePanel
+                :config="form.style"
+                :dataset="selectedDatasetDetail"
+                :raster="isRasterLayer"
+              />
 
-            <NGrid :cols="2" :x-gap="12">
-              <NGridItem>
-                <NFormItem label="填充颜色 fillColor">
-                  <NColorPicker v-model:value="form.style.fillColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`填充透明度 fillOpacity (${form.style.fillOpacity.toFixed(2)})`">
-                  <NSlider v-model:value="form.style.fillOpacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-            </NGrid>
-
-            <NGrid :cols="2" :x-gap="12">
-              <NGridItem>
-                <NFormItem label="描边颜色 strokeColor">
-                  <NColorPicker v-model:value="form.style.strokeColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="描边宽度 strokeWidth (0–20)">
-                  <NInputNumber
-                    v-model:value="form.style.strokeWidth"
-                    :min="0"
-                    :max="20"
-                    :step="0.5"
-                    class="w-full"
-                  />
-                </NFormItem>
-              </NGridItem>
-            </NGrid>
-
-            <NGrid :cols="2" :x-gap="12">
-              <NGridItem>
-                <NFormItem label="标注字段 labelField">
-                  <NSelect
-                    v-if="labelFieldOptions.length > 0"
-                    v-model:value="form.style.labelField"
-                    clearable
-                    filterable
-                    tag
-                    placeholder="选择或输入字段名"
-                    :options="labelFieldOptions"
-                  />
-                  <NInput
-                    v-else
-                    v-model:value="form.style.labelField"
-                    clearable
-                    placeholder="例如：name"
-                  />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="标注颜色 labelColor">
-                  <NColorPicker v-model:value="form.style.labelColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-            </NGrid>
-
-            <div class="text-xs text-slate-400 leading-relaxed">
-              保存样式后，右侧预览地图会自动刷新显示最新效果。
-            </div>
+              <div class="mt-2 text-xs leading-relaxed text-slate-400">
+                保存样式后，右侧预览地图会自动刷新显示最新效果。
+              </div>
             </template>
 
             <template v-else-if="isGeology">
@@ -1434,7 +1346,7 @@ onMounted(async () => {
             <div v-if="!hasStyleTab" class="layer-style-off" data-style-off-note>
               <NIcon size="14" class="mt-0.5 shrink-0 text-cyan-400/90"><InformationCircleOutline /></NIcon>
               <span>
-                当前服务类型为「{{ SERVICE_TYPE_LABELS[form.serviceType] }}」，无需设置 Mapnik 样式；保存后将直接按所选协议版本发布。
+                当前服务类型为「{{ SERVICE_TYPE_LABELS[form.serviceType] }}」，无需在此设置样式；保存后将直接按所选协议版本发布。
               </span>
             </div>
           </Transition>

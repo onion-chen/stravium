@@ -37,14 +37,57 @@ export function createFolder(payload: CreateFolderRequest): Promise<GisFolderVie
   return http.post<GisFolderView>('/api/v1/admin/folders', payload)
 }
 
-export function updateFolder(id: number, payload: UpdateFolderRequest): Promise<GisFolderView> {
-  return http.patch<GisFolderView>(`/api/v1/admin/folders/${id}`, payload)
+/**
+ * 更新文件夹（重命名 / 移动）。
+ * `scope` 可选：调用方已知作用域时直接透传为查询参数，不传仍兼容旧控制面。
+ */
+export function updateFolder(
+  id: number,
+  payload: UpdateFolderRequest,
+  scope?: FolderScope,
+  config?: AxiosRequestConfig,
+): Promise<GisFolderView> {
+  const params = scope ? { ...(config?.params as Record<string, unknown> | undefined), scope } : config?.params
+  return http.patch<GisFolderView>(`/api/v1/admin/folders/${id}`, payload, {
+    ...config,
+    ...(params ? { params } : {}),
+  })
 }
 
 /**
  * 删除空文件夹。
  * 非空目录由后端返回 `40901`；调用方可通过 config.silentError 关闭默认 toast 后自行展示后端提示。
+ * `scope` 可选：调用方已知作用域时直接透传为查询参数，不传仍兼容旧控制面。
  */
-export function deleteFolder(id: number, config?: AxiosRequestConfig): Promise<void> {
-  return http.delete<void>(`/api/v1/admin/folders/${id}`, config)
+export function deleteFolder(
+  id: number,
+  config?: AxiosRequestConfig,
+  scope?: FolderScope,
+): Promise<void>
+export function deleteFolder(
+  id: number,
+  scope: FolderScope,
+  config?: AxiosRequestConfig,
+): Promise<void>
+export function deleteFolder(
+  id: number,
+  arg1?: AxiosRequestConfig | FolderScope,
+  arg2?: FolderScope | AxiosRequestConfig,
+): Promise<void> {
+  let resolvedConfig: AxiosRequestConfig | undefined
+  let resolvedScope: FolderScope | undefined
+  if (typeof arg1 === 'string') {
+    resolvedScope = arg1
+    resolvedConfig = typeof arg2 === 'object' && arg2 !== null ? (arg2 as AxiosRequestConfig) : undefined
+  } else {
+    resolvedConfig = arg1
+    resolvedScope = typeof arg2 === 'string' ? arg2 : undefined
+  }
+  const params = resolvedScope
+    ? { ...(resolvedConfig?.params as Record<string, unknown> | undefined), scope: resolvedScope }
+    : resolvedConfig?.params
+  return http.delete<void>(`/api/v1/admin/folders/${id}`, {
+    ...resolvedConfig,
+    ...(params ? { params } : {}),
+  })
 }
