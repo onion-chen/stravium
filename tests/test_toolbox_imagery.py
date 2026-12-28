@@ -122,12 +122,15 @@ def _write_image_tif(
     path: Path,
     image: Image.Image,
     *,
-    bounds: tuple[float, float, float, float] = _BBOX,
+    bounds: tuple[float, float, float, float] | None = _BBOX,
     epsg: int | None = 4326,
     nodata: float | None = None,
     extra_args: list[str] | None = None,
 ) -> Path:
-    """把 Pillow 图像写成带地理参考的 GeoTIFF（``bounds=(west,south,east,north)``）。"""
+    """把 Pillow 图像写成带地理参考的 GeoTIFF（``bounds=(west,south,east,north)``）。
+
+    ``bounds=None`` 不写 geoTransform；``epsg=None`` 不写 CRS（可用于构造缺坐标系影像）。
+    """
 
     path.parent.mkdir(parents=True, exist_ok=True)
     png = path.with_suffix(".png")
@@ -135,6 +138,7 @@ def _write_image_tif(
     args = ["gdal_translate", "-q", "-of", "GTiff"]
     if epsg is not None:
         args += ["-a_srs", f"EPSG:{epsg}"]
+    if bounds is not None:
         args += [
             "-a_ullr",
             str(bounds[0]),
@@ -167,6 +171,7 @@ def _write_rgb_tif(
     height: int = 64,
     color: tuple[int, int, int] = (200, 100, 50),
     array: np.ndarray | None = None,
+    epsg: int | None = 4326,
     nodata: float | None = None,
     extra_args: list[str] | None = None,
 ) -> Path:
@@ -174,7 +179,13 @@ def _write_rgb_tif(
         array = _rgb_array(width, height, color)
     image = Image.fromarray(array, "RGB")
     return _write_image_tif(
-        bin_dir, path, image, bounds=bounds, nodata=nodata, extra_args=extra_args
+        bin_dir,
+        path,
+        image,
+        bounds=bounds,
+        epsg=epsg,
+        nodata=nodata,
+        extra_args=extra_args,
     )
 
 
@@ -1324,7 +1335,9 @@ def test_unreadable_or_ungeoreferenced_raster_is_rejected(
             _params(data_dir, "outputs/imagery/broken", ["inputs/broken.tif"], operation="tile"),
         )
 
-    _write_image_tif(gdal_bin_dir, inputs / "nocrs.tif", Image.new("RGB", (8, 8)), epsg=None)
+    _write_image_tif(
+        gdal_bin_dir, inputs / "nocrs.tif", Image.new("RGB", (8, 8)), bounds=None, epsg=None
+    )
     with pytest.raises(HandlerError, match="缺少 CRS"):
         _run(
             settings,

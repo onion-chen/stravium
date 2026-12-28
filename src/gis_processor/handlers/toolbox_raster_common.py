@@ -128,6 +128,7 @@ def probe_raster(
     label: str = "栅格",
     require_crs: bool = True,
     require_bbox: bool = True,
+    require_geotransform: bool = True,
 ) -> RasterProbe:
     """经 ``gdalinfo -json`` 探测栅格并校验 CRS/地理变换/WGS84 范围。
 
@@ -189,11 +190,12 @@ def probe_raster(
         if len(parsed) == 6:
             geo_transform = (parsed[0], parsed[1], parsed[2], parsed[3], parsed[4], parsed[5])
     if geo_transform is None:
-        raise HandlerError(
-            f"{label}缺少有效的地理变换参数（geoTransform），无法确定地理参考；"
-            "请提供带地理参考的栅格（如 GeoTIFF）"
-        )
-    if (
+        if require_geotransform:
+            raise HandlerError(
+                f"{label}缺少有效的地理变换参数（geoTransform），无法确定地理参考；"
+                "请提供带地理参考的栅格（如 GeoTIFF）"
+            )
+    elif (
         math.hypot(geo_transform[1], geo_transform[4]) <= 0.0
         or math.hypot(geo_transform[2], geo_transform[5]) <= 0.0
     ):

@@ -65,6 +65,8 @@ RESAMPLINGS: tuple[str, ...] = ("nearest", "bilinear", "cubic", "average")
 TILE_FORMATS: tuple[str, ...] = ("png", "webp", "jpg")
 TILE_PACKAGES: tuple[str, ...] = ("directory", "mbtiles", "zip")
 TILE_SRIDS: tuple[int, ...] = (3857, 4326)
+MIN_SOURCE_SRID = 2000
+MAX_SOURCE_SRID = 100000
 RASTER_OUTPUT_FORMATS: tuple[str, ...] = ("geotiff", "cog")
 _FORMAT_ALIASES = {"jpeg": "jpg", "tif": "geotiff", "tiff": "geotiff"}
 _RESAMPLING_ALIASES = {"near": "nearest"}
@@ -94,6 +96,7 @@ class ImageryTileParams:
     tile_srid: int = 3857
     nodata_color: str = ""
     nodata_tolerance: int = 5
+    source_srid: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +174,38 @@ def _parse_tile_srid(raw: Mapping[str, Any]) -> int:
     return number
 
 
+def _parse_source_srid(raw: Mapping[str, Any]) -> int | None:
+    """解析可选 ``sourceSrid``（2000..100000，接受 int 或 ``EPSG:xxxx`` 字符串）。"""
+
+    value = _lookup_param(raw, "sourceSrid", "source_srid")
+    if value is _MISSING or value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    invalid_message = (
+        f"参数 sourceSrid 必须是 {MIN_SOURCE_SRID}..{MAX_SOURCE_SRID} 的 EPSG 编码"
+        f'（如 4547 或 "EPSG:4547"），收到 {value!r}'
+    )
+    if isinstance(value, bool):
+        raise HandlerError(invalid_message)
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float) and value.is_integer():
+        number = int(value)
+    elif isinstance(value, str):
+        upper = value.strip().upper()
+        if upper.startswith("EPSG:"):
+            upper = upper[5:].strip()
+        if not _INT_TEXT_RE.fullmatch(upper):
+            raise HandlerError(invalid_message)
+        number = int(upper)
+    else:
+        raise HandlerError(invalid_message)
+    if not MIN_SOURCE_SRID <= number <= MAX_SOURCE_SRID:
+        raise HandlerError(invalid_message)
+    return number
+
+
 def _parse_nodata_color(raw: Mapping[str, Any]) -> str:
     """解析 ``nodataColor``（#RRGGBB，规范为大写；缺失/空白表示不启用）。"""
 
@@ -198,6 +233,7 @@ def parse_imagery_tile_params(params: Any) -> ImageryTileParams:
     if min_zoom > max_zoom:
         raise HandlerError(f"参数非法: minZoom={min_zoom} 不能大于 maxZoom={max_zoom}")
     tile_srid = _parse_tile_srid(raw)
+    source_srid = _parse_source_srid(raw)
     nodata_color = _parse_nodata_color(raw)
     nodata_tolerance = parse_int(raw, "nodataTolerance", 5, minimum=0, maximum=50)
     return ImageryTileParams(
@@ -211,6 +247,7 @@ def parse_imagery_tile_params(params: Any) -> ImageryTileParams:
         tile_srid=tile_srid,
         nodata_color=nodata_color,
         nodata_tolerance=nodata_tolerance,
+        source_srid=source_srid,
     )
 
 
@@ -361,6 +398,7 @@ class ToolboxImageryTilesHandler(JobHandler):
             tile_srid=params.tile_srid,
             nodata_color=params.nodata_color,
             nodata_tolerance=params.nodata_tolerance,
+            source_srid=params.source_srid,
         )
         return ToolboxImageryProcessHandler()._run_tile(ctx, tb, legacy, files, warnings)
 

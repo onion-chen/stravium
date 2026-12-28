@@ -22,6 +22,9 @@
 * ``nodataColor``（``#RRGGBB``，空串表示不启用）与 ``nodataTolerance``（0..50，默认 5）：
   启用时在 8-bit RGB/RGBA 切片源上调用 ``nearblack -setalpha`` 把与边界连通的近似目标色
   转为透明；JPG 不支持透明，透明区域按黑色合成并写 warning；
+* ``sourceSrid``（可选，2000..100000）：仅当输入影像缺 CRS 或需显式覆盖其自带 CRS 时，
+  用 ``gdal_translate -of VRT -a_srs EPSG:<sourceSrid>`` 在 scratch 下生成带坐标系的临时 VRT
+  再参与合并与切片（不修改源文件，不传 ``/vsi*``）；缺 CRS 且未传入时明确报错；
 * 多幅输入时先用 ``gdalbuildvrt -overwrite`` 合并为临时 VRT 再统一切片（单幅直接处理）。
 
 处理流程：
@@ -144,6 +147,7 @@ class ImageryParams:
     tile_srid: int = 3857
     nodata_color: str = ""
     nodata_tolerance: int = 5
+    source_srid: int | None = None
 
 
 def _first_param(params: Mapping[str, Any], *names: str) -> Any:
@@ -1002,6 +1006,117 @@ def _generate_tiles_gdal2tiles(
 # ----------------------------------------------------------------------
 
 
+def _inspect_tile_inputs(
+    ctx: JobContext,
+    files: Sequence[Path],
+) -> list[RasterProbe]:
+    """逐幅探测切片输入影像（允许缺 CRS / geoTransform，由后续步骤按参数校验）。"""
+
+    probes: list[RasterProbe] = []
+    for path in files:
+        ctx.check_cancelled()
+        probes.append(
+            probe_raster(
+                ctx,
+                path,
+                label="影像栅格",
+                require_crs=False,
+                require_bbox=False,
+                require_geotransform=False,
+            )
+        )
+    return probes
+
+
+def _apply_source_srid_vrt(
+    ctx: JobContext,
+    source: Path,
+    *,
+    index: int,
+    source_srid: int,
+    work_dir: Path,
+) -> Path:
+    """用 ``gdal_translate -of VRT -a_srs`` 生成带坐标系的临时 VRT（不修改源文件）。"""
+
+    vrt_path = work_dir / f"source_srid_{index}.vrt"
+    if vrt_path.exists():
+        vrt_path.unlink()
+    command = [
+        "gdal_translate",
+        "-q",
+        "-of",
+        "VRT",
+        "-a_srs",
+        f"EPSG:{source_srid}",
+        str(source),
+        str(vrt_path),
+    ]
+    try:
+        ctx.run_gdal(command, extra_env=GDAL_ENV)
+    except (GdalCommandError, GdalNotFoundError) as exc:
+        raise HandlerError(
+            f"为输入影像 {source.name} 补齐坐标系（sourceSrid=EPSG:{source_srid}）失败: {exc}"
+        ) from exc
+    if not vrt_path.is_file() or vrt_path.stat().st_size <= 0:
+        raise HandlerError(
+            f"为输入影像 {source.name} 生成带坐标系的临时 VRT 失败（未写出有效文件）"
+        )
+    return vrt_path
+
+
+def _prepare_tile_sources(
+    ctx: JobContext,
+    files: Sequence[Path],
+    probes: Sequence[RasterProbe],
+    *,
+    source_srid: int | None,
+    work_dir: Path,
+    warnings: list[str],
+) -> tuple[list[Path], bool]:
+    """按需为缺 CRS/需覆盖 CRS 的输入生成临时 VRT，返回（输入路径列表, 是否覆盖）。"""
+
+    prepared: list[Path] = []
+    overridden = False
+    for index, (path, info) in enumerate(zip(files, probes, strict=True)):
+        missing_crs = not info.has_crs
+        if missing_crs and source_srid is None:
+            raise HandlerError(
+                f"输入影像 {path.name} 缺少 CRS（坐标参考系）定义，无法切片；"
+                "请通过 sourceSrid 手动指定原始坐标系（EPSG 编码，如 4547 或 EPSG:4547）"
+            )
+        if info.geo_transform is None:
+            raise HandlerError(
+                f"输入影像 {path.name} 缺少有效的地理变换参数"
+                "（geoTransform，即无地理定位），无法确定地理坐标；"
+                "即使指定 sourceSrid 也需先完成地理配准（如为 GeoTIFF 写入 GeoTransform）"
+            )
+        needs_override = source_srid is not None and info.has_crs and info.srid != source_srid
+        if not missing_crs and not needs_override:
+            prepared.append(path)
+            continue
+        assert source_srid is not None
+        vrt_path = _apply_source_srid_vrt(
+            ctx,
+            path,
+            index=index,
+            source_srid=source_srid,
+            work_dir=work_dir,
+        )
+        if missing_crs:
+            warnings.append(
+                f"输入影像 {path.name} 缺少 CRS，已按 sourceSrid=EPSG:{source_srid} 补齐坐标系"
+            )
+        else:
+            detected = "未知 CRS" if info.srid is None else f"EPSG:{info.srid}"
+            warnings.append(
+                f"已按 sourceSrid=EPSG:{source_srid} 解释输入影像 {path.name} 的坐标系"
+                f"（忽略其自带 CRS: {detected}）"
+            )
+        prepared.append(vrt_path)
+        overridden = True
+    return prepared, overridden
+
+
 def _prepare_tile_input(ctx: JobContext, files: Sequence[Path], work_dir: Path) -> Path:
     """返回切片输入：单幅直接使用原文件；多幅先 ``gdalbuildvrt`` 合并为临时 VRT。
 
@@ -1189,10 +1304,21 @@ class ToolboxImageryProcessHandler(JobHandler):
         ctx.check_cancelled()
 
         merged = len(files) > 1
-        source_path = _prepare_tile_input(ctx, files, work_dir)
+        input_probes = _inspect_tile_inputs(ctx, files)
+        source_crs_detected = all(item.has_crs for item in input_probes)
+        prepared_files, source_srid_overridden = _prepare_tile_sources(
+            ctx,
+            files,
+            input_probes,
+            source_srid=params.source_srid,
+            work_dir=work_dir,
+            warnings=warnings,
+        )
+        source_path = _prepare_tile_input(ctx, prepared_files, work_dir)
         ctx.report_progress(8)
         probe = probe_raster(ctx, source_path, label="影像栅格")
         warnings.extend(probe.warnings)
+        effective_source_srid = params.source_srid if source_srid_overridden else probe.srid
         bbox = probe.bbox
         assert bbox is not None  # probe_raster 已校验
         ctx.report_progress(12)
@@ -1360,7 +1486,9 @@ class ToolboxImageryProcessHandler(JobHandler):
             "gdal2tilesAvailable": tool is not None,
             "gdal2tilesTileCount": gdal2tiles_tiles,
             "fallbackTileCount": fallback_tiles,
-            "sourceSrid": probe.srid,
+            "sourceSrid": effective_source_srid,
+            "sourceCrsDetected": source_crs_detected,
+            "sourceSridOverridden": source_srid_overridden,
             "srid": tile_srid,
             "bbox": [float(value) for value in bbox],
             "nodataColor": nodata_color,
@@ -1405,7 +1533,9 @@ class ToolboxImageryProcessHandler(JobHandler):
                 ),
                 "resampling": params.resampling,
                 "engine": engine,
-                "sourceSrid": "" if probe.srid is None else str(probe.srid),
+                "sourceSrid": "" if effective_source_srid is None else str(effective_source_srid),
+                "sourceCrsDetected": "true" if source_crs_detected else "false",
+                "sourceSridOverridden": "true" if source_srid_overridden else "false",
             }
             stats = write_mbtiles_from_tiles(
                 tile_root,

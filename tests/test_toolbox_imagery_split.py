@@ -46,6 +46,8 @@ from gis_processor.handlers.toolbox_imagery import (
 from gis_processor.models import Job
 
 _BBOX = (116.0, 39.0, 117.0, 40.0)
+# EPSG:4547（CGCS2000 / 3-degree Gauss-Kruger CM 114E）投影坐标范围（约 114.0E, 27.1N）。
+_PROJECTED_4547_BOUNDS = (500000.0, 3000000.0, 532000.0, 3032000.0)
 _TILE_RE = re.compile(r"^\d+/\d+/\d+\.(?:png|webp|jpg)$")
 
 
@@ -201,6 +203,19 @@ def test_parse_imagery_tile_params_accepts_v113_fields() -> None:
     assert snake.nodata_tolerance == 7
 
 
+def test_parse_imagery_tile_params_accepts_source_srid() -> None:
+    assert parse_imagery_tile_params({}).source_srid is None
+    assert parse_imagery_tile_params({"sourceSrid": None}).source_srid is None
+    for blank in ("", "   "):
+        assert parse_imagery_tile_params({"sourceSrid": blank}).source_srid is None
+    assert parse_imagery_tile_params({"sourceSrid": 4547}).source_srid == 4547
+    assert parse_imagery_tile_params({"sourceSrid": "4547"}).source_srid == 4547
+    assert parse_imagery_tile_params({"sourceSrid": "EPSG:4547"}).source_srid == 4547
+    assert parse_imagery_tile_params({"sourceSrid": "epsg: 4547"}).source_srid == 4547
+    assert parse_imagery_tile_params({"source_srid": 2000}).source_srid == 2000
+    assert parse_imagery_tile_params({"source_srid": 100000}).source_srid == 100000
+
+
 @pytest.mark.parametrize(
     ("parser", "raw", "keyword"),
     [
@@ -223,6 +238,12 @@ def test_parse_imagery_tile_params_accepts_v113_fields() -> None:
         (parse_imagery_tile_params, {"nodataTolerance": 51}, "nodataTolerance"),
         (parse_imagery_tile_params, {"nodataTolerance": "x"}, "nodataTolerance"),
         (parse_imagery_tile_params, {"nodataTolerance": True}, "nodataTolerance"),
+        (parse_imagery_tile_params, {"sourceSrid": 1999}, "sourceSrid"),
+        (parse_imagery_tile_params, {"sourceSrid": 100001}, "sourceSrid"),
+        (parse_imagery_tile_params, {"sourceSrid": "abc"}, "sourceSrid"),
+        (parse_imagery_tile_params, {"sourceSrid": "EPSG:abc"}, "sourceSrid"),
+        (parse_imagery_tile_params, {"sourceSrid": True}, "sourceSrid"),
+        (parse_imagery_tile_params, {"sourceSrid": 4547.5}, "sourceSrid"),
         (parse_imagery_mosaic_params, {"outputFormat": "png"}, "outputFormat"),
         (parse_imagery_mosaic_params, {"nodata": "nan"}, "nodata"),
         (parse_imagery_clip_params, {}, "clipGeoJsonPath"),
@@ -284,6 +305,9 @@ def test_imagery_tiles_directory_uses_new_tool_identity(
     assert summary["nodataApplied"] is False
     assert summary["nodataColor"] == ""
     assert summary["nodataTolerance"] == 5
+    assert summary["sourceSrid"] == 4326
+    assert summary["sourceCrsDetected"] is True
+    assert summary["sourceSridOverridden"] is False
     assert result["result"]["tileSrid"] == 3857
     assert result["meta"]["tileSrid"] == 3857
 
@@ -383,6 +407,233 @@ def test_imagery_tiles_merges_multiple_inputs_before_slicing(
     assert seen_left, "合并切片结果应保留左侧影像颜色 (210, 120, 60)"
     assert seen_right, "合并切片结果应保留右侧影像颜色 (80, 160, 220)"
     assert {421, 422} <= opaque_columns
+
+
+def test_imagery_tiles_missing_crs_without_source_srid_is_rejected(
+    gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "nocrs.tif",
+        bounds=_PROJECTED_4547_BOUNDS,
+        epsg=None,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_nocrs",
+        ["inputs/nocrs.tif"],
+        minZoom=6,
+        maxZoom=6,
+    )
+    with pytest.raises(HandlerError, match="缺少 CRS") as excinfo:
+        _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    assert "sourceSrid" in str(excinfo.value)
+
+
+def test_imagery_tiles_missing_geotransform_is_rejected_even_with_source_srid(
+    gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "nogt.tif",
+        bounds=None,
+        epsg=None,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_nogt",
+        ["inputs/nogt.tif"],
+        minZoom=6,
+        maxZoom=6,
+        sourceSrid=4547,
+    )
+    with pytest.raises(HandlerError, match="地理配准") as excinfo:
+        _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    assert "geoTransform" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("tile_srid", [3857, 4326])
+def test_imagery_tiles_missing_crs_uses_source_srid(
+    gdal_bin_dir: Path,
+    tmp_path: Path,
+    tile_srid: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(imagery_module, "resolve_optional_tool", lambda ctx, name: None)
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    source = _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "nocrs_4547.tif",
+        bounds=_PROJECTED_4547_BOUNDS,
+        epsg=None,
+        color=(210, 120, 60),
+    )
+    original_bytes = source.read_bytes()
+    params = _params(
+        data_dir,
+        f"outputs/imagery/tiles_source_srid_{tile_srid}",
+        ["inputs/nocrs_4547.tif"],
+        minZoom=6,
+        maxZoom=6,
+        format="png",
+        outputPackage="directory",
+        tileSrid=tile_srid,
+        sourceSrid=4547,
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    summary = result["result"]["summary"]
+    assert summary["sourceSrid"] == 4547
+    assert summary["sourceCrsDetected"] is False
+    assert summary["sourceSridOverridden"] is True
+    assert summary["tileSrid"] == tile_srid
+    assert summary["projection"] == f"EPSG:{tile_srid}"
+    assert result["result"]["tileSrid"] == tile_srid
+    assert result["result"]["srid"] == tile_srid
+    tile_files = [name for name in result["files"] if _TILE_RE.match(name)]
+    assert tile_files and len(tile_files) == summary["tileCount"]
+    warnings = result["result"]["warnings"]
+    assert any("缺少 CRS" in item and "4547" in item for item in warnings), warnings
+    # 源文件不得被改写（仅在 scratch 下生成临时 VRT）。
+    assert source.read_bytes() == original_bytes
+    bbox = result["result"]["bbox"]
+    assert 113.5 < bbox[0] < bbox[2] < 114.5
+    assert 26.0 < bbox[1] < bbox[3] < 28.0
+
+
+def test_imagery_tiles_source_srid_overrides_detected_crs(
+    gdal_bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imagery_module, "resolve_optional_tool", lambda ctx, name: None)
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "wrong_crs.tif",
+        bounds=_PROJECTED_4547_BOUNDS,
+        epsg=4326,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_override_source_srid",
+        ["inputs/wrong_crs.tif"],
+        minZoom=6,
+        maxZoom=6,
+        format="png",
+        outputPackage="directory",
+        tileSrid=3857,
+        sourceSrid=4547,
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    summary = result["result"]["summary"]
+    assert summary["sourceSrid"] == 4547
+    assert summary["sourceCrsDetected"] is True
+    assert summary["sourceSridOverridden"] is True
+    warnings = result["result"]["warnings"]
+    assert any("EPSG:4326" in item and "4547" in item for item in warnings), warnings
+    bbox = result["result"]["bbox"]
+    assert 113.5 < bbox[0] < bbox[2] < 114.5
+    assert 26.0 < bbox[1] < bbox[3] < 28.0
+
+
+def test_imagery_tiles_source_srid_mbtiles_metadata_consistent(
+    gdal_bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imagery_module, "resolve_optional_tool", lambda ctx, name: None)
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "nocrs_4547.tif",
+        bounds=_PROJECTED_4547_BOUNDS,
+        epsg=None,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_source_srid_mb",
+        ["inputs/nocrs_4547.tif"],
+        minZoom=6,
+        maxZoom=6,
+        format="png",
+        outputPackage="mbtiles",
+        tileSrid=4326,
+        sourceSrid="EPSG:4547",
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    summary = result["result"]["summary"]
+    connection = sqlite3.connect(result["output_dir"] / "tiles.mbtiles")
+    try:
+        metadata = dict(connection.execute("SELECT name, value FROM metadata").fetchall())
+    finally:
+        connection.close()
+    assert summary["sourceSrid"] == 4547
+    assert metadata["sourceSrid"] == str(summary["sourceSrid"]) == "4547"
+    assert metadata["sourceCrsDetected"] == "false"
+    assert metadata["sourceSridOverridden"] == "true"
+
+
+def test_imagery_tiles_multi_input_partial_missing_crs_with_source_srid(
+    gdal_bin_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imagery_module, "resolve_optional_tool", lambda ctx, name: None)
+    settings = _settings(tmp_path, gdal_bin_dir)
+    data_dir = tmp_path / "data"
+    left_color = (210, 120, 60)
+    right_color = (80, 160, 220)
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "left.tif",
+        bounds=(500000.0, 3000000.0, 516000.0, 3032000.0),
+        epsg=4547,
+        color=left_color,
+    )
+    _write_rgb_tif(
+        gdal_bin_dir,
+        data_dir / "inputs" / "right.tif",
+        bounds=(516000.0, 3000000.0, 532000.0, 3032000.0),
+        epsg=None,
+        color=right_color,
+    )
+    params = _params(
+        data_dir,
+        "outputs/imagery/tiles_multi_source_srid",
+        ["inputs/left.tif", "inputs/right.tif"],
+        minZoom=8,
+        maxZoom=8,
+        format="png",
+        outputPackage="directory",
+        tileSrid=4326,
+        sourceSrid=4547,
+    )
+    result = _run(ToolboxImageryTilesHandler(), "toolbox_imagery_tiles", settings, params)
+    summary = result["result"]["summary"]
+    assert summary["inputCount"] == 2
+    assert summary["merged"] is True
+    assert summary["sourceSrid"] == 4547
+    assert summary["sourceCrsDetected"] is False
+    assert summary["sourceSridOverridden"] is True
+    warnings = result["result"]["warnings"]
+    assert any("right.tif" in item and "补齐" in item for item in warnings), warnings
+    assert not any("left.tif" in item and "补齐" in item for item in warnings), warnings
+    tile_files = [name for name in result["files"] if _TILE_RE.match(name)]
+    assert tile_files and len(tile_files) == summary["tileCount"]
+    left = np.array(left_color, dtype=np.int16)
+    right = np.array(right_color, dtype=np.int16)
+    seen_left = seen_right = False
+    for name in tile_files:
+        with Image.open(result["output_dir"] / name) as image:
+            tile = np.asarray(image.convert("RGBA"), dtype=np.int16)
+        opaque = tile[..., 3] >= 250
+        if not opaque.any():
+            continue
+        rgb = tile[..., :3][opaque]
+        seen_left = seen_left or bool((np.abs(rgb - left) <= 16).all(axis=1).any())
+        seen_right = seen_right or bool((np.abs(rgb - right) <= 16).all(axis=1).any())
+    assert seen_left and seen_right
 
 
 def test_imagery_tiles_geodetic_4326_uses_two_columns_per_zoom(
