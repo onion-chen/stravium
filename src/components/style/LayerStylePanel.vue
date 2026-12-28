@@ -102,6 +102,11 @@ const hasNumericFields = computed(() => {
   if (!hasFieldTypeInfo.value) return true
   return fieldInfos.value.some((item) => isNumericFieldType(item.type))
 })
+const nonNumericFieldNames = computed(() =>
+  fieldInfos.value
+    .filter((item) => item.type && !isNumericFieldType(item.type))
+    .map((item) => item.name),
+)
 
 const groupOpen = ref({
   point: true,
@@ -345,26 +350,14 @@ function rampGradient(rampId: string): string {
   return `linear-gradient(90deg, ${stops.join(', ')})`
 }
 
-/** 色带下拉项渲染：左侧渐变条 + 名称（参考 ArcGIS 配色方案选择）。 */
+/** 色带下拉项渲染：只显示纯渐变色条并铺满整行（不叠加文字，参考 ArcGIS 配色方案选择）。 */
 function renderRampLabel(option: unknown) {
   const item = (option || {}) as { label?: unknown; value?: unknown }
   const rampId = String(item.value ?? '')
-  return h(
-    'div',
-    {
-      style: `position:relative;display:flex;align-items:center;flex:1 1 auto;width:100%;min-width:0;height:22px;border-radius:4px;overflow:hidden;border:1px solid rgba(148,163,184,0.45);background:${rampGradient(rampId)};`,
-    },
-    [
-      h(
-        'span',
-        {
-          style:
-            'position:relative;margin-left:4px;padding:1px 6px;border-radius:3px;background:rgba(15,23,42,0.58);color:#f8fafc;font-size:11px;line-height:1.35;white-space:nowrap;',
-        },
-        String(item.label ?? rampId),
-      ),
-    ],
-  )
+  return h('div', {
+    'aria-label': String(item.label ?? rampId),
+    style: `display:block;flex:1 1 auto;width:100%;min-width:0;height:22px;border-radius:4px;border:1px solid rgba(148,163,184,0.45);background:${rampGradient(rampId)};`,
+  })
 }
 
 function handleRampChange(value: string) {
@@ -787,7 +780,9 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
               :options="numericFieldOptions"
               :value="style.graduated.field || null"
               @update:value="(value) => handleGraduatedFieldChange(value ? String(value) : '')"
-            />
+            >
+              <template #empty>当前数据集没有数值字段，请改用「分类渲染」</template>
+            </NSelect>
             <NButton
               type="primary"
               secondary
@@ -802,7 +797,12 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
           </div>
         </NFormItem>
         <div v-if="hasFieldTypeInfo && !hasNumericFields" class="style-inline-hint mb-2">
-          当前数据集的字段都是文本或其他非数值类型，无法使用分级渲染；请改用「分类渲染」或选择包含数值字段的数据集。
+          <template v-if="nonNumericFieldNames.length > 0">
+            当前数据集只有文本或其他非数值字段（{{ nonNumericFieldNames.join('、') }}），无法使用分级渲染；请改用「分类渲染」或选择包含数值字段的数据集。
+          </template>
+          <template v-else>
+            当前数据集没有可用于分级的数值字段；请改用「分类渲染」或选择包含数值字段的数据集。
+          </template>
         </div>
 
         <NGrid :cols="2" :x-gap="10">
