@@ -32,6 +32,7 @@ import {
   applyStylePreset,
   CATEGORY_PALETTE,
   COLOR_RAMP_OPTIONS,
+  COLOR_RAMPS,
   defaultLabelPlacement,
   detectGeometryType,
   GRADUATED_METHOD_OPTIONS,
@@ -307,6 +308,11 @@ async function handleAutoGraduate() {
   } finally {
     graduating.value = false
   }
+}
+
+function rampGradient(rampId: string): string {
+  const stops = COLOR_RAMPS[rampId] || COLOR_RAMPS.blue
+  return `linear-gradient(90deg, ${stops.join(', ')})`
 }
 
 function handleRampChange(value: string) {
@@ -743,7 +749,7 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
           </div>
         </NFormItem>
 
-        <NGrid :cols="3" :x-gap="8">
+        <NGrid :cols="2" :x-gap="10">
           <NGridItem>
             <NFormItem label="分级数量 (2–20)">
               <NInputNumber v-model:value="classCount" :min="2" :max="20" :step="1" class="w-full" />
@@ -754,21 +760,46 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
               <NSelect v-model:value="graduatedAlgorithm" :options="[...GRADUATED_METHOD_OPTIONS]" />
             </NFormItem>
           </NGridItem>
-          <NGridItem>
-            <NFormItem label="色带">
-              <NSelect
-                :value="style.graduated.colorRamp"
-                :options="[...COLOR_RAMP_OPTIONS]"
-                @update:value="(value) => handleRampChange(String(value))"
-              />
-            </NFormItem>
-          </NGridItem>
         </NGrid>
+
+        <NFormItem label="色带">
+          <div class="style-ramp-grid" role="radiogroup" aria-label="色带">
+            <button
+              v-for="ramp in COLOR_RAMP_OPTIONS"
+              :key="ramp.value"
+              type="button"
+              role="radio"
+              class="style-ramp-chip"
+              :class="{ 'is-active': style.graduated.colorRamp === ramp.value }"
+              :aria-checked="style.graduated.colorRamp === ramp.value ? 'true' : 'false'"
+              :data-style-ramp="ramp.value"
+              :style="{ background: rampGradient(ramp.value) }"
+              @click="handleRampChange(ramp.value)"
+            >
+              <span class="style-ramp-chip-label">{{ ramp.label }}</span>
+            </button>
+          </div>
+        </NFormItem>
 
         <NAlert v-if="graduateError" type="error" :bordered="false" class="mb-2 text-xs">
           {{ graduateError }}
         </NAlert>
         <div v-else-if="graduateHint" class="style-inline-hint mb-2">{{ graduateHint }}</div>
+
+        <div
+          v-if="style.graduated.breaks.length > 0"
+          class="style-ramp-band"
+          data-style-ramp-band
+          aria-label="当前分级色带"
+        >
+          <span
+            v-for="(item, index) in style.graduated.breaks"
+            :key="`band-${index}`"
+            class="style-ramp-band-seg"
+            :style="{ background: colorOfSymbol(item.symbol) }"
+            :title="item.label || `第 ${index + 1} 级`"
+          />
+        </div>
 
         <div class="style-grad-head">
           <span>颜色</span>
@@ -1149,6 +1180,64 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
 .style-legend-row,
 .style-grad-row {
   margin-bottom: 6px;
+}
+
+.style-ramp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.style-ramp-chip {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  height: 44px;
+  padding: 5px;
+  border: 1px solid var(--gis-border);
+  border-radius: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.style-ramp-chip:hover {
+  border-color: var(--gis-accent);
+  transform: translateY(-1px);
+}
+
+.style-ramp-chip:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.style-ramp-chip.is-active {
+  border-color: var(--gis-accent);
+  box-shadow: 0 0 0 2px var(--gis-accent-soft), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.style-ramp-chip-label {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.62);
+  color: #f8fafc;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.style-ramp-band {
+  display: flex;
+  height: 12px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.style-ramp-band-seg {
+  flex: 1;
+  min-width: 0;
 }
 
 .style-other-box {

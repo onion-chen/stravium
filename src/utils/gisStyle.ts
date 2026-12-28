@@ -69,6 +69,14 @@ export const COLOR_RAMP_OPTIONS = [
   { label: '绿黄红', value: 'green_yellow_red' },
   { label: 'Viridis', value: 'viridis' },
   { label: '暖色', value: 'warm' },
+  { label: '海洋蓝', value: 'ocean' },
+  { label: '日落晚霞', value: 'sunset' },
+  { label: '紫橙', value: 'plasma' },
+  { label: '热力', value: 'inferno' },
+  { label: '红蓝', value: 'red_blue' },
+  { label: '黄绿蓝', value: 'yellow_green_blue' },
+  { label: '灰度', value: 'gray' },
+  { label: '洋红', value: 'magenta' },
 ] as const
 
 export const CATEGORY_PALETTE = [
@@ -91,6 +99,14 @@ export const COLOR_RAMPS: Record<string, string[]> = {
   green_yellow_red: ['#16A34A', '#84CC16', '#FDE047', '#F97316', '#DC2626'],
   viridis: ['#440154', '#3B528B', '#21918C', '#5EC962', '#FDE725'],
   warm: ['#FFF7ED', '#FED7AA', '#FB923C', '#EA580C', '#9A3412'],
+  ocean: ['#ECFEFF', '#67E8F9', '#0EA5E9', '#2563EB', '#1E3A8A'],
+  sunset: ['#FEF3C7', '#FDBA74', '#F97316', '#DB2777', '#6D28D9'],
+  plasma: ['#0D0887', '#7E03A8', '#CC4778', '#F89540', '#F0F921'],
+  inferno: ['#000004', '#420A68', '#932667', '#DD513A', '#FCA50A', '#FCFD6C'],
+  red_blue: ['#B2182B', '#EF8A62', '#F7F7F7', '#67A9CF', '#2166AC'],
+  yellow_green_blue: ['#FFFFCC', '#C7E9B4', '#7FCDBB', '#41B6C4', '#2C7FB8', '#253494'],
+  gray: ['#F8FAFC', '#CBD5E1', '#64748B', '#1E293B'],
+  magenta: ['#FDF4FF', '#F5D0FE', '#E879F9', '#A21CAF', '#581C87'],
 }
 
 export const DASH_PATTERNS: Record<LineDashStyle, number[]> = {
