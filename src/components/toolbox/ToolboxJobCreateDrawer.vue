@@ -90,6 +90,12 @@ const WIZARD_STEPS: WizardStepDef[] = [
 ]
 
 const currentStep = ref(1)
+/** 步骤切换方向：决定进入动画从哪一侧滑入，符合前进/后退的空间直觉。 */
+const navDirection = ref<'forward' | 'backward'>('forward')
+
+watch(currentStep, (next, prev) => {
+  if (next !== prev) navDirection.value = next < prev ? 'backward' : 'forward'
+})
 
 const wizardSteps = computed(() =>
   WIZARD_STEPS.map((item) => ({
@@ -990,6 +996,7 @@ watch(
   <NModal
     :show="show"
     preset="card"
+    class="tbf-modal"
     :title="tool ? `开始处理 · ${tool.name}` : '开始处理'"
     :style="{ width: 'min(680px, calc(100vw - 24px))' }"
     content-style="max-height: calc(100vh - 230px); overflow-y: auto;"
@@ -1065,7 +1072,14 @@ watch(
         <span class="text-xs">{{ submitError }}</span>
       </NAlert>
 
-      <form ref="formRef" class="tbf-form" novalidate @submit.prevent="currentStep < 4 ? goNext() : handleSubmit()">
+      <form
+        ref="formRef"
+        class="tbf-form"
+        :class="`tbf-form--${navDirection}`"
+        novalidate
+        @submit.prevent="currentStep < 4 ? goNext() : handleSubmit()"
+      >
+        <div :key="currentStep" class="tbf-step-stage">
         <!-- 第 1 步：选择输入 -->
         <section v-if="currentStep === 1" class="tbf-section" data-testid="toolbox-step-1">
           <div class="tbf-step-head">
@@ -1555,6 +1569,7 @@ watch(
             </div>
           </div>
         </section>
+        </div>
       </form>
     </div>
 
@@ -2128,6 +2143,91 @@ html.light .tbf-required {
   gap: 8px;
 }
 
+/* 弹窗出入场：面板从下方轻微上浮并放大，关闭时更快回落 */
+.n-modal.tbf-modal {
+  transform-origin: center center !important;
+}
+
+.n-modal.tbf-modal.fade-in-scale-up-transition-enter-active {
+  transition:
+    opacity 220ms var(--gis-ease-out),
+    transform 260ms var(--gis-ease-spring);
+  will-change: opacity, transform;
+}
+
+.n-modal.tbf-modal.fade-in-scale-up-transition-leave-active {
+  transition:
+    opacity 150ms var(--gis-ease-in-out),
+    transform 180ms var(--gis-ease-in-out);
+  will-change: opacity, transform;
+}
+
+.n-modal.tbf-modal.fade-in-scale-up-transition-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.975);
+}
+
+.n-modal.tbf-modal.fade-in-scale-up-transition-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.985);
+}
+
+/* 向导步骤切换：按前进/后退方向轻微横向滑入，避免高度骤变造成的跳动 */
+.tbf-step-stage {
+  min-width: 0;
+  animation: tbf-step-in 220ms var(--gis-ease-out) both;
+}
+
+.tbf-form--backward .tbf-step-stage {
+  animation-name: tbf-step-in-backward;
+}
+
+@keyframes tbf-step-in {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes tbf-step-in-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 确认页摘要卡片依次轻落，顺序呼应阅读顺序（输入 → 参数 → 输出） */
+.tbf-step-stage .tbf-summary-stack > .tbf-summary-card {
+  animation: tbf-card-in 240ms var(--gis-ease-out) both;
+}
+
+.tbf-step-stage .tbf-summary-stack > .tbf-summary-card:nth-child(2) {
+  animation-delay: 45ms;
+}
+
+.tbf-step-stage .tbf-summary-stack > .tbf-summary-card:nth-child(3) {
+  animation-delay: 90ms;
+}
+
+@keyframes tbf-card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (max-width: 640px) {
   .tbf-stepbar__item:not(:last-child)::after {
     top: 12px;
@@ -2174,6 +2274,24 @@ html.light .tbf-required {
   .tbf-summary-paths {
     align-items: flex-start;
     text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tbf-step-stage,
+  .tbf-step-stage .tbf-summary-stack > .tbf-summary-card {
+    animation: none;
+  }
+
+  .n-modal.tbf-modal.fade-in-scale-up-transition-enter-active,
+  .n-modal.tbf-modal.fade-in-scale-up-transition-leave-active {
+    transition: opacity 120ms linear;
+  }
+
+  .n-modal.tbf-modal.fade-in-scale-up-transition-enter-from,
+  .n-modal.tbf-modal.fade-in-scale-up-transition-leave-to {
+    opacity: 0;
+    transform: none;
   }
 }
 </style>
