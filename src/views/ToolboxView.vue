@@ -425,7 +425,7 @@ onMounted(() => {
         <div v-else-if="toolGroups.length === 0" class="py-8">
           <NEmpty description="暂时没有可用工具" />
         </div>
-        <div v-else class="space-y-6">
+        <div v-else class="space-y-5">
           <section
             v-for="(group, index) in toolGroups"
             :key="group.group"
@@ -606,20 +606,21 @@ onMounted(() => {
   color: var(--gis-text);
 }
 
-/* 工具分组：每组独立面板，组与组的边界清晰可辨 */
+/* 工具分组：中性色分组面板 + 白底卡片，用层级和留白区分，而不是靠彩色大边框 */
 .tb-group {
   --tb-accent: #64748b;
   position: relative;
-  padding: 16px 16px 18px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--tb-accent) 30%, var(--gis-border));
-  background: color-mix(in srgb, var(--tb-accent) 6%, var(--gis-card-elevated));
-  box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.08);
+  padding: 18px 18px 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(4, 10, 23, 0.42);
+  box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.06);
 }
 
 html.light .tb-group {
-  background: color-mix(in srgb, var(--tb-accent) 5%, #ffffff);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border-color: #dbe3ee;
+  background: #f1f5f9;
+  box-shadow: inset 0 1px 0 #ffffff;
 }
 
 .tb-group--imagery {
@@ -696,16 +697,18 @@ html.light .tb-group {
   overflow: hidden;
   padding: 14px 14px 12px;
   border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--gis-text-muted) 36%, transparent);
-  background: var(--gis-card-solid);
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 8px 18px -14px rgba(15, 23, 42, 0.28);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: var(--gis-card-elevated);
+  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.65);
   transition: border-color 200ms ease, transform 200ms ease, box-shadow 200ms ease;
 }
 
 html.light .tb-tool-card {
-  border-color: color-mix(in srgb, var(--gis-text-muted) 30%, transparent);
+  border-color: #e2e8f0;
+  background: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 6px 16px -10px rgba(15, 23, 42, 0.12);
 }
 
 .tb-tool-card::before {
@@ -751,11 +754,16 @@ html.light .tb-tool-card {
 }
 
 .tb-tool-card:hover {
-  border-color: color-mix(in srgb, var(--tb-accent) 58%, var(--gis-border));
+  border-color: color-mix(in srgb, var(--tb-accent) 68%, #64748b);
   transform: translateY(-2px);
+  box-shadow: 0 14px 28px -16px rgba(0, 0, 0, 0.6);
+}
+
+html.light .tb-tool-card:hover {
+  border-color: color-mix(in srgb, var(--tb-accent) 58%, #cbd5e1);
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 14px 28px -16px rgba(15, 23, 42, 0.4);
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 12px 24px -14px rgba(15, 23, 42, 0.22);
 }
 
 .tb-tool-card:hover::before {
@@ -818,7 +826,11 @@ html.light .tb-tool-card {
 }
 
 .tb-tool-foot {
-  border-color: color-mix(in srgb, var(--gis-text-muted) 28%, transparent) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html.light .tb-tool-foot {
+  border-color: #e8edf5 !important;
 }
 
 .tb-skeleton {
