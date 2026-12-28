@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
 import {
   NAlert,
   NButton,
@@ -151,10 +151,6 @@ function ensureDatasetForStats(): GisDataset | null {
     message.warning('请先在基础配置中选择关联数据集')
     return null
   }
-  if (ds.status !== 'ready') {
-    message.warning('数据集还在准备中，就绪后再试')
-    return null
-  }
   return ds
 }
 
@@ -171,7 +167,11 @@ async function handleClassify() {
   classifyError.value = ''
   classifyHint.value = ''
   try {
-    const stats = await getDatasetFieldStats(ds.id, { field, mode: 'distinct', limit: 100 })
+    const stats = await getDatasetFieldStats(
+      ds.id,
+      { field, mode: 'distinct', limit: 100 },
+      { silentError: true },
+    )
     const existing = new Map(
       style.categorized.items.map((item) => [String(item.value), item] as const),
     )
@@ -277,7 +277,11 @@ async function handleAutoGraduate() {
   graduateError.value = ''
   graduateHint.value = ''
   try {
-    const stats = await getDatasetFieldStats(ds.id, { field, mode: 'range', classes: count })
+    const stats = await getDatasetFieldStats(
+      ds.id,
+      { field, mode: 'range', classes: count },
+      { silentError: true },
+    )
     const algorithm = graduatedAlgorithm.value
     const rawBreaks = algorithm === 'quantile' ? stats.quantileBreaks : stats.equalIntervalBreaks
     const edges = (Array.isArray(rawBreaks) ? rawBreaks : [])
@@ -313,6 +317,29 @@ async function handleAutoGraduate() {
 function rampGradient(rampId: string): string {
   const stops = COLOR_RAMPS[rampId] || COLOR_RAMPS.blue
   return `linear-gradient(90deg, ${stops.join(', ')})`
+}
+
+/** 色带下拉项渲染：左侧渐变条 + 名称（参考 ArcGIS 配色方案选择）。 */
+function renderRampOption(option: unknown) {
+  const item = (option || {}) as { label?: unknown; value?: unknown }
+  const rampId = String(item.value ?? '')
+  return h(
+    'div',
+    {
+      style:
+        'display:flex;align-items:center;gap:8px;min-width:0;padding:1px 0;',
+    },
+    [
+      h('span', {
+        style: `display:inline-block;flex:none;width:72px;height:16px;border-radius:4px;border:1px solid rgba(148,163,184,0.45);background:${rampGradient(rampId)};`,
+      }),
+      h(
+        'span',
+        { style: 'font-size:12px;line-height:1.4;white-space:nowrap;' },
+        String(item.label ?? rampId),
+      ),
+    ],
+  )
 }
 
 function handleRampChange(value: string) {
@@ -763,22 +790,16 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
         </NGrid>
 
         <NFormItem label="色带">
-          <div class="style-ramp-grid" role="radiogroup" aria-label="色带">
-            <button
-              v-for="ramp in COLOR_RAMP_OPTIONS"
-              :key="ramp.value"
-              type="button"
-              role="radio"
-              class="style-ramp-chip"
-              :class="{ 'is-active': style.graduated.colorRamp === ramp.value }"
-              :aria-checked="style.graduated.colorRamp === ramp.value ? 'true' : 'false'"
-              :data-style-ramp="ramp.value"
-              :style="{ background: rampGradient(ramp.value) }"
-              @click="handleRampChange(ramp.value)"
-            >
-              <span class="style-ramp-chip-label">{{ ramp.label }}</span>
-            </button>
-          </div>
+          <NSelect
+            class="w-full"
+            :value="style.graduated.colorRamp"
+            :options="[...COLOR_RAMP_OPTIONS]"
+            :render-label="renderRampOption"
+            :render-option="renderRampOption"
+            placeholder="请选择色带"
+            data-style-ramp-select
+            @update:value="(value) => handleRampChange(String(value))"
+          />
         </NFormItem>
 
         <NAlert v-if="graduateError" type="error" :bordered="false" class="mb-2 text-xs">
@@ -1180,50 +1201,6 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
 .style-legend-row,
 .style-grad-row {
   margin-bottom: 6px;
-}
-
-.style-ramp-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  width: 100%;
-}
-
-.style-ramp-chip {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  height: 44px;
-  padding: 5px;
-  border: 1px solid var(--gis-border);
-  border-radius: 8px;
-  cursor: pointer;
-  overflow: hidden;
-  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
-}
-
-.style-ramp-chip:hover {
-  border-color: var(--gis-accent);
-  transform: translateY(-1px);
-}
-
-.style-ramp-chip:focus-visible {
-  outline: 2px solid var(--gis-accent);
-  outline-offset: 1px;
-}
-
-.style-ramp-chip.is-active {
-  border-color: var(--gis-accent);
-  box-shadow: 0 0 0 2px var(--gis-accent-soft), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
-}
-
-.style-ramp-chip-label {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: rgba(15, 23, 42, 0.62);
-  color: #f8fafc;
-  font-size: 10.5px;
-  line-height: 1.4;
 }
 
 .style-ramp-band {
