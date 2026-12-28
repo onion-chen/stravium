@@ -606,18 +606,20 @@ onMounted(() => {
   color: var(--gis-text);
 }
 
-/* 工具分组 */
+/* 工具分组：每组独立面板，组与组的边界清晰可辨 */
 .tb-group {
   --tb-accent: #64748b;
+  position: relative;
+  padding: 16px 16px 18px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--tb-accent) 30%, var(--gis-border));
+  background: color-mix(in srgb, var(--tb-accent) 6%, var(--gis-card-elevated));
+  box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.08);
 }
 
-.tb-group + .tb-group {
-  padding-top: 24px;
-  border-top: 1px solid color-mix(in srgb, var(--gis-text-muted) 32%, transparent);
-}
-
-html.light .tb-group + .tb-group {
-  border-top-color: rgba(148, 163, 184, 0.52);
+html.light .tb-group {
+  background: color-mix(in srgb, var(--tb-accent) 5%, #ffffff);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .tb-group--imagery {
@@ -694,9 +696,16 @@ html.light .tb-group + .tb-group {
   overflow: hidden;
   padding: 14px 14px 12px;
   border-radius: 12px;
-  border: 1px solid var(--gis-border);
-  background: color-mix(in srgb, var(--gis-card-elevated) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gis-text-muted) 36%, transparent);
+  background: var(--gis-card-solid);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 8px 18px -14px rgba(15, 23, 42, 0.28);
   transition: border-color 200ms ease, transform 200ms ease, box-shadow 200ms ease;
+}
+
+html.light .tb-tool-card {
+  border-color: color-mix(in srgb, var(--gis-text-muted) 30%, transparent);
 }
 
 .tb-tool-card::before {
@@ -742,9 +751,11 @@ html.light .tb-group + .tb-group {
 }
 
 .tb-tool-card:hover {
-  border-color: var(--gis-border);
+  border-color: color-mix(in srgb, var(--tb-accent) 58%, var(--gis-border));
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px -18px rgba(15, 23, 42, 0.28);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 14px 28px -16px rgba(15, 23, 42, 0.4);
 }
 
 .tb-tool-card:hover::before {
@@ -807,7 +818,7 @@ html.light .tb-group + .tb-group {
 }
 
 .tb-tool-foot {
-  border-color: var(--gis-border) !important;
+  border-color: color-mix(in srgb, var(--gis-text-muted) 28%, transparent) !important;
 }
 
 .tb-skeleton {
