@@ -7,8 +7,8 @@ import com.gis.console.common.ErrorCode;
 import com.gis.console.entity.gis.GisApiKey;
 import com.gis.console.entity.gis.GisApiKeyFolder;
 import com.gis.console.entity.gis.GisApiKeyLayer;
-import com.gis.console.entity.gis.GisFolder;
 import com.gis.console.entity.gis.GisLayer;
+import com.gis.console.entity.gis.GisServiceFolder;
 import com.gis.console.entity.gis.dto.GisApiKeyCreateRequest;
 import com.gis.console.entity.gis.dto.GisApiKeyUpdateRequest;
 import com.gis.console.entity.gis.vo.GisApiKeyCreatedView;
@@ -19,8 +19,8 @@ import com.gis.console.entity.gis.vo.GisApiKeyView;
 import com.gis.console.mapper.gis.GisApiKeyFolderMapper;
 import com.gis.console.mapper.gis.GisApiKeyLayerMapper;
 import com.gis.console.mapper.gis.GisApiKeyMapper;
-import com.gis.console.mapper.gis.GisFolderMapper;
 import com.gis.console.mapper.gis.GisLayerMapper;
+import com.gis.console.mapper.gis.GisServiceFolderMapper;
 import com.gis.console.service.gis.GisApiKeyService;
 import com.gis.console.service.gis.GisFolderService;
 import java.nio.charset.StandardCharsets;
@@ -55,7 +55,7 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
   private final GisApiKeyLayerMapper apiKeyLayerMapper;
   private final GisApiKeyFolderMapper apiKeyFolderMapper;
   private final GisLayerMapper layerMapper;
-  private final GisFolderMapper folderMapper;
+  private final GisServiceFolderMapper folderMapper;
   private final GisFolderService folderService;
 
   public GisApiKeyServiceImpl(
@@ -63,7 +63,7 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
       GisApiKeyLayerMapper apiKeyLayerMapper,
       GisApiKeyFolderMapper apiKeyFolderMapper,
       GisLayerMapper layerMapper,
-      GisFolderMapper folderMapper,
+      GisServiceFolderMapper folderMapper,
       GisFolderService folderService) {
     this.apiKeyMapper = apiKeyMapper;
     this.apiKeyLayerMapper = apiKeyLayerMapper;
@@ -86,7 +86,7 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
     Map<Long, List<Long>> folderIdsByKey = loadFolderIdsByKey(keyIds);
 
     List<GisLayer> allTenantLayers = loadTenantLayers(DEFAULT_TENANT_ID);
-    List<GisFolder> allLayerFolders = loadTenantLayerFolders(DEFAULT_TENANT_ID);
+    List<GisServiceFolder> allLayerFolders = loadTenantLayerFolders(DEFAULT_TENANT_ID);
 
     return keys.stream()
         .map(key -> {
@@ -230,11 +230,14 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
   @Override
   @Transactional(readOnly = true)
   public GisApiKeyServiceTreeResponse getServiceTree() {
-    List<GisFolder> folders = loadTenantLayerFolders(DEFAULT_TENANT_ID);
+    List<GisServiceFolder> folders = loadTenantLayerFolders(DEFAULT_TENANT_ID);
     List<GisLayer> layers = loadTenantLayers(DEFAULT_TENANT_ID);
 
     Set<Long> existingFolderIds =
-        folders.stream().map(GisFolder::getId).filter(Objects::nonNull).collect(Collectors.toSet());
+        folders.stream()
+            .map(GisServiceFolder::getId)
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
 
     Map<Long, List<GisApiKeyServiceItemView>> layersByFolder = new HashMap<>();
     List<GisApiKeyServiceItemView> uncategorizedLayers = new ArrayList<>();
@@ -255,9 +258,9 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
       }
     }
 
-    Map<Long, List<GisFolder>> childrenByParent = new HashMap<>();
-    List<GisFolder> roots = new ArrayList<>();
-    for (GisFolder folder : folders) {
+    Map<Long, List<GisServiceFolder>> childrenByParent = new HashMap<>();
+    List<GisServiceFolder> roots = new ArrayList<>();
+    for (GisServiceFolder folder : folders) {
       Long parentId = folder.getParentId();
       if (parentId == null || !existingFolderIds.contains(parentId)) {
         roots.add(folder);
@@ -327,15 +330,15 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
       if (key.folderIds().contains(layer.getFolderId())) {
         return true;
       }
-      GisFolder layerFolder = folderMapper.selectById(layer.getFolderId());
+      GisServiceFolder layerFolder = folderMapper.selectById(layer.getFolderId());
       if (layerFolder == null || layerFolder.getPath() == null) {
         return false;
       }
-      List<GisFolder> authFolders = folderMapper.selectByIds(key.folderIds());
+      List<GisServiceFolder> authFolders = folderMapper.selectByIds(key.folderIds());
       if (authFolders == null || authFolders.isEmpty()) {
         return false;
       }
-      for (GisFolder authFolder : authFolders) {
+      for (GisServiceFolder authFolder : authFolders) {
         if (authFolder != null
             && authFolder.getPath() != null
             && layerFolder.getPath().startsWith(authFolder.getPath())) {
@@ -352,22 +355,22 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
     if (key == null || key.allLayers() || key.folderIds().isEmpty()) {
       return Set.of();
     }
-    List<GisFolder> authFolders = folderMapper.selectByIds(key.folderIds());
+    List<GisServiceFolder> authFolders = folderMapper.selectByIds(key.folderIds());
     if (authFolders == null || authFolders.isEmpty()) {
       return Set.of();
     }
     List<String> authPaths =
         authFolders.stream()
             .filter(Objects::nonNull)
-            .map(GisFolder::getPath)
+            .map(GisServiceFolder::getPath)
             .filter(Objects::nonNull)
             .toList();
     if (authPaths.isEmpty()) {
       return Set.of();
     }
-    List<GisFolder> allFolders = loadTenantLayerFolders(key.tenantId());
+    List<GisServiceFolder> allFolders = loadTenantLayerFolders(key.tenantId());
     Set<Long> expanded = new HashSet<>();
-    for (GisFolder folder : allFolders) {
+    for (GisServiceFolder folder : allFolders) {
       if (folder == null || folder.getId() == null || folder.getPath() == null) {
         continue;
       }
@@ -512,14 +515,13 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
     return layers == null ? List.of() : layers;
   }
 
-  private List<GisFolder> loadTenantLayerFolders(long tenantId) {
-    List<GisFolder> folders =
+  private List<GisServiceFolder> loadTenantLayerFolders(long tenantId) {
+    List<GisServiceFolder> folders =
         folderMapper.selectList(
-            new LambdaQueryWrapper<GisFolder>()
-                .eq(GisFolder::getTenantId, tenantId)
-                .eq(GisFolder::getScope, LAYER_FOLDER_SCOPE)
-                .orderByAsc(GisFolder::getSortOrder)
-                .orderByAsc(GisFolder::getId));
+            new LambdaQueryWrapper<GisServiceFolder>()
+                .eq(GisServiceFolder::getTenantId, tenantId)
+                .orderByAsc(GisServiceFolder::getSortOrder)
+                .orderByAsc(GisServiceFolder::getId));
     return folders == null ? List.of() : folders;
   }
 
@@ -528,7 +530,7 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
       List<Long> layerIds,
       List<Long> folderIds,
       List<GisLayer> allTenantLayers,
-      List<GisFolder> allLayerFolders) {
+      List<GisServiceFolder> allLayerFolders) {
     if (allLayers) {
       return allTenantLayers.size();
     }
@@ -550,7 +552,8 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
     return count;
   }
 
-  private static Set<Long> expandFolderIds(List<Long> folderIds, List<GisFolder> allLayerFolders) {
+  private static Set<Long> expandFolderIds(
+      List<Long> folderIds, List<GisServiceFolder> allLayerFolders) {
     if (folderIds == null || folderIds.isEmpty() || allLayerFolders.isEmpty()) {
       return Set.of();
     }
@@ -558,14 +561,14 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
     List<String> authPaths =
         allLayerFolders.stream()
             .filter(f -> f != null && f.getId() != null && directIds.contains(f.getId()))
-            .map(GisFolder::getPath)
+            .map(GisServiceFolder::getPath)
             .filter(Objects::nonNull)
             .toList();
     if (authPaths.isEmpty()) {
       return Set.of();
     }
     Set<Long> expanded = new HashSet<>();
-    for (GisFolder folder : allLayerFolders) {
+    for (GisServiceFolder folder : allLayerFolders) {
       if (folder == null || folder.getId() == null || folder.getPath() == null) {
         continue;
       }
@@ -580,8 +583,8 @@ public class GisApiKeyServiceImpl implements GisApiKeyService {
   }
 
   private static GisApiKeyServiceFolderNodeView buildServiceFolderNode(
-      GisFolder folder,
-      Map<Long, List<GisFolder>> childrenByParent,
+      GisServiceFolder folder,
+      Map<Long, List<GisServiceFolder>> childrenByParent,
       Map<Long, List<GisApiKeyServiceItemView>> layersByFolder) {
     List<GisApiKeyServiceFolderNodeView> children =
         childrenByParent.getOrDefault(folder.getId(), List.of()).stream()

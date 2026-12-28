@@ -14,8 +14,8 @@ import com.gis.console.common.ErrorCode;
 import com.gis.console.entity.gis.GisApiKey;
 import com.gis.console.entity.gis.GisApiKeyFolder;
 import com.gis.console.entity.gis.GisApiKeyLayer;
-import com.gis.console.entity.gis.GisFolder;
 import com.gis.console.entity.gis.GisLayer;
+import com.gis.console.entity.gis.GisServiceFolder;
 import com.gis.console.entity.gis.dto.GisApiKeyCreateRequest;
 import com.gis.console.entity.gis.dto.GisApiKeyUpdateRequest;
 import com.gis.console.entity.gis.vo.GisApiKeyCreatedView;
@@ -24,8 +24,8 @@ import com.gis.console.entity.gis.vo.GisApiKeyView;
 import com.gis.console.mapper.gis.GisApiKeyFolderMapper;
 import com.gis.console.mapper.gis.GisApiKeyLayerMapper;
 import com.gis.console.mapper.gis.GisApiKeyMapper;
-import com.gis.console.mapper.gis.GisFolderMapper;
 import com.gis.console.mapper.gis.GisLayerMapper;
+import com.gis.console.mapper.gis.GisServiceFolderMapper;
 import com.gis.console.service.gis.GisApiKeyService.ResolvedApiKey;
 import com.gis.console.service.gis.GisFolderService;
 import java.time.OffsetDateTime;
@@ -46,7 +46,7 @@ class GisApiKeyServiceTest {
     TableInfoHelper.initTableInfo(assistant, GisApiKeyLayer.class);
     TableInfoHelper.initTableInfo(assistant, GisApiKeyFolder.class);
     TableInfoHelper.initTableInfo(assistant, GisLayer.class);
-    TableInfoHelper.initTableInfo(assistant, GisFolder.class);
+    TableInfoHelper.initTableInfo(assistant, GisServiceFolder.class);
   }
 
   private static GisLayer layer(Long id, Long tenantId, Long folderId, String slug, String name) {
@@ -62,11 +62,11 @@ class GisApiKeyServiceTest {
     return l;
   }
 
-  private static GisFolder folder(Long id, Long parentId, String name, String path, int depth) {
-    GisFolder f = new GisFolder();
+  private static GisServiceFolder folder(
+      Long id, Long parentId, String name, String path, int depth) {
+    GisServiceFolder f = new GisServiceFolder();
     f.setId(id);
     f.setTenantId(0L);
-    f.setScope("layer");
     f.setParentId(parentId);
     f.setName(name);
     f.setPath(path);
@@ -81,7 +81,7 @@ class GisApiKeyServiceTest {
     GisApiKeyLayerMapper keyLayerMapper = mock(GisApiKeyLayerMapper.class);
     GisApiKeyFolderMapper keyFolderMapper = mock(GisApiKeyFolderMapper.class);
     GisLayerMapper layerMapper = mock(GisLayerMapper.class);
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisServiceFolderMapper folderMapper = mock(GisServiceFolderMapper.class);
     GisFolderService folderService = mock(GisFolderService.class);
 
     AtomicReference<GisApiKey> stored = new AtomicReference<>();
@@ -170,7 +170,7 @@ class GisApiKeyServiceTest {
             keyLayerMapper,
             keyFolderMapper,
             mock(GisLayerMapper.class),
-            mock(GisFolderMapper.class),
+            mock(GisServiceFolderMapper.class),
             mock(GisFolderService.class));
 
     GisApiKeyCreatedView created =
@@ -187,10 +187,10 @@ class GisApiKeyServiceTest {
 
   @Test
   void authorizesLayersByAllLayersDirectIdFolderSubtreeAndRejectsOthersOrCrossTenant() {
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
-    GisFolder root = folder(10L, null, "基础底图", "/10/", 1);
-    GisFolder child = folder(11L, 10L, "影像专题", "/10/11/", 2);
-    GisFolder other = folder(20L, null, "私有项目", "/20/", 1);
+    GisServiceFolderMapper folderMapper = mock(GisServiceFolderMapper.class);
+    GisServiceFolder root = folder(10L, null, "基础底图", "/10/", 1);
+    GisServiceFolder child = folder(11L, 10L, "影像专题", "/10/11/", 2);
+    GisServiceFolder other = folder(20L, null, "私有项目", "/20/", 1);
 
     when(folderMapper.selectById(11L)).thenReturn(child);
     when(folderMapper.selectById(20L)).thenReturn(other);
@@ -238,7 +238,7 @@ class GisApiKeyServiceTest {
     GisApiKeyLayerMapper keyLayerMapper = mock(GisApiKeyLayerMapper.class);
     GisApiKeyFolderMapper keyFolderMapper = mock(GisApiKeyFolderMapper.class);
     GisLayerMapper layerMapper = mock(GisLayerMapper.class);
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisServiceFolderMapper folderMapper = mock(GisServiceFolderMapper.class);
     GisFolderService folderService = mock(GisFolderService.class);
 
     GisApiKey existing = new GisApiKey();
@@ -306,7 +306,7 @@ class GisApiKeyServiceTest {
   @Test
   void buildsServiceTreeWithFoldersAndUncategorizedLayers() {
     GisLayerMapper layerMapper = mock(GisLayerMapper.class);
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisServiceFolderMapper folderMapper = mock(GisServiceFolderMapper.class);
 
     when(folderMapper.selectList(any()))
         .thenReturn(

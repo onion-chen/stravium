@@ -11,14 +11,16 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
-import com.gis.console.entity.gis.GisFolder;
+import com.gis.console.entity.gis.GisDatasetFolder;
+import com.gis.console.entity.gis.GisServiceFolder;
 import com.gis.console.entity.gis.dto.GisFolderCreateRequest;
 import com.gis.console.entity.gis.dto.GisFolderUpdateRequest;
 import com.gis.console.entity.gis.vo.GisFolderTreeResponse;
 import com.gis.console.entity.gis.vo.GisFolderView;
+import com.gis.console.mapper.gis.GisDatasetFolderMapper;
 import com.gis.console.mapper.gis.GisDatasetMapper;
-import com.gis.console.mapper.gis.GisFolderMapper;
 import com.gis.console.mapper.gis.GisLayerMapper;
+import com.gis.console.mapper.gis.GisServiceFolderMapper;
 import java.util.List;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -29,16 +31,29 @@ class GisFolderServiceImplTest {
 
   @BeforeAll
   static void initMybatisPlusCache() {
-    TableInfoHelper.initTableInfo(
-        new MapperBuilderAssistant(new MybatisConfiguration(), ""), GisFolder.class);
+    MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+    TableInfoHelper.initTableInfo(assistant, GisDatasetFolder.class);
+    TableInfoHelper.initTableInfo(assistant, GisServiceFolder.class);
   }
 
-  private static GisFolder folder(
-      Long id, String scope, Long parentId, String name, String path, int depth, int sortOrder) {
-    GisFolder f = new GisFolder();
+  private static GisDatasetFolder dsFolder(
+      Long id, Long parentId, String name, String path, int depth, int sortOrder) {
+    GisDatasetFolder f = new GisDatasetFolder();
     f.setId(id);
     f.setTenantId(0L);
-    f.setScope(scope);
+    f.setParentId(parentId);
+    f.setName(name);
+    f.setPath(path);
+    f.setDepth(depth);
+    f.setSortOrder(sortOrder);
+    return f;
+  }
+
+  private static GisServiceFolder svcFolder(
+      Long id, Long parentId, String name, String path, int depth, int sortOrder) {
+    GisServiceFolder f = new GisServiceFolder();
+    f.setId(id);
+    f.setTenantId(0L);
     f.setParentId(parentId);
     f.setName(name);
     f.setPath(path);
@@ -49,24 +64,26 @@ class GisFolderServiceImplTest {
 
   @Test
   void buildsFolderTreeAndRollsUpCounts() {
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisDatasetFolderMapper datasetFolderMapper = mock(GisDatasetFolderMapper.class);
+    GisServiceFolderMapper serviceFolderMapper = mock(GisServiceFolderMapper.class);
     GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
     GisLayerMapper layerMapper = mock(GisLayerMapper.class);
 
-    GisFolder root = folder(1L, "dataset", null, "华北项目", "/1/", 1, 0);
-    GisFolder child = folder(2L, "dataset", 1L, "2026批次", "/1/2/", 2, 0);
-    GisFolder grandChild = folder(3L, "dataset", 2L, "无人机航拍", "/1/2/3/", 3, 0);
+    GisDatasetFolder root = dsFolder(1L, null, "华北项目", "/1/", 1, 0);
+    GisDatasetFolder child = dsFolder(2L, 1L, "2026批次", "/1/2/", 2, 0);
+    GisDatasetFolder grandChild = dsFolder(3L, 2L, "无人机航拍", "/1/2/3/", 3, 0);
 
-    when(folderMapper.selectList(any())).thenReturn(List.of(root, child, grandChild));
-    when(folderMapper.countDatasetsByFolder(0L))
+    when(datasetFolderMapper.selectList(any())).thenReturn(List.of(root, child, grandChild));
+    when(datasetFolderMapper.countDatasetsByFolder(0L))
         .thenReturn(
             List.of(
-                new GisFolderMapper.FolderCountRow(null, 4L),
-                new GisFolderMapper.FolderCountRow(1L, 2L),
-                new GisFolderMapper.FolderCountRow(3L, 5L)));
+                new GisDatasetFolderMapper.FolderCountRow(null, 4L),
+                new GisDatasetFolderMapper.FolderCountRow(1L, 2L),
+                new GisDatasetFolderMapper.FolderCountRow(3L, 5L)));
 
     GisFolderServiceImpl service =
-        new GisFolderServiceImpl(folderMapper, datasetMapper, layerMapper);
+        new GisFolderServiceImpl(
+            datasetFolderMapper, serviceFolderMapper, datasetMapper, layerMapper);
     GisFolderTreeResponse resp = service.getTree("dataset");
 
     assertThat(resp.scope()).isEqualTo("dataset");
@@ -82,15 +99,19 @@ class GisFolderServiceImplTest {
 
   @Test
   void createsRootAndChildFoldersAndEnforcesValidation() {
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisDatasetFolderMapper datasetFolderMapper = mock(GisDatasetFolderMapper.class);
+    GisServiceFolderMapper serviceFolderMapper = mock(GisServiceFolderMapper.class);
     GisFolderServiceImpl service =
         new GisFolderServiceImpl(
-            folderMapper, mock(GisDatasetMapper.class), mock(GisLayerMapper.class));
+            datasetFolderMapper,
+            serviceFolderMapper,
+            mock(GisDatasetMapper.class),
+            mock(GisLayerMapper.class));
 
-    when(folderMapper.selectCount(any())).thenReturn(0L);
-    when(folderMapper.insert(any(GisFolder.class)))
+    when(datasetFolderMapper.selectCount(any())).thenReturn(0L);
+    when(datasetFolderMapper.insert(any(GisDatasetFolder.class)))
         .thenAnswer(inv -> {
-          GisFolder f = inv.getArgument(0);
+          GisDatasetFolder f = inv.getArgument(0);
           f.setId(f.getParentId() == null ? 10L : 11L);
           return 1;
         });
@@ -99,9 +120,10 @@ class GisFolderServiceImplTest {
     assertThat(root.id()).isEqualTo(10L);
     assertThat(root.path()).isEqualTo("/10/");
     assertThat(root.depth()).isEqualTo(1);
+    assertThat(root.scope()).isEqualTo("dataset");
 
-    GisFolder parent = folder(10L, "dataset", null, "基础底图", "/10/", 1, 1);
-    when(folderMapper.selectById(10L)).thenReturn(parent);
+    GisDatasetFolder parent = dsFolder(10L, null, "基础底图", "/10/", 1, 1);
+    when(datasetFolderMapper.selectById(10L)).thenReturn(parent);
     GisFolderView child = service.create(new GisFolderCreateRequest("dataset", 10L, "省界", 0));
     assertThat(child.id()).isEqualTo(11L);
     assertThat(child.path()).isEqualTo("/10/11/");
@@ -113,23 +135,23 @@ class GisFolderServiceImplTest {
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.VALIDATION);
 
-    // 跨 scope 创建
+    // 跨表（跨 scope）创建
     assertThatThrownBy(() -> service.create(new GisFolderCreateRequest("layer", 10L, "图层", 0)))
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.VALIDATION);
 
     // 同级重名
-    when(folderMapper.selectCount(any())).thenReturn(1L);
+    when(datasetFolderMapper.selectCount(any())).thenReturn(1L);
     assertThatThrownBy(() -> service.create(new GisFolderCreateRequest("dataset", null, "基础底图", 0)))
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.CONFLICT);
 
     // 超 8 层深度限制
-    when(folderMapper.selectCount(any())).thenReturn(0L);
-    GisFolder deep = folder(99L, "dataset", 98L, "L8", "/1/2/3/4/5/6/7/99/", 8, 0);
-    when(folderMapper.selectById(99L)).thenReturn(deep);
+    when(datasetFolderMapper.selectCount(any())).thenReturn(0L);
+    GisDatasetFolder deep = dsFolder(99L, 98L, "L8", "/1/2/3/4/5/6/7/99/", 8, 0);
+    when(datasetFolderMapper.selectById(99L)).thenReturn(deep);
     assertThatThrownBy(() -> service.create(new GisFolderCreateRequest("dataset", 99L, "L9", 0)))
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
@@ -138,20 +160,24 @@ class GisFolderServiceImplTest {
 
   @Test
   void movesFolderUpdatesSubtreeAndPreventsCycles() {
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisDatasetFolderMapper datasetFolderMapper = mock(GisDatasetFolderMapper.class);
+    GisServiceFolderMapper serviceFolderMapper = mock(GisServiceFolderMapper.class);
     GisFolderServiceImpl service =
         new GisFolderServiceImpl(
-            folderMapper, mock(GisDatasetMapper.class), mock(GisLayerMapper.class));
+            datasetFolderMapper,
+            serviceFolderMapper,
+            mock(GisDatasetMapper.class),
+            mock(GisLayerMapper.class));
 
-    GisFolder nodeA = folder(1L, "dataset", null, "A", "/1/", 1, 0);
-    GisFolder nodeB = folder(2L, "dataset", 1L, "B", "/1/2/", 2, 0);
-    GisFolder target = folder(3L, "dataset", null, "C", "/3/", 1, 0);
+    GisDatasetFolder nodeA = dsFolder(1L, null, "A", "/1/", 1, 0);
+    GisDatasetFolder nodeB = dsFolder(2L, 1L, "B", "/1/2/", 2, 0);
+    GisDatasetFolder target = dsFolder(3L, null, "C", "/3/", 1, 0);
 
-    when(folderMapper.selectById(1L)).thenReturn(nodeA);
-    when(folderMapper.selectById(2L)).thenReturn(nodeB);
-    when(folderMapper.selectById(3L)).thenReturn(target);
-    when(folderMapper.selectCount(any())).thenReturn(0L);
-    when(folderMapper.selectList(any())).thenReturn(List.of(nodeB));
+    when(datasetFolderMapper.selectById(1L)).thenReturn(nodeA);
+    when(datasetFolderMapper.selectById(2L)).thenReturn(nodeB);
+    when(datasetFolderMapper.selectById(3L)).thenReturn(target);
+    when(datasetFolderMapper.selectCount(any())).thenReturn(0L);
+    when(datasetFolderMapper.selectList(any())).thenReturn(List.of(nodeB));
 
     // 禁止移入自身
     assertThatThrownBy(() -> service.update(1L, new GisFolderUpdateRequest(null, 1L, false, null)))
@@ -172,39 +198,42 @@ class GisFolderServiceImplTest {
     assertThat(moved.path()).isEqualTo("/3/1/");
     assertThat(moved.depth()).isEqualTo(2);
     assertThat(moved.sortOrder()).isEqualTo(5);
-    verify(folderMapper, Mockito.times(2)).update(Mockito.isNull(), any());
+    verify(datasetFolderMapper, Mockito.times(2)).update(Mockito.isNull(), any());
   }
 
   @Test
   void deletesOnlyEmptyFoldersForDatasetAndLayerScopes() {
-    GisFolderMapper folderMapper = mock(GisFolderMapper.class);
+    GisDatasetFolderMapper datasetFolderMapper = mock(GisDatasetFolderMapper.class);
+    GisServiceFolderMapper serviceFolderMapper = mock(GisServiceFolderMapper.class);
     GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
     GisLayerMapper layerMapper = mock(GisLayerMapper.class);
 
-    GisFolder dsFolder = folder(1L, "dataset", null, "DS", "/1/", 1, 0);
-    GisFolder layerFolder = folder(2L, "layer", null, "LY", "/2/", 1, 0);
-    when(folderMapper.selectById(1L)).thenReturn(dsFolder);
-    when(folderMapper.selectById(2L)).thenReturn(layerFolder);
+    GisDatasetFolder ds = dsFolder(1L, null, "DS", "/1/", 1, 0);
+    GisServiceFolder ly = svcFolder(2L, null, "LY", "/2/", 1, 0);
+    when(datasetFolderMapper.selectById(1L)).thenReturn(ds);
+    when(serviceFolderMapper.selectById(2L)).thenReturn(ly);
 
     GisFolderServiceImpl service =
-        new GisFolderServiceImpl(folderMapper, datasetMapper, layerMapper);
+        new GisFolderServiceImpl(
+            datasetFolderMapper, serviceFolderMapper, datasetMapper, layerMapper);
 
     // 存在子文件夹
-    when(folderMapper.selectCount(any())).thenReturn(1L);
+    when(datasetFolderMapper.selectCount(any())).thenReturn(1L);
     assertThatThrownBy(() -> service.delete(1L))
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.CONFLICT);
 
     // 存在数据集
-    when(folderMapper.selectCount(any())).thenReturn(0L);
+    when(datasetFolderMapper.selectCount(any())).thenReturn(0L);
     when(datasetMapper.selectCount(any())).thenReturn(2L);
     assertThatThrownBy(() -> service.delete(1L))
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.CONFLICT);
 
-    // 存在图层
+    // 存在图层（无 scope 自动定位到服务目录表）
+    when(serviceFolderMapper.selectCount(any())).thenReturn(0L);
     when(layerMapper.selectCount(any())).thenReturn(1L);
     assertThatThrownBy(() -> service.delete(2L))
         .isInstanceOf(BizException.class)
@@ -214,6 +243,10 @@ class GisFolderServiceImplTest {
     // 空目录删除成功
     when(datasetMapper.selectCount(any())).thenReturn(0L);
     service.delete(1L);
-    verify(folderMapper).deleteById(1L);
+    verify(datasetFolderMapper).deleteById(1L);
+
+    when(layerMapper.selectCount(any())).thenReturn(0L);
+    service.delete(2L, "layer");
+    verify(serviceFolderMapper).deleteById(2L);
   }
 }

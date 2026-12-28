@@ -1,15 +1,10 @@
 package com.gis.console.entity.gis;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
 import java.time.OffsetDateTime;
 
-/** GIS 逻辑文件夹实体（gis_core.gis_folders）：数据集与图层共用一套目录树，按 scope 隔离。 */
-@TableName("gis_core.gis_folders")
+/** GIS 逻辑文件夹统一领域对象：用于在服务层统一表达 {@link GisDatasetFolder} 与 {@link GisServiceFolder}。 */
 public class GisFolder {
 
-  @TableId(type = IdType.AUTO)
   private Long id;
 
   private Long tenantId;

@@ -49,14 +49,21 @@ public class FolderController {
   @PatchMapping("/{id}")
   public ApiResponse<GisFolderView> update(
       @Parameter(description = "文件夹 ID") @PathVariable Long id,
+      @Parameter(description = "目录作用域（可选）：dataset 数据集目录或 layer 图层目录")
+          @RequestParam(required = false)
+          String scope,
       @Valid @RequestBody GisFolderUpdateRequest request) {
-    return ApiResponse.ok(folderService.update(id, request));
+    return ApiResponse.ok(folderService.update(id, scope, request));
   }
 
   @Operation(summary = "删除文件夹")
   @DeleteMapping("/{id}")
-  public ApiResponse<Void> delete(@Parameter(description = "文件夹 ID") @PathVariable Long id) {
-    folderService.delete(id);
+  public ApiResponse<Void> delete(
+      @Parameter(description = "文件夹 ID") @PathVariable Long id,
+      @Parameter(description = "目录作用域（可选）：dataset 数据集目录或 layer 图层目录")
+          @RequestParam(required = false)
+          String scope) {
+    folderService.delete(id, scope);
     return ApiResponse.ok(null);
   }
 }
