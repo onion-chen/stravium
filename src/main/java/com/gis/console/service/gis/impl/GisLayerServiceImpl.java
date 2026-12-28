@@ -21,6 +21,8 @@ import com.gis.console.entity.gis.dto.GisStyleConfig;
 import com.gis.console.entity.gis.vo.GisCatalogFolderNodeView;
 import com.gis.console.entity.gis.vo.GisCatalogResponse;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerLegendView;
+import com.gis.console.entity.gis.vo.GisLayerLegendView.LegendItem;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import com.gis.console.mapper.gis.GisDatasetMapper;
@@ -512,6 +514,397 @@ public class GisLayerServiceImpl implements GisLayerService {
     }
     Map<Long, String> folderNames = loadFolderNames(List.of(layer));
     return toAdminView(layer, resolveFolderName(folderNames, layer.getFolderId()));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public GisLayerLegendView getAdminLegend(Long id) {
+    GisLayer layer = layerMapper.selectById(id);
+    if (layer == null) {
+      throw new BizException(ErrorCode.NOT_FOUND, "图层不存在");
+    }
+    GisDataset dataset = datasetMapper.selectById(layer.getDatasetId());
+    return buildLegendView(layer, dataset);
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public GisLayerLegendView getPublicLegend(String slug, String apiKey) {
+    if (slug == null || slug.isBlank()) {
+      throw new BizException(ErrorCode.NOT_FOUND, "图层不存在");
+    }
+    GisLayer layer =
+        layerMapper.selectOne(
+            new LambdaQueryWrapper<GisLayer>()
+                .eq(GisLayer::getSlug, slug.trim())
+                .eq(GisLayer::getEnabled, true)
+                .last("LIMIT 1"));
+    if (layer == null) {
+      throw new BizException(ErrorCode.NOT_FOUND, "图层不存在");
+    }
+    if (apiKey != null && !apiKey.isBlank()) {
+      ResolvedApiKey resolvedKey =
+          apiKeyService
+              .verify(apiKey)
+              .orElseThrow(() -> new BizException(ErrorCode.UNAUTHORIZED, "访问密钥无效或已过期"));
+      if (!"public".equals(layer.getVisibility())) {
+        boolean sameTenant = Objects.equals(layer.getTenantId(), resolvedKey.tenantId());
+        boolean allowed =
+            sameTenant
+                && (resolvedKey.allLayers()
+                    || resolvedKey.layerIds().contains(layer.getId())
+                    || (layer.getFolderId() != null
+                        && apiKeyService
+                            .resolveAuthorizedFolderIds(resolvedKey)
+                            .contains(layer.getFolderId())));
+        if (!allowed) {
+          throw new BizException(ErrorCode.FORBIDDEN, "当前访问密钥无权查看该图层图例");
+        }
+      }
+    } else if (!"public".equals(layer.getVisibility())) {
+      throw new BizException(ErrorCode.FORBIDDEN, "私有图层需要有效访问密钥");
+    }
+    GisDataset dataset = datasetMapper.selectById(layer.getDatasetId());
+    return buildLegendView(layer, dataset);
+  }
+
+  private GisLayerLegendView buildLegendView(GisLayer layer, GisDataset dataset) {
+    GisStyleConfig style = parseStyleConfig(layer.getStyleJson());
+    String category = dataset == null ? "vector" : dataset.getCategory();
+    String geometryHint = "imagery".equals(category) ? "raster" : "polygon";
+
+    if ("imagery".equals(category)) {
+      List<LegendItem> items = new ArrayList<>();
+      if (style != null
+          && style.raster() != null
+          && style.raster().colorizer() != null
+          && style.raster().colorizer().stops() != null) {
+        for (GisStyleConfig.ColorStop stop : style.raster().colorizer().stops()) {
+          String label =
+              (stop.label() != null && !stop.label().isBlank())
+                  ? stop.label().trim()
+                  : String.valueOf(stop.value());
+          items.add(
+              new LegendItem(
+                  label,
+                  "raster",
+                  stop.color(),
+                  stop.opacity() == null ? 1.0 : stop.opacity(),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  stop.value(),
+                  null));
+        }
+      }
+      return new GisLayerLegendView(
+          layer.getId(),
+          layer.getSlug(),
+          layer.getName(),
+          layer.getStyleVersion(),
+          "raster",
+          null,
+          items);
+    }
+
+    String renderMode =
+        (style == null || style.renderMode() == null || style.renderMode().isBlank())
+            ? "single"
+            : style.renderMode().trim().toLowerCase(Locale.ROOT);
+    GisStyleConfig.PolygonStyle poly = style == null ? null : style.polygon();
+    GisStyleConfig.LineStyle line = style == null ? null : style.line();
+    GisStyleConfig.PointStyle point = style == null ? null : style.point();
+
+    String baseFill =
+        poly != null && poly.fillColor() != null
+            ? poly.fillColor()
+            : (style != null && style.fillColor() != null ? style.fillColor() : "#3B82F6");
+    double baseFillOpacity =
+        poly != null && poly.fillOpacity() != null
+            ? poly.fillOpacity()
+            : (style != null && style.fillOpacity() != null ? style.fillOpacity() : 0.45);
+    String baseStroke =
+        poly != null && poly.strokeColor() != null
+            ? poly.strokeColor()
+            : (line != null && line.color() != null
+                ? line.color()
+                : (style != null && style.strokeColor() != null ? style.strokeColor() : "#1D4ED8"));
+    double baseStrokeWidth =
+        poly != null && poly.strokeWidth() != null
+            ? poly.strokeWidth()
+            : (line != null && line.width() != null
+                ? line.width()
+                : (style != null && style.strokeWidth() != null ? style.strokeWidth() : 1.2));
+    String baseDash =
+        poly != null && poly.strokeDashStyle() != null
+            ? poly.strokeDashStyle()
+            : (line != null && line.dashStyle() != null ? line.dashStyle() : "solid");
+    String basePointShape = point != null && point.shape() != null ? point.shape() : "circle";
+    double basePointSize = point != null && point.size() != null ? point.size() : 8.0;
+    String basePattern = poly != null && poly.fillPattern() != null ? poly.fillPattern() : "solid";
+
+    if ("categorized".equals(renderMode) && style != null && style.categorized() != null) {
+      GisStyleConfig.CategorizedStyle cat = style.categorized();
+      List<LegendItem> items = new ArrayList<>();
+      if (cat.items() != null) {
+        for (GisStyleConfig.CategoryItem item : cat.items()) {
+          String label =
+              (item.label() != null && !item.label().isBlank())
+                  ? item.label().trim()
+                  : String.valueOf(item.value());
+          items.add(
+              legendItemFromOverride(
+                  label,
+                  geometryHint,
+                  baseFill,
+                  baseFillOpacity,
+                  baseStroke,
+                  baseStrokeWidth,
+                  baseDash,
+                  basePointShape,
+                  basePointSize,
+                  basePattern,
+                  item.symbol(),
+                  null,
+                  null));
+        }
+      }
+      if (cat.showOther() == null || cat.showOther()) {
+        String otherLabel =
+            (cat.otherLabel() != null && !cat.otherLabel().isBlank())
+                ? cat.otherLabel().trim()
+                : "其他";
+        items.add(
+            legendItemFromOverride(
+                otherLabel,
+                geometryHint,
+                baseFill,
+                baseFillOpacity,
+                baseStroke,
+                baseStrokeWidth,
+                baseDash,
+                basePointShape,
+                basePointSize,
+                basePattern,
+                cat.otherSymbol(),
+                null,
+                null));
+      }
+      return new GisLayerLegendView(
+          layer.getId(),
+          layer.getSlug(),
+          layer.getName(),
+          layer.getStyleVersion(),
+          "categorized",
+          cat.field(),
+          items);
+    }
+
+    if ("graduated".equals(renderMode) && style != null && style.graduated() != null) {
+      GisStyleConfig.GraduatedStyle grad = style.graduated();
+      List<LegendItem> items = new ArrayList<>();
+      if (grad.breaks() != null) {
+        for (GisStyleConfig.GraduatedBreak br : grad.breaks()) {
+          String label =
+              (br.label() != null && !br.label().isBlank())
+                  ? br.label().trim()
+                  : formatRangeLabel(br.min(), br.max());
+          items.add(
+              legendItemFromOverride(
+                  label,
+                  geometryHint,
+                  baseFill,
+                  baseFillOpacity,
+                  baseStroke,
+                  baseStrokeWidth,
+                  baseDash,
+                  basePointShape,
+                  basePointSize,
+                  basePattern,
+                  br.symbol(),
+                  br.min(),
+                  br.max()));
+        }
+      }
+      if (Boolean.TRUE.equals(grad.showOther())) {
+        String otherLabel =
+            (grad.otherLabel() != null && !grad.otherLabel().isBlank())
+                ? grad.otherLabel().trim()
+                : "其他";
+        items.add(
+            legendItemFromOverride(
+                otherLabel,
+                geometryHint,
+                baseFill,
+                baseFillOpacity,
+                baseStroke,
+                baseStrokeWidth,
+                baseDash,
+                basePointShape,
+                basePointSize,
+                basePattern,
+                grad.otherSymbol(),
+                null,
+                null));
+      }
+      return new GisLayerLegendView(
+          layer.getId(),
+          layer.getSlug(),
+          layer.getName(),
+          layer.getStyleVersion(),
+          "graduated",
+          grad.field(),
+          items);
+    }
+
+    if ("rule_based".equals(renderMode) && style != null && style.ruleBased() != null) {
+      GisStyleConfig.RuleBasedStyle rb = style.ruleBased();
+      List<LegendItem> items = new ArrayList<>();
+      if (rb.rules() != null) {
+        for (GisStyleConfig.StyleRule rule : rb.rules()) {
+          if (rule == null || Boolean.FALSE.equals(rule.enabled())) {
+            continue;
+          }
+          String label =
+              (rule.name() != null && !rule.name().isBlank()) ? rule.name().trim() : "未命名规则";
+          items.add(
+              legendItemFromOverride(
+                  label,
+                  geometryHint,
+                  baseFill,
+                  baseFillOpacity,
+                  baseStroke,
+                  baseStrokeWidth,
+                  baseDash,
+                  basePointShape,
+                  basePointSize,
+                  basePattern,
+                  rule.symbol(),
+                  null,
+                  null));
+        }
+      }
+      if (Boolean.TRUE.equals(rb.showOther())) {
+        String otherLabel =
+            (rb.otherLabel() != null && !rb.otherLabel().isBlank()) ? rb.otherLabel().trim() : "其他";
+        items.add(
+            legendItemFromOverride(
+                otherLabel,
+                geometryHint,
+                baseFill,
+                baseFillOpacity,
+                baseStroke,
+                baseStrokeWidth,
+                baseDash,
+                basePointShape,
+                basePointSize,
+                basePattern,
+                rb.otherSymbol(),
+                null,
+                null));
+      }
+      return new GisLayerLegendView(
+          layer.getId(),
+          layer.getSlug(),
+          layer.getName(),
+          layer.getStyleVersion(),
+          "rule_based",
+          null,
+          items);
+    }
+
+    return new GisLayerLegendView(
+        layer.getId(),
+        layer.getSlug(),
+        layer.getName(),
+        layer.getStyleVersion(),
+        "single",
+        null,
+        List.of(
+            new LegendItem(
+                layer.getName(),
+                geometryHint,
+                baseFill,
+                baseFillOpacity,
+                baseStroke,
+                baseStrokeWidth,
+                baseDash,
+                basePointShape,
+                basePointSize,
+                basePattern,
+                null,
+                null)));
+  }
+
+  private static LegendItem legendItemFromOverride(
+      String label,
+      String geometryHint,
+      String baseFill,
+      double baseFillOpacity,
+      String baseStroke,
+      double baseStrokeWidth,
+      String baseDash,
+      String basePointShape,
+      double basePointSize,
+      String basePattern,
+      GisStyleConfig.SymbolOverride ov,
+      Double min,
+      Double max) {
+    if (ov == null) {
+      return new LegendItem(
+          label,
+          geometryHint,
+          baseFill,
+          baseFillOpacity,
+          baseStroke,
+          baseStrokeWidth,
+          baseDash,
+          basePointShape,
+          basePointSize,
+          basePattern,
+          min,
+          max);
+    }
+    return new LegendItem(
+        label,
+        geometryHint,
+        ov.fillColor() != null && !ov.fillColor().isBlank() ? ov.fillColor() : baseFill,
+        ov.fillOpacity() != null ? ov.fillOpacity() : baseFillOpacity,
+        ov.strokeColor() != null && !ov.strokeColor().isBlank() ? ov.strokeColor() : baseStroke,
+        ov.strokeWidth() != null ? ov.strokeWidth() : baseStrokeWidth,
+        ov.dashStyle() != null && !ov.dashStyle().isBlank() ? ov.dashStyle() : baseDash,
+        ov.pointShape() != null && !ov.pointShape().isBlank() ? ov.pointShape() : basePointShape,
+        ov.pointSize() != null ? ov.pointSize() : basePointSize,
+        ov.fillPattern() != null && !ov.fillPattern().isBlank() ? ov.fillPattern() : basePattern,
+        min,
+        max);
+  }
+
+  private static String formatRangeLabel(Double min, Double max) {
+    if (min == null && max == null) {
+      return "全部";
+    }
+    if (min == null) {
+      return "< " + max;
+    }
+    if (max == null) {
+      return "≥ " + min;
+    }
+    return min + " – " + max;
+  }
+
+  private GisStyleConfig parseStyleConfig(String styleJson) {
+    if (styleJson == null || styleJson.isBlank()) {
+      return null;
+    }
+    try {
+      return objectMapper.readValue(styleJson, GisStyleConfig.class);
+    } catch (RuntimeException ex) {
+      return null;
+    }
   }
 
   @Override

@@ -1,6 +1,7 @@
 package com.gis.console.controller.open;
 
 import com.gis.console.common.ApiResponse;
+import com.gis.console.entity.gis.vo.GisLayerLegendView;
 import com.gis.console.entity.gis.vo.GisLayerPublicView;
 import com.gis.console.service.gis.GisLayerService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -8,6 +9,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -37,5 +39,15 @@ public class PublicLayerController {
           @RequestParam(value = "includeSubfolders", defaultValue = "true")
           boolean includeSubfolders) {
     return ApiResponse.ok(layerService.listPublicLayers(apiKey, folderId, includeSubfolders));
+  }
+
+  @Operation(summary = "获取指定图层的自动图例")
+  @GetMapping("/{slug}/legend")
+  public ApiResponse<GisLayerLegendView> legend(
+      @Parameter(description = "图层唯一标识 slug") @PathVariable String slug,
+      @Parameter(description = "访问密钥 X-API-Key，私有图层必填")
+          @RequestHeader(value = "X-API-Key", required = false)
+          String apiKey) {
+    return ApiResponse.ok(layerService.getPublicLegend(slug, apiKey));
   }
 }

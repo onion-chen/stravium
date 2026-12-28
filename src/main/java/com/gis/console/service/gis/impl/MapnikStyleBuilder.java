@@ -6,22 +6,33 @@ import com.gis.console.entity.gis.GisDataset;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
 import com.gis.console.entity.gis.dto.GisStyleConfig.CategorizedStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.CategoryItem;
+import com.gis.console.entity.gis.dto.GisStyleConfig.ColorStop;
 import com.gis.console.entity.gis.dto.GisStyleConfig.GraduatedBreak;
 import com.gis.console.entity.gis.dto.GisStyleConfig.GraduatedStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.LabelStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.LineStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.PointStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.PolygonStyle;
+import com.gis.console.entity.gis.dto.GisStyleConfig.RasterColorizer;
 import com.gis.console.entity.gis.dto.GisStyleConfig.RasterStyle;
+import com.gis.console.entity.gis.dto.GisStyleConfig.RuleBasedStyle;
+import com.gis.console.entity.gis.dto.GisStyleConfig.StyleRule;
 import com.gis.console.entity.gis.dto.GisStyleConfig.SymbolOverride;
 import com.gis.console.storage.ObjectStorageClient;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -29,8 +40,8 @@ import org.springframework.stereotype.Component;
 /**
  * 受控 Mapnik XML 样式生成器：仅处理 vector 与 imagery 类别，严格校验标识符并转义 XML。
  *
- * <p>矢量样式参考 QGIS 分层设计，拆分为面、线、点、标注四个独立 {@code <Style>}；数据源凭据统一使用 {@code ${PG_READ_*}} 占位符，由独立的
- * Mapnik 服务运行时注入只读账号。
+ * <p>矢量样式参考 QGIS 分层设计，拆分为面、线、点、标注四个独立 {@code <Style>}；支持单一、分类、分级、规则渲染、
+ * 面图案填充、点旋转、标注模板与排版、以及单波段栅格伪彩色着色；数据源凭据统一使用 {@code ${PG_READ_*}} 占位符。
  */
 @Component
 public class MapnikStyleBuilder {
@@ -39,20 +50,32 @@ public class MapnikStyleBuilder {
       Pattern.compile("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$");
   private static final Pattern FIELD_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
   private static final Pattern VECTOR_TABLE_PATTERN = Pattern.compile("^gis_data\\.layer_[0-9]+$");
+  private static final Pattern TEMPLATE_TOKEN_PATTERN = Pattern.compile("\\{([^}]+)\\}");
 
-  private static final Set<String> RENDER_MODES = Set.of("single", "categorized", "graduated");
+  private static final Set<String> RENDER_MODES =
+      Set.of("single", "categorized", "graduated", "rule_based");
   private static final Set<String> POINT_SHAPES =
       Set.of("circle", "square", "diamond", "triangle", "star", "cross");
+  private static final Set<String> PATTERN_TYPES =
+      Set.of("solid", "hatch_45", "hatch_135", "crosshatch", "horizontal", "vertical", "dots");
   private static final Set<String> LINE_CAPS = Set.of("round", "butt", "square");
   private static final Set<String> LINE_JOINS = Set.of("round", "miter", "bevel");
   private static final Set<String> LABEL_PLACEMENTS = Set.of("point", "line", "interior");
   private static final Set<String> RASTER_SCALINGS = Set.of("near", "bilinear", "lanczos");
+  private static final Set<String> COLORIZER_MODES = Set.of("linear", "discrete", "exact");
   private static final Set<String> GRADUATED_METHODS =
       Set.of("equal_interval", "quantile", "manual");
+  private static final Set<String> RULE_OPERATORS =
+      Set.of("eq", "ne", "gt", "gte", "lt", "lte", "in");
 
   private static final int MAX_CATEGORIES = 100;
   private static final int MAX_GRADUATED_BREAKS = 32;
+  private static final int MAX_RULES = 64;
+  private static final int MAX_IN_VALUES = 50;
   private static final int MAX_CATEGORY_VALUE_LENGTH = 200;
+  private static final int MAX_TEMPLATE_LENGTH = 120;
+  private static final int MIN_COLOR_STOPS = 2;
+  private static final int MAX_COLOR_STOPS = 64;
   private static final double WEB_MERCATOR_ZOOM_0_SCALE = 559082264.028;
 
   private static final Map<String, String> DASH_ARRAYS =
@@ -118,7 +141,7 @@ public class MapnikStyleBuilder {
   }
 
   /**
-   * 校验矢量样式配置（供 wms_wmts、mvt 与 wfs 复用同一套校验规则）。
+   * 校验矢量样式配置（供 wms_wmts、mvt、wfs 与样式模板库复用同一套校验规则）。
    *
    * @param style 待校验的样式配置
    */
@@ -126,24 +149,38 @@ public class MapnikStyleBuilder {
     if (style == null) {
       return;
     }
-    resolveRenderMode(style);
+    String mode = resolveRenderMode(style);
     resolvePointDefaults(style);
     resolveLineDefaults(style);
     resolvePolygonDefaults(style);
     resolveLabelConfig(style);
-    String mode = resolveRenderMode(style);
     if ("categorized".equals(mode)) {
       validateCategorized(style.categorized());
     } else if ("graduated".equals(mode)) {
       validateGraduated(style.graduated());
+    } else if ("rule_based".equals(mode)) {
+      validateRuleBased(style.ruleBased());
     }
   }
 
   /**
-   * 扫描样式中引用的非圆形点符号，返回需要同步写入对象存储的 SVG 素材映射。
+   * 校验影像栅格样式配置（含伪彩色色带校验）。
+   *
+   * @param style 待校验的样式配置
+   */
+  public void validateImageryStyle(GisStyleConfig style) {
+    if (style == null) {
+      return;
+    }
+    resolveImageryConfig(style);
+  }
+
+  /**
+   * 扫描样式中引用的非圆形点符号与非纯色面填充图案，返回需要同步写入对象存储的 SVG 素材映射。
    *
    * @param style 图层样式配置
-   * @return 键为相对样式 XML 目录的 POSIX 路径（如 {@code markers/square.svg}），值为 SVG 文本
+   * @return 键为相对样式 XML 目录的 POSIX 路径（如 {@code markers/square.svg} 或 {@code patterns/p_xxx.svg}），值为
+   *     SVG 文本
    */
   public Map<String, String> requiredMarkerAssets(GisStyleConfig style) {
     Map<String, String> assets = new LinkedHashMap<>();
@@ -154,33 +191,54 @@ public class MapnikStyleBuilder {
     if (point != null) {
       addMarkerAssetIfNeeded(assets, point.shape());
     }
+    ResolvedPolygon basePolygon = resolvePolygonDefaults(style);
+    addPatternAssetIfNeeded(assets, basePolygon);
+
     CategorizedStyle categorized = style.categorized();
     if (categorized != null) {
       if (categorized.items() != null) {
         for (CategoryItem item : categorized.items()) {
-          if (item != null && item.symbol() != null) {
-            addMarkerAssetIfNeeded(assets, item.symbol().pointShape());
+          if (item != null) {
+            scanSymbolOverrideAssets(assets, basePolygon, item.symbol());
           }
         }
       }
-      if (categorized.otherSymbol() != null) {
-        addMarkerAssetIfNeeded(assets, categorized.otherSymbol().pointShape());
-      }
+      scanSymbolOverrideAssets(assets, basePolygon, categorized.otherSymbol());
     }
     GraduatedStyle graduated = style.graduated();
     if (graduated != null) {
       if (graduated.breaks() != null) {
         for (GraduatedBreak item : graduated.breaks()) {
-          if (item != null && item.symbol() != null) {
-            addMarkerAssetIfNeeded(assets, item.symbol().pointShape());
+          if (item != null) {
+            scanSymbolOverrideAssets(assets, basePolygon, item.symbol());
           }
         }
       }
-      if (graduated.otherSymbol() != null) {
-        addMarkerAssetIfNeeded(assets, graduated.otherSymbol().pointShape());
+      scanSymbolOverrideAssets(assets, basePolygon, graduated.otherSymbol());
+    }
+    RuleBasedStyle ruleBased = style.ruleBased();
+    if (ruleBased != null) {
+      if (ruleBased.rules() != null) {
+        for (StyleRule rule : ruleBased.rules()) {
+          if (rule != null && !Boolean.FALSE.equals(rule.enabled())) {
+            scanSymbolOverrideAssets(assets, basePolygon, rule.symbol());
+          }
+        }
       }
+      scanSymbolOverrideAssets(assets, basePolygon, ruleBased.otherSymbol());
     }
     return assets;
+  }
+
+  private static void scanSymbolOverrideAssets(
+      Map<String, String> assets, ResolvedPolygon basePolygon, SymbolOverride ov) {
+    if (ov == null) {
+      return;
+    }
+    addMarkerAssetIfNeeded(assets, ov.pointShape());
+    if (notBlank(ov.fillPattern()) || notBlank(ov.patternColor())) {
+      addPatternAssetIfNeeded(assets, applyPolygonOverride(basePolygon, ov));
+    }
   }
 
   private static void addMarkerAssetIfNeeded(Map<String, String> assets, String shapeRaw) {
@@ -200,6 +258,141 @@ public class MapnikStyleBuilder {
     }
   }
 
+  private static String addPatternAssetIfNeeded(
+      Map<String, String> assets, ResolvedPolygon polygon) {
+    if ("solid".equals(polygon.fillPattern())) {
+      return null;
+    }
+    String color =
+        notBlank(polygon.patternColor()) ? polygon.patternColor() : polygon.strokeColor();
+    String key =
+        patternRelativePath(
+            polygon.fillPattern(), color, polygon.patternSpacing(), polygon.patternStrokeWidth());
+    assets.computeIfAbsent(
+        key,
+        ignored ->
+            buildPatternSvg(
+                polygon.fillPattern(),
+                color,
+                polygon.patternSpacing(),
+                polygon.patternStrokeWidth()));
+    return key;
+  }
+
+  private static String patternRelativePath(
+      String pattern, String color, double spacing, double strokeWidth) {
+    String spec =
+        pattern
+            + "|"
+            + color.toUpperCase(Locale.ROOT)
+            + "|"
+            + formatNumber(spacing)
+            + "|"
+            + formatNumber(strokeWidth);
+    try {
+      MessageDigest md = MessageDigest.getInstance("SHA-256");
+      byte[] digest = md.digest(spec.getBytes(StandardCharsets.UTF_8));
+      return "patterns/p_" + HexFormat.of().formatHex(digest).substring(0, 12) + ".svg";
+    } catch (NoSuchAlgorithmException ex) {
+      throw new IllegalStateException("SHA-256 不可用", ex);
+    }
+  }
+
+  private static String buildPatternSvg(
+      String pattern, String color, double spacing, double strokeWidth) {
+    String s = formatNumber(spacing);
+    String sw = formatNumber(strokeWidth);
+    String half = formatNumber(spacing / 2.0);
+    String body =
+        switch (pattern) {
+          case "hatch_45" ->
+              "<line x1=\"0\" y1=\""
+                  + s
+                  + "\" x2=\""
+                  + s
+                  + "\" y2=\"0\" stroke=\""
+                  + color
+                  + "\" stroke-width=\""
+                  + sw
+                  + "\"/>";
+          case "hatch_135" ->
+              "<line x1=\"0\" y1=\"0\" x2=\""
+                  + s
+                  + "\" y2=\""
+                  + s
+                  + "\" stroke=\""
+                  + color
+                  + "\" stroke-width=\""
+                  + sw
+                  + "\"/>";
+          case "crosshatch" ->
+              "<line x1=\"0\" y1=\""
+                  + s
+                  + "\" x2=\""
+                  + s
+                  + "\" y2=\"0\" stroke=\""
+                  + color
+                  + "\" stroke-width=\""
+                  + sw
+                  + "\"/>"
+                  + "<line x1=\"0\" y1=\"0\" x2=\""
+                  + s
+                  + "\" y2=\""
+                  + s
+                  + "\" stroke=\""
+                  + color
+                  + "\" stroke-width=\""
+                  + sw
+                  + "\"/>";
+          case "horizontal" ->
+              "<line x1=\"0\" y1=\""
+                  + half
+                  + "\" x2=\""
+                  + s
+                  + "\" y2=\""
+                  + half
+                  + "\" stroke=\""
+                  + color
+                  + "\" stroke-width=\""
+                  + sw
+                  + "\"/>";
+          case "vertical" ->
+              "<line x1=\""
+                  + half
+                  + "\" y1=\"0\" x2=\""
+                  + half
+                  + "\" y2=\""
+                  + s
+                  + "\" stroke=\""
+                  + color
+                  + "\" stroke-width=\""
+                  + sw
+                  + "\"/>";
+          case "dots" ->
+              "<circle cx=\""
+                  + half
+                  + "\" cy=\""
+                  + half
+                  + "\" r=\""
+                  + sw
+                  + "\" fill=\""
+                  + color
+                  + "\"/>";
+          default -> throw new BizException(ErrorCode.VALIDATION, "不支持的面填充图案：" + pattern);
+        };
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 "
+        + s
+        + " "
+        + s
+        + "\" width=\""
+        + s
+        + "\" height=\""
+        + s
+        + "\">"
+        + body
+        + "</svg>";
+  }
+
   private String buildVectorXml(GisDataset dataset, GisStyleConfig style, String safeName) {
     String tableName = dataset.getTableName();
     if (tableName == null || !VECTOR_TABLE_PATTERN.matcher(tableName).matches()) {
@@ -217,6 +410,8 @@ public class MapnikStyleBuilder {
       validateCategorized(style.categorized());
     } else if ("graduated".equals(mode)) {
       validateGraduated(style.graduated());
+    } else if ("rule_based".equals(mode)) {
+      validateRuleBased(style.ruleBased());
     }
 
     String polygonStyleName = safeName + "_polygon";
@@ -229,22 +424,18 @@ public class MapnikStyleBuilder {
     sb.append("<Map srs=\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1");
     sb.append(" +units=m +nadgrids=@null +wktext +no_defs\" buffer-size=\"64\">\n");
 
-    // 1. 面样式
     sb.append("  <Style name=\"").append(polygonStyleName).append("\" filter-mode=\"first\">\n");
     appendGeometryRules(sb, "polygon", mode, style, basePolygon, baseLine, basePoint);
     sb.append("  </Style>\n");
 
-    // 2. 线样式
     sb.append("  <Style name=\"").append(lineStyleName).append("\" filter-mode=\"first\">\n");
     appendGeometryRules(sb, "linestring", mode, style, basePolygon, baseLine, basePoint);
     sb.append("  </Style>\n");
 
-    // 3. 点样式
     sb.append("  <Style name=\"").append(pointStyleName).append("\" filter-mode=\"first\">\n");
     appendGeometryRules(sb, "point", mode, style, basePolygon, baseLine, basePoint);
     sb.append("  </Style>\n");
 
-    // 4. 标注样式（可选）
     boolean hasLabel = label != null;
     if (hasLabel) {
       sb.append("  <Style name=\"").append(labelStyleName).append("\">\n");
@@ -292,15 +483,7 @@ public class MapnikStyleBuilder {
   private String buildImageryXml(GisDataset dataset, GisStyleConfig style, String safeName) {
     String artifactKey = ObjectStorageClient.validateRelativeKey(dataset.getArtifactKey());
     String safeBucket = ObjectStorageClient.validateRelativeKey(cogBucket);
-    RasterStyle raster = style == null ? null : style.raster();
-    Double opacityInput =
-        raster != null && raster.opacity() != null
-            ? raster.opacity()
-            : (style == null ? null : style.fillOpacity());
-    double opacity = safeRange(opacityInput, 0.0, 1.0, 1.0, "影像透明度必须在 0 到 1 之间");
-    String scaling =
-        safeEnum(
-            raster == null ? null : raster.scaling(), RASTER_SCALINGS, "bilinear", "不支持的重采样算法");
+    ResolvedImagery imagery = resolveImageryConfig(style);
     int srid = dataset.getSrid() == null ? 4326 : dataset.getSrid();
 
     StringBuilder sb = new StringBuilder();
@@ -309,11 +492,34 @@ public class MapnikStyleBuilder {
     sb.append(" +units=m +nadgrids=@null +wktext +no_defs\">\n");
     sb.append("  <Style name=\"").append(safeName).append("\">\n");
     sb.append("    <Rule>\n");
-    sb.append("      <RasterSymbolizer opacity=\"")
-        .append(opacity)
-        .append("\" scaling=\"")
-        .append(scaling)
-        .append("\"/>\n");
+    if (imagery.colorizer() == null) {
+      sb.append("      <RasterSymbolizer opacity=\"")
+          .append(imagery.opacity())
+          .append("\" scaling=\"")
+          .append(imagery.scaling())
+          .append("\"/>\n");
+    } else {
+      ResolvedColorizer col = imagery.colorizer();
+      sb.append("      <RasterSymbolizer opacity=\"")
+          .append(imagery.opacity())
+          .append("\" scaling=\"")
+          .append(imagery.scaling())
+          .append("\">\n");
+      sb.append("        <RasterColorizer default-mode=\"")
+          .append(col.mode())
+          .append("\" default-color=\"")
+          .append(toRgba(col.defaultColor(), col.defaultOpacity()))
+          .append("\">\n");
+      for (ResolvedColorStop stop : col.stops()) {
+        sb.append("          <stop value=\"")
+            .append(formatNumber(stop.value()))
+            .append("\" color=\"")
+            .append(toRgba(stop.color(), stop.opacity()))
+            .append("\"/>\n");
+      }
+      sb.append("        </RasterColorizer>\n");
+      sb.append("      </RasterSymbolizer>\n");
+    }
     sb.append("    </Rule>\n");
     sb.append("  </Style>\n");
     sb.append("  <Layer name=\"")
@@ -349,10 +555,9 @@ public class MapnikStyleBuilder {
       String field = cat.field().trim();
       for (CategoryItem item : cat.items()) {
         String filter = geomFilter + " and [" + field + "] = " + formatLiteral(item.value());
-        SymbolOverride ov = item.symbol();
         sb.append("    <Rule>\n");
         sb.append("      <Filter>").append(escapeXml(filter)).append("</Filter>\n");
-        appendSymbolizers(sb, geomType, basePolygon, baseLine, basePoint, ov);
+        appendSymbolizers(sb, geomType, basePolygon, baseLine, basePoint, item.symbol());
         sb.append("    </Rule>\n");
       }
       boolean showOther = cat.showOther() == null || cat.showOther();
@@ -378,11 +583,32 @@ public class MapnikStyleBuilder {
         appendSymbolizers(sb, geomType, basePolygon, baseLine, basePoint, br.symbol());
         sb.append("    </Rule>\n");
       }
-      boolean showOther = Boolean.TRUE.equals(grad.showOther());
-      if (showOther) {
+      if (Boolean.TRUE.equals(grad.showOther())) {
         sb.append("    <Rule>\n");
         sb.append("      <Filter>").append(geomFilter).append("</Filter>\n");
         appendSymbolizers(sb, geomType, basePolygon, baseLine, basePoint, grad.otherSymbol());
+        sb.append("    </Rule>\n");
+      }
+      return;
+    }
+
+    if ("rule_based".equals(mode)) {
+      RuleBasedStyle rb = style.ruleBased();
+      for (StyleRule rule : rb.rules()) {
+        if (Boolean.FALSE.equals(rule.enabled())) {
+          continue;
+        }
+        String filter = buildRuleFilter(geomFilter, rule);
+        sb.append("    <Rule>\n");
+        appendScaleDenominators(sb, rule.minZoom(), rule.maxZoom());
+        sb.append("      <Filter>").append(escapeXml(filter)).append("</Filter>\n");
+        appendSymbolizers(sb, geomType, basePolygon, baseLine, basePoint, rule.symbol());
+        sb.append("    </Rule>\n");
+      }
+      if (Boolean.TRUE.equals(rb.showOther())) {
+        sb.append("    <Rule>\n");
+        sb.append("      <Filter>").append(geomFilter).append("</Filter>\n");
+        appendSymbolizers(sb, geomType, basePolygon, baseLine, basePoint, rb.otherSymbol());
         sb.append("    </Rule>\n");
       }
       return;
@@ -417,6 +643,16 @@ public class MapnikStyleBuilder {
         .append("\" fill-opacity=\"")
         .append(p.fillOpacity())
         .append("\"/>\n");
+    if (!"solid".equals(p.fillPattern())) {
+      String color = notBlank(p.patternColor()) ? p.patternColor() : p.strokeColor();
+      String patternFile =
+          patternRelativePath(p.fillPattern(), color, p.patternSpacing(), p.patternStrokeWidth());
+      sb.append("      <PolygonPatternSymbolizer file=\"")
+          .append(patternFile)
+          .append("\" opacity=\"")
+          .append(p.strokeOpacity())
+          .append("\"/>\n");
+    }
     if (p.strokeWidth() > 0.0 && p.strokeOpacity() > 0.0) {
       sb.append("      <LineSymbolizer stroke=\"")
           .append(p.strokeColor())
@@ -492,7 +728,13 @@ public class MapnikStyleBuilder {
         .append(pt.strokeOpacity())
         .append("\" allow-overlap=\"")
         .append(pt.allowOverlap())
-        .append("\"/>\n");
+        .append("\"");
+    if (notBlank(pt.rotationField())) {
+      sb.append(" transform=\"rotate([").append(pt.rotationField()).append("])\"");
+    } else if (pt.rotation() != 0.0) {
+      sb.append(" transform=\"rotate(").append(formatNumber(pt.rotation())).append(")\"");
+    }
+    sb.append("/>\n");
   }
 
   private static void appendScaleDenominators(StringBuilder sb, Integer minZoom, Integer maxZoom) {
@@ -532,13 +774,63 @@ public class MapnikStyleBuilder {
     if (label.offsetY() != 0.0) {
       sb.append(" dy=\"").append(label.offsetY()).append("\"");
     }
+    if (label.wrapWidth() > 0.0) {
+      sb.append(" wrap-width=\"").append(formatNumber(label.wrapWidth())).append("\"");
+    }
+    if (label.characterSpacing() > 0.0) {
+      sb.append(" character-spacing=\"")
+          .append(formatNumber(label.characterSpacing()))
+          .append("\"");
+    }
+    if (label.repeatDistance() > 0.0) {
+      sb.append(" spacing=\"").append(formatNumber(label.repeatDistance())).append("\"");
+    }
+    if (label.rotation() != 0.0) {
+      sb.append(" orientation=\"").append(formatNumber(label.rotation())).append("\"");
+    }
     sb.append(" allow-overlap=\"")
         .append(label.allowOverlap())
         .append("\" minimum-distance=\"")
         .append(label.minDistance())
-        .append("\">[")
-        .append(label.field())
-        .append("]</TextSymbolizer>\n");
+        .append("\">")
+        .append(escapeXml(label.expression()))
+        .append("</TextSymbolizer>\n");
+  }
+
+  private static String buildLabelExpression(String templateRaw, String fieldRaw) {
+    if (!notBlank(templateRaw)) {
+      String field = safeField(fieldRaw, "非法的标注字段名");
+      return "[" + field + "]";
+    }
+    String template = templateRaw.trim();
+    if (template.length() > MAX_TEMPLATE_LENGTH) {
+      throw new BizException(ErrorCode.VALIDATION, "标注模板长度不能超过 " + MAX_TEMPLATE_LENGTH);
+    }
+    Matcher matcher = TEMPLATE_TOKEN_PATTERN.matcher(template);
+    List<String> parts = new ArrayList<>();
+    int lastEnd = 0;
+    boolean hasField = false;
+    while (matcher.find()) {
+      if (matcher.start() > lastEnd) {
+        String literal = template.substring(lastEnd, matcher.start());
+        parts.add(quoteStringLiteral(literal));
+      }
+      String field = safeField(matcher.group(1), "标注模板包含非法字段名：" + matcher.group(1));
+      parts.add("[" + field + "]");
+      hasField = true;
+      lastEnd = matcher.end();
+    }
+    if (lastEnd < template.length()) {
+      parts.add(quoteStringLiteral(template.substring(lastEnd)));
+    }
+    if (!hasField) {
+      throw new BizException(ErrorCode.VALIDATION, "标注模板至少需要包含一个 {字段名} 占位符");
+    }
+    return String.join(" + ", parts);
+  }
+
+  private static String quoteStringLiteral(String text) {
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'";
   }
 
   private static String buildRangeFilter(
@@ -554,11 +846,55 @@ public class MapnikStyleBuilder {
     return expr.toString();
   }
 
+  private static String buildRuleFilter(String geomFilter, StyleRule rule) {
+    if (!notBlank(rule.filterField())) {
+      return geomFilter;
+    }
+    String field = safeField(rule.filterField(), "规则过滤字段名不合法");
+    String op =
+        notBlank(rule.filterOperator())
+            ? rule.filterOperator().trim().toLowerCase(Locale.ROOT)
+            : "eq";
+    if (!RULE_OPERATORS.contains(op)) {
+      throw new BizException(ErrorCode.VALIDATION, "不支持的规则操作符：" + rule.filterOperator());
+    }
+    if ("in".equals(op)) {
+      if (!(rule.filterValue() instanceof Collection<?> values) || values.isEmpty()) {
+        throw new BizException(ErrorCode.VALIDATION, "in 操作符需要传入非空数组");
+      }
+      if (values.size() > MAX_IN_VALUES) {
+        throw new BizException(ErrorCode.VALIDATION, "in 操作符最多支持 " + MAX_IN_VALUES + " 个值");
+      }
+      List<String> clauses = new ArrayList<>(values.size());
+      for (Object value : values) {
+        if (value == null) {
+          throw new BizException(ErrorCode.VALIDATION, "规则过滤值不能为空");
+        }
+        clauses.add("[" + field + "] = " + formatLiteral(value));
+      }
+      return geomFilter + " and (" + String.join(" or ", clauses) + ")";
+    }
+    if (rule.filterValue() == null) {
+      throw new BizException(ErrorCode.VALIDATION, "规则过滤值不能为空");
+    }
+    String symbol =
+        switch (op) {
+          case "eq" -> "=";
+          case "ne" -> "!=";
+          case "gt" -> ">";
+          case "gte" -> ">=";
+          case "lt" -> "<";
+          case "lte" -> "<=";
+          default -> throw new BizException(ErrorCode.VALIDATION, "不支持的规则操作符：" + op);
+        };
+    return geomFilter + " and [" + field + "] " + symbol + " " + formatLiteral(rule.filterValue());
+  }
+
   private static String formatLiteral(Object value) {
     if (value instanceof Number number) {
       double d = number.doubleValue();
       if (!Double.isFinite(d)) {
-        throw new BizException(ErrorCode.VALIDATION, "分类值必须是有限数值");
+        throw new BizException(ErrorCode.VALIDATION, "规则或分类值必须是有限数值");
       }
       if (value instanceof Integer || value instanceof Long || value instanceof Short) {
         return String.valueOf(number.longValue());
@@ -570,12 +906,11 @@ public class MapnikStyleBuilder {
     }
     if (value instanceof String str) {
       if (str.length() > MAX_CATEGORY_VALUE_LENGTH) {
-        throw new BizException(ErrorCode.VALIDATION, "分类值长度不能超过 " + MAX_CATEGORY_VALUE_LENGTH);
+        throw new BizException(ErrorCode.VALIDATION, "规则或分类值长度不能超过 " + MAX_CATEGORY_VALUE_LENGTH);
       }
-      String escaped = str.replace("\\", "\\\\").replace("'", "\\'");
-      return "'" + escaped + "'";
+      return quoteStringLiteral(str);
     }
-    throw new BizException(ErrorCode.VALIDATION, "分类值仅支持字符串、数字或布尔值");
+    throw new BizException(ErrorCode.VALIDATION, "规则或分类值仅支持字符串、数字或布尔值");
   }
 
   private static String resolveRenderMode(GisStyleConfig style) {
@@ -614,8 +949,21 @@ public class MapnikStyleBuilder {
     double strokeOpacity =
         safeRange(p == null ? null : p.strokeOpacity(), 0.0, 1.0, 1.0, "点描边透明度必须在 0 到 1 之间");
     boolean allowOverlap = p == null || p.allowOverlap() == null || p.allowOverlap();
+    double rotation =
+        safeRange(p == null ? null : p.rotation(), -360.0, 360.0, 0.0, "点旋转角度必须在 -360 到 360 之间");
+    String rotationField =
+        p != null && notBlank(p.rotationField()) ? safeField(p.rotationField(), "点旋转字段名不合法") : null;
     return new ResolvedPoint(
-        shape, size, fillColor, fillOpacity, strokeColor, strokeWidth, strokeOpacity, allowOverlap);
+        shape,
+        size,
+        fillColor,
+        fillOpacity,
+        strokeColor,
+        strokeWidth,
+        strokeOpacity,
+        allowOverlap,
+        rotation,
+        rotationField);
   }
 
   private static ResolvedLine resolveLineDefaults(GisStyleConfig style) {
@@ -690,8 +1038,26 @@ public class MapnikStyleBuilder {
     double strokeOpacity =
         safeRange(p == null ? null : p.strokeOpacity(), 0.0, 1.0, 1.0, "描边透明度必须在 0 到 1 之间");
     String strokeDashStyle = safeDashStyle(p == null ? null : p.strokeDashStyle(), "solid");
+    String fillPattern =
+        safeEnum(p == null ? null : p.fillPattern(), PATTERN_TYPES, "solid", "不支持的面填充图案");
+    String patternColor =
+        p != null && notBlank(p.patternColor()) ? safeColor(p.patternColor(), strokeColor) : null;
+    double patternSpacing =
+        safeRange(p == null ? null : p.patternSpacing(), 4.0, 32.0, 10.0, "图案间距必须在 4 到 32 之间");
+    double patternStrokeWidth =
+        safeRange(
+            p == null ? null : p.patternStrokeWidth(), 0.5, 6.0, 1.2, "图案线宽或点半径必须在 0.5 到 6 之间");
     return new ResolvedPolygon(
-        fillColor, fillOpacity, strokeColor, strokeWidth, strokeOpacity, strokeDashStyle);
+        fillColor,
+        fillOpacity,
+        strokeColor,
+        strokeWidth,
+        strokeOpacity,
+        strokeDashStyle,
+        fillPattern,
+        patternColor,
+        patternSpacing,
+        patternStrokeWidth);
   }
 
   private static ResolvedLabel resolveLabelConfig(GisStyleConfig style) {
@@ -699,14 +1065,15 @@ public class MapnikStyleBuilder {
       return null;
     }
     LabelStyle l = style.label();
-    String fieldRaw = l != null && notBlank(l.field()) ? l.field() : style.labelField();
     if (l != null && Boolean.FALSE.equals(l.enabled())) {
       return null;
     }
-    if (fieldRaw == null || fieldRaw.isBlank()) {
+    String templateRaw = l == null ? null : l.template();
+    String fieldRaw = l != null && notBlank(l.field()) ? l.field() : style.labelField();
+    if (!notBlank(templateRaw) && !notBlank(fieldRaw)) {
       return null;
     }
-    String field = safeField(fieldRaw, "非法的标注字段名");
+    String expression = buildLabelExpression(templateRaw, fieldRaw);
     String color =
         safeColor(l != null && notBlank(l.color()) ? l.color() : style.labelColor(), "#0F172A");
     double opacity = safeRange(l == null ? null : l.opacity(), 0.0, 1.0, 1.0, "标注透明度必须在 0 到 1 之间");
@@ -725,17 +1092,17 @@ public class MapnikStyleBuilder {
         safeRange(l == null ? null : l.minDistance(), 0.0, 200.0, 10.0, "标注最小间距必须在 0 到 200 之间");
     Integer minZoom = l == null ? null : l.minZoom();
     Integer maxZoom = l == null ? null : l.maxZoom();
-    if (minZoom != null && (minZoom < 0 || minZoom > 22)) {
-      throw new BizException(ErrorCode.VALIDATION, "标注最小缩放层级必须在 0 到 22 之间");
-    }
-    if (maxZoom != null && (maxZoom < 0 || maxZoom > 22)) {
-      throw new BizException(ErrorCode.VALIDATION, "标注最大缩放层级必须在 0 到 22 之间");
-    }
-    if (minZoom != null && maxZoom != null && minZoom > maxZoom) {
-      throw new BizException(ErrorCode.VALIDATION, "标注最小缩放层级不能大于最大缩放层级");
-    }
+    validateZoomRange(minZoom, maxZoom, "标注");
+    double wrapWidth =
+        safeRange(l == null ? null : l.wrapWidth(), 0.0, 400.0, 0.0, "标注换行宽度必须在 0 到 400 之间");
+    double characterSpacing =
+        safeRange(l == null ? null : l.characterSpacing(), 0.0, 20.0, 0.0, "标注字符间距必须在 0 到 20 之间");
+    double repeatDistance =
+        safeRange(l == null ? null : l.repeatDistance(), 0.0, 1000.0, 0.0, "标注重复间距必须在 0 到 1000 之间");
+    double rotation =
+        safeRange(l == null ? null : l.rotation(), -360.0, 360.0, 0.0, "标注旋转角度必须在 -360 到 360 之间");
     return new ResolvedLabel(
-        field,
+        expression,
         color,
         opacity,
         size,
@@ -747,7 +1114,66 @@ public class MapnikStyleBuilder {
         allowOverlap,
         minDistance,
         minZoom,
-        maxZoom);
+        maxZoom,
+        wrapWidth,
+        characterSpacing,
+        repeatDistance,
+        rotation);
+  }
+
+  private static ResolvedImagery resolveImageryConfig(GisStyleConfig style) {
+    RasterStyle raster = style == null ? null : style.raster();
+    Double opacityInput =
+        raster != null && raster.opacity() != null
+            ? raster.opacity()
+            : (style == null ? null : style.fillOpacity());
+    double opacity = safeRange(opacityInput, 0.0, 1.0, 1.0, "影像透明度必须在 0 到 1 之间");
+    String scaling =
+        safeEnum(
+            raster == null ? null : raster.scaling(), RASTER_SCALINGS, "bilinear", "不支持的重采样算法");
+    ResolvedColorizer colorizer = null;
+    if (raster != null && raster.colorizer() != null) {
+      RasterColorizer raw = raster.colorizer();
+      String mode = safeEnum(raw.mode(), COLORIZER_MODES, "linear", "不支持的伪彩色着色模式");
+      String defaultColor = safeColor(raw.defaultColor(), "#000000");
+      double defaultOpacity =
+          safeRange(raw.defaultOpacity(), 0.0, 1.0, 0.0, "默认颜色不透明度必须在 0 到 1 之间");
+      if (raw.stops() == null
+          || raw.stops().size() < MIN_COLOR_STOPS
+          || raw.stops().size() > MAX_COLOR_STOPS) {
+        throw new BizException(
+            ErrorCode.VALIDATION,
+            "伪彩色色带断点数量必须在 " + MIN_COLOR_STOPS + " 到 " + MAX_COLOR_STOPS + " 之间");
+      }
+      List<ResolvedColorStop> stops = new ArrayList<>(raw.stops().size());
+      Double prev = null;
+      for (ColorStop stop : raw.stops()) {
+        if (stop == null || stop.value() == null || !Double.isFinite(stop.value())) {
+          throw new BizException(ErrorCode.VALIDATION, "色带断点的数值必须为有限数字");
+        }
+        if (prev != null && stop.value() <= prev) {
+          throw new BizException(ErrorCode.VALIDATION, "色带断点的数值必须严格递增");
+        }
+        String color = safeColor(stop.color(), "#3B82F6");
+        double stopOpacity = safeRange(stop.opacity(), 0.0, 1.0, 1.0, "色带断点不透明度必须在 0 到 1 之间");
+        stops.add(new ResolvedColorStop(stop.value(), color, stopOpacity));
+        prev = stop.value();
+      }
+      colorizer = new ResolvedColorizer(mode, defaultColor, defaultOpacity, stops);
+    }
+    return new ResolvedImagery(opacity, scaling, colorizer);
+  }
+
+  private static void validateZoomRange(Integer minZoom, Integer maxZoom, String labelPrefix) {
+    if (minZoom != null && (minZoom < 0 || minZoom > 22)) {
+      throw new BizException(ErrorCode.VALIDATION, labelPrefix + "最小缩放层级必须在 0 到 22 之间");
+    }
+    if (maxZoom != null && (maxZoom < 0 || maxZoom > 22)) {
+      throw new BizException(ErrorCode.VALIDATION, labelPrefix + "最大缩放层级必须在 0 到 22 之间");
+    }
+    if (minZoom != null && maxZoom != null && minZoom > maxZoom) {
+      throw new BizException(ErrorCode.VALIDATION, labelPrefix + "最小缩放层级不能大于最大缩放层级");
+    }
   }
 
   private static void validateCategorized(CategorizedStyle cat) {
@@ -806,6 +1232,26 @@ public class MapnikStyleBuilder {
     validateSymbolOverride(grad.otherSymbol());
   }
 
+  private static void validateRuleBased(RuleBasedStyle rb) {
+    if (rb == null || rb.rules() == null || rb.rules().isEmpty()) {
+      throw new BizException(ErrorCode.VALIDATION, "请至少添加一条渲染规则");
+    }
+    if (rb.rules().size() > MAX_RULES) {
+      throw new BizException(ErrorCode.VALIDATION, "渲染规则最多支持 " + MAX_RULES + " 条");
+    }
+    for (StyleRule rule : rb.rules()) {
+      if (rule == null) {
+        throw new BizException(ErrorCode.VALIDATION, "渲染规则不能为空");
+      }
+      validateZoomRange(rule.minZoom(), rule.maxZoom(), "规则");
+      if (!Boolean.FALSE.equals(rule.enabled())) {
+        buildRuleFilter("[mapnik::geometry_type]=polygon", rule);
+      }
+      validateSymbolOverride(rule.symbol());
+    }
+    validateSymbolOverride(rb.otherSymbol());
+  }
+
   private static void validateSymbolOverride(SymbolOverride ov) {
     if (ov == null) {
       return;
@@ -834,6 +1280,15 @@ public class MapnikStyleBuilder {
     if (notBlank(ov.pointShape())) {
       safeEnum(ov.pointShape(), POINT_SHAPES, "circle", "不支持的点符号形状");
     }
+    if (ov.rotation() != null) {
+      safeRange(ov.rotation(), -360.0, 360.0, 0.0, "点旋转角度必须在 -360 到 360 之间");
+    }
+    if (notBlank(ov.fillPattern())) {
+      safeEnum(ov.fillPattern(), PATTERN_TYPES, "solid", "不支持的面填充图案");
+    }
+    if (notBlank(ov.patternColor())) {
+      safeColor(ov.patternColor(), "#1D4ED8");
+    }
   }
 
   private static ResolvedPolygon applyPolygonOverride(ResolvedPolygon base, SymbolOverride ov) {
@@ -850,7 +1305,15 @@ public class MapnikStyleBuilder {
         ov.strokeOpacity() != null ? ov.strokeOpacity() : base.strokeOpacity(),
         notBlank(ov.dashStyle())
             ? safeDashStyle(ov.dashStyle(), base.strokeDashStyle())
-            : base.strokeDashStyle());
+            : base.strokeDashStyle(),
+        notBlank(ov.fillPattern())
+            ? safeEnum(ov.fillPattern(), PATTERN_TYPES, base.fillPattern(), "不支持的面填充图案")
+            : base.fillPattern(),
+        notBlank(ov.patternColor())
+            ? safeColor(ov.patternColor(), base.strokeColor())
+            : base.patternColor(),
+        base.patternSpacing(),
+        base.patternStrokeWidth());
   }
 
   private static ResolvedLine applyLineOverride(ResolvedLine base, SymbolOverride ov) {
@@ -891,7 +1354,27 @@ public class MapnikStyleBuilder {
             : base.strokeColor(),
         ov.strokeWidth() != null ? ov.strokeWidth() : base.strokeWidth(),
         ov.strokeOpacity() != null ? ov.strokeOpacity() : base.strokeOpacity(),
-        base.allowOverlap());
+        base.allowOverlap(),
+        ov.rotation() != null ? ov.rotation() : base.rotation(),
+        ov.rotation() != null ? null : base.rotationField());
+  }
+
+  private static String toRgba(String hex, double opacity) {
+    String clean = hex.trim().substring(1);
+    if (clean.length() == 3) {
+      clean =
+          ""
+              + clean.charAt(0)
+              + clean.charAt(0)
+              + clean.charAt(1)
+              + clean.charAt(1)
+              + clean.charAt(2)
+              + clean.charAt(2);
+    }
+    int r = Integer.parseInt(clean.substring(0, 2), 16);
+    int g = Integer.parseInt(clean.substring(2, 4), 16);
+    int b = Integer.parseInt(clean.substring(4, 6), 16);
+    return "rgba(" + r + "," + g + "," + b + "," + formatNumber(opacity) + ")";
   }
 
   private static boolean notBlank(String value) {
@@ -993,7 +1476,9 @@ public class MapnikStyleBuilder {
       String strokeColor,
       double strokeWidth,
       double strokeOpacity,
-      boolean allowOverlap) {}
+      boolean allowOverlap,
+      double rotation,
+      String rotationField) {}
 
   private record ResolvedLine(
       String color,
@@ -1012,10 +1497,14 @@ public class MapnikStyleBuilder {
       String strokeColor,
       double strokeWidth,
       double strokeOpacity,
-      String strokeDashStyle) {}
+      String strokeDashStyle,
+      String fillPattern,
+      String patternColor,
+      double patternSpacing,
+      double patternStrokeWidth) {}
 
   private record ResolvedLabel(
-      String field,
+      String expression,
       String color,
       double opacity,
       double size,
@@ -1027,5 +1516,16 @@ public class MapnikStyleBuilder {
       boolean allowOverlap,
       double minDistance,
       Integer minZoom,
-      Integer maxZoom) {}
+      Integer maxZoom,
+      double wrapWidth,
+      double characterSpacing,
+      double repeatDistance,
+      double rotation) {}
+
+  private record ResolvedImagery(double opacity, String scaling, ResolvedColorizer colorizer) {}
+
+  private record ResolvedColorizer(
+      String mode, String defaultColor, double defaultOpacity, List<ResolvedColorStop> stops) {}
+
+  private record ResolvedColorStop(double value, String color, double opacity) {}
 }

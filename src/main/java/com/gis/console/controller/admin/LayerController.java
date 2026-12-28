@@ -5,6 +5,7 @@ import com.gis.console.entity.common.vo.PageResult;
 import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
+import com.gis.console.entity.gis.vo.GisLayerLegendView;
 import com.gis.console.entity.gis.vo.GisLayerPreviewView;
 import com.gis.console.service.gis.GisLayerService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -72,6 +73,13 @@ public class LayerController {
   public ApiResponse<GisLayerAdminView> get(
       @Parameter(description = "图层 ID") @PathVariable Long id) {
     return ApiResponse.ok(layerService.get(id));
+  }
+
+  @Operation(summary = "获取图层自动图例")
+  @GetMapping("/{id}/legend")
+  public ApiResponse<GisLayerLegendView> legend(
+      @Parameter(description = "图层 ID") @PathVariable Long id) {
+    return ApiResponse.ok(layerService.getAdminLegend(id));
   }
 
   @Operation(summary = "发布新图层")

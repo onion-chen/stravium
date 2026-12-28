@@ -12,6 +12,7 @@ import com.gis.console.controller.admin.GeologyTextureController;
 import com.gis.console.controller.admin.JobController;
 import com.gis.console.controller.admin.LayerController;
 import com.gis.console.controller.admin.OverviewController;
+import com.gis.console.controller.admin.StyleTemplateController;
 import com.gis.console.controller.admin.ToolboxController;
 import com.gis.console.controller.auth.AuthController;
 import com.gis.console.controller.internal.InternalLayerAuthController;
@@ -36,6 +37,7 @@ import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
+import com.gis.console.entity.gis.dto.GisStyleTemplateSaveRequest;
 import com.gis.console.entity.gis.dto.ToolboxInspectCrsRequest;
 import com.gis.console.entity.gis.dto.ToolboxJobCreateRequest;
 import com.gis.console.entity.gis.dto.ToolboxMkdirRequest;
@@ -151,6 +153,7 @@ class OpenApiConfigTest {
             JobController.class,
             LayerController.class,
             OverviewController.class,
+            StyleTemplateController.class,
             ToolboxController.class,
             AuthController.class,
             InternalLayerAuthController.class,
@@ -213,8 +216,13 @@ class OpenApiConfigTest {
             GisStyleConfig.CategoryItem.class,
             GisStyleConfig.GraduatedStyle.class,
             GisStyleConfig.GraduatedBreak.class,
+            GisStyleConfig.RuleBasedStyle.class,
+            GisStyleConfig.StyleRule.class,
             GisStyleConfig.SymbolOverride.class,
             GisStyleConfig.RasterStyle.class,
+            GisStyleConfig.RasterColorizer.class,
+            GisStyleConfig.ColorStop.class,
+            GisStyleTemplateSaveRequest.class,
             ToolboxInspectCrsRequest.class,
             ToolboxJobCreateRequest.class,
             ToolboxMkdirRequest.class,

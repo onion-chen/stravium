@@ -9,13 +9,17 @@ import com.gis.console.entity.gis.GisDataset;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
 import com.gis.console.entity.gis.dto.GisStyleConfig.CategorizedStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.CategoryItem;
+import com.gis.console.entity.gis.dto.GisStyleConfig.ColorStop;
 import com.gis.console.entity.gis.dto.GisStyleConfig.GraduatedBreak;
 import com.gis.console.entity.gis.dto.GisStyleConfig.GraduatedStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.LabelStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.LineStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.PointStyle;
 import com.gis.console.entity.gis.dto.GisStyleConfig.PolygonStyle;
+import com.gis.console.entity.gis.dto.GisStyleConfig.RasterColorizer;
 import com.gis.console.entity.gis.dto.GisStyleConfig.RasterStyle;
+import com.gis.console.entity.gis.dto.GisStyleConfig.RuleBasedStyle;
+import com.gis.console.entity.gis.dto.GisStyleConfig.StyleRule;
 import com.gis.console.entity.gis.dto.GisStyleConfig.SymbolOverride;
 import java.util.List;
 import java.util.Map;
@@ -354,6 +358,190 @@ class MapnikStyleBuilderTest {
                 null),
             null);
     assertThatThrownBy(() -> builder.validateVectorStyle(badBreak))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+  }
+
+  @Test
+  void buildsPolygonPatternSvgPointRotationLabelTemplateAndAdvancedTypography() {
+    GisDataset dataset = new GisDataset();
+    dataset.setCategory("vector");
+    dataset.setTableName("gis_data.layer_15");
+    dataset.setSrid(4326);
+
+    GisStyleConfig style =
+        new GisStyleConfig(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "single",
+            new PointStyle("circle", 12.0, "#EF4444", 0.9, "#FFFFFF", 1.5, 1.0, true, 45.0, null),
+            null,
+            new PolygonStyle(
+                "#FEF3C7", 0.25, "#D97706", 1.5, 0.9, "dash", "hatch_45", "#D97706", 10.0, 1.2),
+            new LabelStyle(
+                true,
+                null,
+                "#0F172A",
+                1.0,
+                12.0,
+                "#FFFFFF",
+                1.5,
+                "line",
+                0.0,
+                0.0,
+                false,
+                10.0,
+                6,
+                18,
+                "{name} ({code})",
+                120.0,
+                1.5,
+                200.0,
+                15.0),
+            null,
+            null,
+            null,
+            null);
+
+    String xml = builder.build(dataset, style, "zones");
+    assertThat(xml)
+        .contains("<PolygonPatternSymbolizer file=\"patterns/p_")
+        .contains("transform=\"rotate(45)\"")
+        .contains("wrap-width=\"120\"")
+        .contains("character-spacing=\"1.5\"")
+        .contains("spacing=\"200\"")
+        .contains("orientation=\"15\"")
+        .contains("[name] + &apos; (&apos; + [code] + &apos;)&apos;");
+
+    Map<String, String> assets = builder.requiredMarkerAssets(style);
+    assertThat(assets.keySet()).anyMatch(k -> k.startsWith("patterns/p_") && k.endsWith(".svg"));
+    assets.values().forEach(svg -> assertThat(svg).contains("<svg").doesNotContain("<script"));
+  }
+
+  @Test
+  void buildsPointRotationFieldAndRuleBasedRenderingWithInOperatorAndZoom() {
+    GisDataset dataset = new GisDataset();
+    dataset.setCategory("vector");
+    dataset.setTableName("gis_data.layer_16");
+    dataset.setSrid(4326);
+
+    GisStyleConfig style =
+        new GisStyleConfig(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "rule_based",
+            new PointStyle(
+                "triangle", 10.0, "#2563EB", 0.9, "#FFFFFF", 1.2, 1.0, true, 0.0, "angle"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            new RuleBasedStyle(
+                List.of(
+                    new StyleRule(
+                        "主干道",
+                        true,
+                        "road_class",
+                        "in",
+                        List.of("primary", "trunk"),
+                        8,
+                        18,
+                        new SymbolOverride(
+                            "#F59E0B", null, "#D97706", 3.0, 1.0, "solid", null, null)),
+                    new StyleRule("禁用规则", false, "road_class", "eq", "ignored", null, null, null)),
+                true,
+                "其他道路",
+                null),
+            null);
+
+    String xml = builder.build(dataset, style, "roads_rule");
+    assertThat(xml)
+        .contains("transform=\"rotate([angle])\"")
+        .contains("[road_class] = &apos;primary&apos; or [road_class] = &apos;trunk&apos;")
+        .contains("<MaxScaleDenominator>")
+        .contains("<MinScaleDenominator>")
+        .doesNotContain("ignored");
+  }
+
+  @Test
+  void buildsRasterColorizerXmlAndRejectsNonIncreasingStops() {
+    GisDataset dataset = new GisDataset();
+    dataset.setCategory("imagery");
+    dataset.setArtifactKey("cog/dem.tif");
+    dataset.setSrid(4326);
+
+    GisStyleConfig style =
+        new GisStyleConfig(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new RasterStyle(
+                0.85,
+                "bilinear",
+                new RasterColorizer(
+                    "linear",
+                    "#000000",
+                    0.0,
+                    List.of(
+                        new ColorStop(0.0, "#1E3A8A", 1.0, "低值"),
+                        new ColorStop(500.0, "#10B981", 1.0, "中值"),
+                        new ColorStop(1000.0, "#DC2626", 0.9, "高值")))));
+
+    String xml = builder.build(dataset, style, "dem_color");
+    assertThat(xml)
+        .contains("<RasterColorizer default-mode=\"linear\" default-color=\"rgba(0,0,0,0)\">")
+        .contains("<stop value=\"0\" color=\"rgba(30,58,138,1)\"/>")
+        .contains("<stop value=\"500\" color=\"rgba(16,185,129,1)\"/>")
+        .contains("<stop value=\"1000\" color=\"rgba(220,38,38,0.9)\"/>");
+
+    GisStyleConfig badColorizer =
+        new GisStyleConfig(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            new RasterStyle(
+                1.0,
+                "near",
+                new RasterColorizer(
+                    "discrete",
+                    "#000000",
+                    0.0,
+                    List.of(
+                        new ColorStop(100.0, "#1E3A8A", 1.0, "A"),
+                        new ColorStop(50.0, "#DC2626", 1.0, "B")))));
+    assertThatThrownBy(() -> builder.validateImageryStyle(badColorizer))
         .isInstanceOf(BizException.class)
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.VALIDATION);

@@ -850,4 +850,80 @@ class GisLayerServiceImplTest {
         .updateById(layerCaptor.capture());
     assertThat(layerCaptor.getValue().getStyleJson()).contains("diamond");
   }
+
+  @Test
+  void buildsLegendsAndEnforcesPublicAndApiKeyAccess() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisApiKeyService apiKeyService = mock(GisApiKeyService.class);
+
+    GisDataset vectorDs = readyDataset(41L, "vector", null);
+    when(datasetMapper.selectById(41L)).thenReturn(vectorDs);
+
+    GisLayer publicCatLayer = new GisLayer();
+    publicCatLayer.setId(401L);
+    publicCatLayer.setTenantId(0L);
+    publicCatLayer.setDatasetId(41L);
+    publicCatLayer.setSlug("landuse-cat");
+    publicCatLayer.setName("用地分类");
+    publicCatLayer.setServiceType("wms_wmts");
+    publicCatLayer.setStyleVersion(2);
+    publicCatLayer.setVisibility("public");
+    publicCatLayer.setEnabled(true);
+    publicCatLayer.setStyleJson(
+        """
+        {"renderMode":"categorized","categorized":{"field":"type","items":[{"value":"park","label":"公园","symbol":{"fillColor":"#22C55E","fillOpacity":0.6}}],"showOther":true,"otherLabel":"其他"}}
+        """);
+
+    GisLayer privateLayer = new GisLayer();
+    privateLayer.setId(402L);
+    privateLayer.setTenantId(0L);
+    privateLayer.setDatasetId(41L);
+    privateLayer.setSlug("secret-zones");
+    privateLayer.setName("内部管控区");
+    privateLayer.setServiceType("wms_wmts");
+    privateLayer.setStyleVersion(1);
+    privateLayer.setVisibility("private");
+    privateLayer.setEnabled(true);
+
+    when(layerMapper.selectById(401L)).thenReturn(publicCatLayer);
+    when(layerMapper.selectOne(any()))
+        .thenReturn(publicCatLayer)
+        .thenReturn(privateLayer)
+        .thenReturn(privateLayer);
+    when(apiKeyService.verify("ok-key"))
+        .thenReturn(
+            java.util.Optional.of(new ResolvedApiKey(1L, 0L, false, Set.of(402L), Set.of())));
+    when(apiKeyService.verify("bad-key")).thenReturn(java.util.Optional.empty());
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            mock(GisFolderService.class),
+            apiKeyService,
+            new MapnikStyleBuilder("gis-cog"),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    var adminLegend = service.getAdminLegend(401L);
+    assertThat(adminLegend.renderMode()).isEqualTo("categorized");
+    assertThat(adminLegend.field()).isEqualTo("type");
+    assertThat(adminLegend.items()).hasSize(2);
+    assertThat(adminLegend.items().getFirst().label()).isEqualTo("公园");
+
+    var openLegend = service.getPublicLegend("landuse-cat", null);
+    assertThat(openLegend.items()).hasSize(2);
+
+    assertThatThrownBy(() -> service.getPublicLegend("secret-zones", null))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.FORBIDDEN);
+
+    var authedLegend = service.getPublicLegend("secret-zones", "ok-key");
+    assertThat(authedLegend.renderMode()).isEqualTo("single");
+  }
 }
