@@ -555,6 +555,11 @@ public class GisLayerServiceImpl implements GisLayerService {
       layer.setStyleKey(persistStyleXml(layer.getId(), 1, dataset, request.style(), slug));
       layer.setStyleJson(serializeStyle(request.style()));
       layerMapper.updateById(layer);
+    } else if (request.style() != null
+        && supportsVectorJsonStyleOnly(dataset, request.serviceType())) {
+      styleBuilder.validateVectorStyle(request.style());
+      layer.setStyleJson(serializeStyle(request.style()));
+      layerMapper.updateById(layer);
     }
     GisLayer saved = layerMapper.selectById(layer.getId());
     Map<Long, String> folderNames = saved == null ? Map.of() : loadFolderNames(List.of(saved));
@@ -623,6 +628,12 @@ public class GisLayerServiceImpl implements GisLayerService {
         && !isPreTiledImagery(dataset)) {
       int nextVersion = (layer.getStyleVersion() == null ? 1 : layer.getStyleVersion()) + 1;
       layer.setStyleKey(persistStyleXml(id, nextVersion, dataset, request.style(), slug));
+      layer.setStyleJson(serializeStyle(request.style()));
+      layer.setStyleVersion(nextVersion);
+    } else if (request.style() != null
+        && supportsVectorJsonStyleOnly(dataset, request.serviceType())) {
+      styleBuilder.validateVectorStyle(request.style());
+      int nextVersion = (layer.getStyleVersion() == null ? 1 : layer.getStyleVersion()) + 1;
       layer.setStyleJson(serializeStyle(request.style()));
       layer.setStyleVersion(nextVersion);
     }
@@ -727,6 +738,13 @@ public class GisLayerServiceImpl implements GisLayerService {
     return "wms_wmts".equals(serviceType);
   }
 
+  /** 判断是否为仅持久化 styleJson（不生成 Mapnik XML）的矢量服务类型。 */
+  private static boolean supportsVectorJsonStyleOnly(GisDataset dataset, String serviceType) {
+    return dataset != null
+        && "vector".equals(dataset.getCategory())
+        && ("mvt".equals(serviceType) || "wfs".equals(serviceType));
+  }
+
   /** 判断是否为已静态预切片的栅格数据集（无需生成 Mapnik GDAL 样式 XML）。 */
   private static boolean isPreTiledImagery(GisDataset dataset) {
     return dataset != null
@@ -759,6 +777,23 @@ public class GisLayerServiceImpl implements GisLayerService {
   private String persistStyleXml(
       Long layerId, int version, GisDataset dataset, GisStyleConfig style, String slug) {
     String xml = styleBuilder.build(dataset, style, slug);
+    Map<String, String> markerAssets = styleBuilder.requiredMarkerAssets(style);
+    if (markerAssets != null && !markerAssets.isEmpty()) {
+      for (Map.Entry<String, String> entry : markerAssets.entrySet()) {
+        String markerKey = "styles/" + entry.getKey();
+        byte[] svgBytes = entry.getValue().getBytes(StandardCharsets.UTF_8);
+        try {
+          storageClient.putObject(
+              stylesBucket,
+              markerKey,
+              new ByteArrayInputStream(svgBytes),
+              svgBytes.length,
+              "image/svg+xml");
+        } catch (IOException ex) {
+          throw new BizException(ErrorCode.INTERNAL, "点符号素材写入对象存储失败");
+        }
+      }
+    }
     byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);
     String styleKey = "styles/layer_" + layerId + "_v" + version + ".xml";
     try {

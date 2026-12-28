@@ -7,6 +7,7 @@ import com.gis.console.entity.gis.dto.GisDatasetCreateRequest;
 import com.gis.console.entity.gis.dto.GisDatasetUpdateRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
 import com.gis.console.entity.gis.vo.GisDatasetDownloadUrlResponse;
+import com.gis.console.entity.gis.vo.GisDatasetFieldStatsView;
 import com.gis.console.entity.gis.vo.GisDatasetView;
 import com.gis.console.entity.gis.vo.GisPresignUploadResponse;
 import com.gis.console.service.gis.GisDatasetService;
@@ -146,6 +147,20 @@ public class DatasetController {
       builder.contentLength(download.contentLength());
     }
     return builder.body(new InputStreamResource(download.inputStream()));
+  }
+
+  @Operation(summary = "统计矢量数据集指定字段的值分布（支撑分类与分级渲染）")
+  @GetMapping("/{id}/field-stats")
+  public ApiResponse<GisDatasetFieldStatsView> fieldStats(
+      @Parameter(description = "数据集 ID") @PathVariable Long id,
+      @Parameter(description = "要统计的属性字段名") @RequestParam String field,
+      @Parameter(description = "统计模式：auto 自动识别（默认）、distinct 唯一值统计、range 数值分级统计")
+          @RequestParam(defaultValue = "auto")
+          String mode,
+      @Parameter(description = "分级数量，范围 2–20，默认 5") @RequestParam(defaultValue = "5") int classes,
+      @Parameter(description = "唯一值列表返回上限，范围 1–100，默认 20") @RequestParam(defaultValue = "20")
+          int limit) {
+    return ApiResponse.ok(datasetService.getFieldStats(id, field, mode, classes, limit));
   }
 
   @Operation(summary = "删除数据集")

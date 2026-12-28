@@ -385,4 +385,67 @@ class GisDatasetServiceImplTest {
     assertThat(stream.inputStream()).isSameAs(data);
     verify(storageClient).getObject("gis-raw", "raw/vector/admin.geojson");
   }
+
+  @Test
+  void getFieldStatsReturnsNumericBreaksAndDistinctValues() {
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    com.gis.console.mapper.gis.GisVectorStatsMapper statsMapper =
+        mock(com.gis.console.mapper.gis.GisVectorStatsMapper.class);
+
+    GisDataset vector = new GisDataset();
+    vector.setId(21L);
+    vector.setCategory("vector");
+    vector.setStatus("ready");
+    vector.setTableName("gis_data.layer_21");
+    when(datasetMapper.selectById(21L)).thenReturn(vector);
+    when(statsMapper.findColumnDataType("layer_21", "pop")).thenReturn("double precision");
+    when(statsMapper.selectFieldSummary("gis_data.layer_21", "pop"))
+        .thenReturn(new com.gis.console.mapper.gis.GisVectorStatsMapper.FieldSummaryRow(10, 1, 9));
+    when(statsMapper.selectNumericStats(
+            org.mockito.ArgumentMatchers.eq("gis_data.layer_21"),
+            org.mockito.ArgumentMatchers.eq("pop"),
+            any()))
+        .thenReturn(
+            new com.gis.console.mapper.gis.GisVectorStatsMapper.NumericStatsRow(
+                0.0, 100.0, 50.0, "{0,20,40,60,100}"));
+
+    when(statsMapper.findColumnDataType("layer_21", "kind")).thenReturn("character varying");
+    when(statsMapper.selectFieldSummary("gis_data.layer_21", "kind"))
+        .thenReturn(new com.gis.console.mapper.gis.GisVectorStatsMapper.FieldSummaryRow(10, 0, 3));
+    when(statsMapper.selectDistinctValues("gis_data.layer_21", "kind", 2))
+        .thenReturn(
+            java.util.List.of(
+                new com.gis.console.mapper.gis.GisVectorStatsMapper.DistinctValueRow("公园", 6),
+                new com.gis.console.mapper.gis.GisVectorStatsMapper.DistinctValueRow("水域", 3)));
+
+    GisDatasetServiceImpl service =
+        new GisDatasetServiceImpl(
+            datasetMapper,
+            mock(GisJobService.class),
+            mock(GisFolderService.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            statsMapper);
+
+    var numStats = service.getFieldStats(21L, "pop", "auto", 4, 20);
+    assertThat(numStats.dataType()).isEqualTo("number");
+    assertThat(numStats.equalIntervalBreaks()).containsExactly(0.0, 25.0, 50.0, 75.0, 100.0);
+    assertThat(numStats.quantileBreaks()).containsExactly(0.0, 20.0, 40.0, 60.0, 100.0);
+
+    var strStats = service.getFieldStats(21L, "kind", "auto", 5, 2);
+    assertThat(strStats.dataType()).isEqualTo("string");
+    assertThat(strStats.truncated()).isTrue();
+    assertThat(strStats.distinctValues()).hasSize(2);
+    assertThat(strStats.distinctValues().getFirst().value()).isEqualTo("公园");
+
+    assertThatThrownBy(() -> service.getFieldStats(21L, "bad-col;", "auto", 5, 20))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+
+    assertThatThrownBy(() -> service.getFieldStats(21L, "missing_col", "auto", 5, 20))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+  }
 }

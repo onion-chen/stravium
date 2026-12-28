@@ -16,9 +16,15 @@ import com.gis.console.entity.gis.dto.GisDatasetUpdateRequest;
 import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
 import com.gis.console.entity.gis.vo.GisDatasetDownloadUrlResponse;
+import com.gis.console.entity.gis.vo.GisDatasetFieldStatsView;
+import com.gis.console.entity.gis.vo.GisDatasetFieldStatsView.CategoryValueCount;
 import com.gis.console.entity.gis.vo.GisDatasetView;
 import com.gis.console.entity.gis.vo.GisPresignUploadResponse;
 import com.gis.console.mapper.gis.GisDatasetMapper;
+import com.gis.console.mapper.gis.GisVectorStatsMapper;
+import com.gis.console.mapper.gis.GisVectorStatsMapper.DistinctValueRow;
+import com.gis.console.mapper.gis.GisVectorStatsMapper.FieldSummaryRow;
+import com.gis.console.mapper.gis.GisVectorStatsMapper.NumericStatsRow;
 import com.gis.console.service.gis.CrsCatalog;
 import com.gis.console.service.gis.GisDatasetService;
 import com.gis.console.service.gis.GisFolderService;
@@ -30,13 +36,16 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,11 +76,30 @@ public class GisDatasetServiceImpl implements GisDatasetService {
           ".gpkg",
           ".nc");
 
+  private static final Pattern VECTOR_FIELD_PATTERN =
+      Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
+  private static final Pattern VECTOR_TABLE_PATTERN = Pattern.compile("^gis_data\\.layer_[0-9]+$");
+  private static final Set<String> RESERVED_VECTOR_COLUMNS = Set.of("geom", "ogc_fid");
+  private static final Set<String> FIELD_STATS_MODES = Set.of("auto", "distinct", "range");
+  private static final Set<String> PG_NUMERIC_TYPES =
+      Set.of(
+          "smallint",
+          "integer",
+          "bigint",
+          "decimal",
+          "numeric",
+          "real",
+          "double precision",
+          "smallserial",
+          "serial",
+          "bigserial");
+
   private final GisDatasetMapper datasetMapper;
   private final GisJobService jobService;
   private final GisFolderService folderService;
   private final ObjectStorageClient storageClient;
   private final StorageProperties.S3 s3Props;
+  private final GisVectorStatsMapper vectorStatsMapper;
 
   public GisDatasetServiceImpl(
       GisDatasetMapper datasetMapper,
@@ -79,11 +107,23 @@ public class GisDatasetServiceImpl implements GisDatasetService {
       GisFolderService folderService,
       ObjectStorageClient storageClient,
       StorageProperties storageProperties) {
+    this(datasetMapper, jobService, folderService, storageClient, storageProperties, null);
+  }
+
+  @Autowired
+  public GisDatasetServiceImpl(
+      GisDatasetMapper datasetMapper,
+      GisJobService jobService,
+      GisFolderService folderService,
+      ObjectStorageClient storageClient,
+      StorageProperties storageProperties,
+      GisVectorStatsMapper vectorStatsMapper) {
     this.datasetMapper = datasetMapper;
     this.jobService = jobService;
     this.folderService = folderService;
     this.storageClient = storageClient;
     this.s3Props = storageProperties.getS3();
+    this.vectorStatsMapper = vectorStatsMapper;
   }
 
   @Override
@@ -380,6 +420,193 @@ public class GisDatasetServiceImpl implements GisDatasetService {
     if (dataset.getArtifactKey() != null && !dataset.getArtifactKey().isBlank()) {
       storageClient.deleteObject(artifactBucket(dataset.getCategory()), dataset.getArtifactKey());
     }
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public GisDatasetFieldStatsView getFieldStats(
+      Long id, String field, String mode, int classes, int limit) {
+    if (vectorStatsMapper == null) {
+      throw new BizException(ErrorCode.INTERNAL, "字段统计服务未初始化");
+    }
+    String normalizedMode =
+        mode == null || mode.isBlank() ? "auto" : mode.trim().toLowerCase(Locale.ROOT);
+    if (!FIELD_STATS_MODES.contains(normalizedMode)) {
+      throw new BizException(ErrorCode.VALIDATION, "统计模式仅支持 auto、distinct 或 range");
+    }
+    if (classes < 2 || classes > 20) {
+      throw new BizException(ErrorCode.VALIDATION, "分级数量必须在 2 到 20 之间");
+    }
+    if (limit < 1 || limit > 100) {
+      throw new BizException(ErrorCode.VALIDATION, "唯一值返回数量必须在 1 到 100 之间");
+    }
+    String safeField = field == null ? "" : field.trim();
+    if (!VECTOR_FIELD_PATTERN.matcher(safeField).matches()
+        || RESERVED_VECTOR_COLUMNS.contains(safeField.toLowerCase(Locale.ROOT))) {
+      throw new BizException(ErrorCode.VALIDATION, "字段名不合法或不支持统计");
+    }
+
+    GisDataset dataset = datasetMapper.selectById(id);
+    if (dataset == null) {
+      throw new BizException(ErrorCode.NOT_FOUND, "数据集不存在");
+    }
+    if (!"vector".equals(dataset.getCategory())) {
+      throw new BizException(ErrorCode.VALIDATION, "仅矢量数据集支持字段统计");
+    }
+    if (!"ready".equals(dataset.getStatus())) {
+      throw new BizException(ErrorCode.VALIDATION, "仅已就绪的数据集支持字段统计");
+    }
+    String expectedQualifiedTable = "gis_data.layer_" + dataset.getId();
+    String tableName = dataset.getTableName();
+    if (tableName == null
+        || !VECTOR_TABLE_PATTERN.matcher(tableName).matches()
+        || !expectedQualifiedTable.equals(tableName)) {
+      throw new BizException(ErrorCode.VALIDATION, "矢量数据表信息异常");
+    }
+    String rawTableName = "layer_" + dataset.getId();
+    String pgType = vectorStatsMapper.findColumnDataType(rawTableName, safeField);
+    if (pgType == null || pgType.isBlank()) {
+      throw new BizException(ErrorCode.VALIDATION, "字段不存在：" + safeField);
+    }
+
+    String dataType = classifyPgDataType(pgType);
+    FieldSummaryRow summary =
+        vectorStatsMapper.selectFieldSummary(expectedQualifiedTable, safeField);
+    long totalCount = summary == null ? 0L : summary.totalCount();
+    long nullCount = summary == null ? 0L : summary.nullCount();
+    long distinctCount = summary == null ? 0L : summary.distinctCount();
+
+    boolean queryDistinct =
+        "distinct".equals(normalizedMode)
+            || ("auto".equals(normalizedMode) && !"number".equals(dataType));
+    boolean queryRange =
+        "range".equals(normalizedMode)
+            || ("auto".equals(normalizedMode) && "number".equals(dataType));
+
+    List<CategoryValueCount> distinctValues = List.of();
+    boolean truncated = false;
+    if (queryDistinct) {
+      List<DistinctValueRow> rows =
+          vectorStatsMapper.selectDistinctValues(expectedQualifiedTable, safeField, limit);
+      if (rows != null) {
+        distinctValues =
+            rows.stream()
+                .map(row -> new CategoryValueCount(parseTypedValue(row.val(), dataType), row.cnt()))
+                .toList();
+      }
+      truncated = distinctCount > limit;
+    }
+
+    Double min = null;
+    Double max = null;
+    Double avg = null;
+    List<Double> equalIntervalBreaks = List.of();
+    List<Double> quantileBreaks = List.of();
+    if (queryRange && "number".equals(dataType)) {
+      String fractionsCsv = buildQuantileFractionsCsv(classes);
+      NumericStatsRow stats =
+          vectorStatsMapper.selectNumericStats(expectedQualifiedTable, safeField, fractionsCsv);
+      if (stats != null && stats.minVal() != null && stats.maxVal() != null) {
+        min = stats.minVal();
+        max = stats.maxVal();
+        avg = stats.avgVal();
+        equalIntervalBreaks = computeEqualIntervalBreaks(min, max, classes);
+        quantileBreaks = parseQuantileBreaks(stats.quantilesText());
+      }
+    }
+
+    return new GisDatasetFieldStatsView(
+        dataset.getId(),
+        safeField,
+        dataType,
+        totalCount,
+        nullCount,
+        distinctCount,
+        truncated,
+        distinctValues,
+        min,
+        max,
+        avg,
+        equalIntervalBreaks,
+        quantileBreaks);
+  }
+
+  private static String classifyPgDataType(String pgType) {
+    String normalized = pgType.trim().toLowerCase(Locale.ROOT);
+    if (PG_NUMERIC_TYPES.contains(normalized)) {
+      return "number";
+    }
+    if ("boolean".equals(normalized)) {
+      return "boolean";
+    }
+    return "string";
+  }
+
+  private static Object parseTypedValue(String raw, String dataType) {
+    if (raw == null) {
+      return null;
+    }
+    if ("boolean".equals(dataType)) {
+      return Boolean.parseBoolean(raw) || "t".equalsIgnoreCase(raw);
+    }
+    if ("number".equals(dataType)) {
+      try {
+        if (raw.contains(".") || raw.contains("e") || raw.contains("E")) {
+          return Double.parseDouble(raw);
+        }
+        return Long.parseLong(raw);
+      } catch (NumberFormatException ignored) {
+        return raw;
+      }
+    }
+    return raw;
+  }
+
+  private static String buildQuantileFractionsCsv(int classes) {
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i <= classes; i++) {
+      if (i > 0) {
+        sb.append(',');
+      }
+      sb.append(String.format(Locale.ROOT, "%.6f", (double) i / classes));
+    }
+    return sb.toString();
+  }
+
+  private static List<Double> computeEqualIntervalBreaks(double min, double max, int classes) {
+    List<Double> breaks = new ArrayList<>(classes + 1);
+    double step = (max - min) / classes;
+    for (int i = 0; i <= classes; i++) {
+      breaks.add(i == classes ? max : min + step * i);
+    }
+    return breaks;
+  }
+
+  private static List<Double> parseQuantileBreaks(String quantilesText) {
+    if (quantilesText == null || quantilesText.isBlank()) {
+      return List.of();
+    }
+    String trimmed = quantilesText.trim();
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      trimmed = trimmed.substring(1, trimmed.length() - 1);
+    }
+    if (trimmed.isBlank()) {
+      return List.of();
+    }
+    String[] parts = trimmed.split(",");
+    List<Double> result = new ArrayList<>(parts.length);
+    for (String part : parts) {
+      String token = part.trim();
+      if (token.isEmpty() || "NULL".equalsIgnoreCase(token)) {
+        continue;
+      }
+      try {
+        result.add(Double.parseDouble(token));
+      } catch (NumberFormatException ignored) {
+        // 忽略不可解析项
+      }
+    }
+    return result;
   }
 
   private Map<Long, String> loadFolderNames(List<GisDataset> datasets) {

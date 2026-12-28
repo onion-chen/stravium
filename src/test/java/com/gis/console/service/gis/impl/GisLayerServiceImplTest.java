@@ -767,4 +767,87 @@ class GisLayerServiceImplTest {
         .extracting(e -> ((BizException) e).getErrorCode())
         .isEqualTo(ErrorCode.VALIDATION);
   }
+
+  @Test
+  void uploadsMarkerSvgAndPersistsMvtJsonStyleWithoutXml() throws Exception {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    ObjectStorageClient storageClient = mock(ObjectStorageClient.class);
+
+    GisDataset vectorDs = readyDataset(31L, "vector", null);
+    vectorDs.setTableName("gis_data.layer_31");
+    vectorDs.setSrid(4326);
+    when(datasetMapper.selectById(31L)).thenReturn(vectorDs);
+    when(layerMapper.selectCount(any())).thenReturn(0L);
+    when(layerMapper.insert(any(GisLayer.class)))
+        .thenAnswer(inv -> {
+          GisLayer layer = inv.getArgument(0);
+          layer.setId(layer.getServiceType().equals("wms_wmts") ? 301L : 302L);
+          return 1;
+        });
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            mock(GisFolderService.class),
+            mock(GisApiKeyService.class),
+            new MapnikStyleBuilder("gis-cog"),
+            storageClient,
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    com.gis.console.entity.gis.dto.GisStyleConfig style =
+        new com.gis.console.entity.gis.dto.GisStyleConfig(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "single",
+            new com.gis.console.entity.gis.dto.GisStyleConfig.PointStyle(
+                "diamond", 10.0, "#EF4444", 0.9, "#FFFFFF", 1.5, 1.0, true),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+
+    // 1. WMS/WMTS 应同步上传 styles/markers/diamond.svg 和 styles/layer_301_v1.xml
+    service.create(
+        new GisLayerSaveRequest(
+            31L, "pois-wms", "POI WMS", "wms_wmts", null, "public", 0, 18, true, style));
+
+    org.mockito.Mockito.verify(storageClient)
+        .putObject(
+            org.mockito.ArgumentMatchers.eq("gis-styles"),
+            org.mockito.ArgumentMatchers.eq("styles/markers/diamond.svg"),
+            any(),
+            org.mockito.ArgumentMatchers.anyLong(),
+            org.mockito.ArgumentMatchers.eq("image/svg+xml"));
+    org.mockito.Mockito.verify(storageClient)
+        .putObject(
+            org.mockito.ArgumentMatchers.eq("gis-styles"),
+            org.mockito.ArgumentMatchers.eq("styles/layer_301_v1.xml"),
+            any(),
+            org.mockito.ArgumentMatchers.anyLong(),
+            org.mockito.ArgumentMatchers.eq("application/xml"));
+
+    // 2. MVT 应仅持久化 styleJson，不写入 XML
+    org.mockito.Mockito.clearInvocations(storageClient);
+    service.create(
+        new GisLayerSaveRequest(
+            31L, "pois-mvt", "POI MVT", "mvt", null, "public", 0, 18, true, style));
+
+    org.mockito.Mockito.verifyNoInteractions(storageClient);
+    org.mockito.ArgumentCaptor<GisLayer> layerCaptor =
+        org.mockito.ArgumentCaptor.forClass(GisLayer.class);
+    org.mockito.Mockito.verify(layerMapper, org.mockito.Mockito.atLeastOnce())
+        .updateById(layerCaptor.capture());
+    assertThat(layerCaptor.getValue().getStyleJson()).contains("diamond");
+  }
 }
