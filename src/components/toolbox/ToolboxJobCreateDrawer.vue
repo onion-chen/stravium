@@ -2145,36 +2145,50 @@ html.light .tbf-required {
 
 /* 弹窗光晕与边框旋转光效：与卡片悬停光束同一套 conic 流光语言 */
 .n-modal.tbf-modal {
-  --tbf-beam-gradient: conic-gradient(
-    from var(--gis-beam-angle),
-    transparent 0deg,
-    transparent 200deg,
-    rgba(0, 229, 255, 0.12) 228deg,
-    rgba(34, 211, 238, 0.7) 275deg,
-    #22d3ee 305deg,
-    #3b82f6 330deg,
-    #818cf8 350deg,
-    transparent 360deg
-  );
   --tbf-beam-halo-base: rgba(34, 211, 238, 0.3);
   --tbf-border-base: rgba(125, 211, 252, 0.2);
   isolation: isolate;
 }
 
 html.light .n-modal.tbf-modal {
-  --tbf-beam-gradient: conic-gradient(
-    from var(--gis-beam-angle),
-    transparent 0deg,
-    transparent 200deg,
-    rgba(6, 182, 212, 0.14) 228deg,
-    rgba(6, 182, 212, 0.72) 275deg,
-    #06b6d4 305deg,
-    #2563eb 330deg,
-    #4f46e5 350deg,
-    transparent 360deg
-  );
   --tbf-beam-halo-base: rgba(37, 99, 235, 0.2);
   --tbf-border-base: rgba(37, 99, 235, 0.16);
+}
+
+/* 流光渐变必须直接声明在伪元素上：--gis-beam-angle 的逐帧旋转才会被重新求值 */
+.n-modal.tbf-modal::before,
+.n-modal.tbf-modal::after {
+  --tbf-edge-base: var(--tbf-beam-halo-base);
+  background:
+    conic-gradient(
+      from var(--gis-beam-angle),
+      transparent 0deg,
+      transparent 200deg,
+      rgba(0, 229, 255, 0.12) 228deg,
+      rgba(34, 211, 238, 0.7) 275deg,
+      #22d3ee 305deg,
+      #3b82f6 330deg,
+      #818cf8 350deg,
+      transparent 360deg
+    ),
+    linear-gradient(var(--tbf-edge-base), var(--tbf-edge-base));
+}
+
+html.light .n-modal.tbf-modal::before,
+html.light .n-modal.tbf-modal::after {
+  background:
+    conic-gradient(
+      from var(--gis-beam-angle),
+      transparent 0deg,
+      transparent 200deg,
+      rgba(6, 182, 212, 0.14) 228deg,
+      rgba(6, 182, 212, 0.72) 275deg,
+      #06b6d4 305deg,
+      #2563eb 330deg,
+      #4f46e5 350deg,
+      transparent 360deg
+    ),
+    linear-gradient(var(--tbf-edge-base), var(--tbf-edge-base));
 }
 
 /* 外圈柔光晕：模糊的旋转流光环，沿卡片边缘向外晕开 */
@@ -2184,9 +2198,6 @@ html.light .n-modal.tbf-modal {
   inset: -5px;
   padding: 5px;
   border-radius: 17px;
-  background:
-    var(--tbf-beam-gradient),
-    linear-gradient(var(--tbf-beam-halo-base), var(--tbf-beam-halo-base));
   filter: blur(11px);
   opacity: 0.62;
   pointer-events: none;
@@ -2206,15 +2217,13 @@ html.light .n-modal.tbf-modal {
 
 /* 边框旋转光弧：1.5px 描边只露出流光弧段 */
 .n-modal.tbf-modal::after {
+  --tbf-edge-base: var(--tbf-border-base);
   content: '';
   position: absolute;
   inset: -1px;
   padding: 2px;
   border-radius: 13px;
   pointer-events: none;
-  background:
-    var(--tbf-beam-gradient),
-    linear-gradient(var(--tbf-border-base), var(--tbf-border-base));
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
