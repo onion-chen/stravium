@@ -35,7 +35,9 @@ import {
   COLOR_RAMPS,
   defaultLabelPlacement,
   detectGeometryType,
+  extractMetaFieldInfos,
   GRADUATED_METHOD_OPTIONS,
+  isNumericFieldType,
   LABEL_PLACEMENT_OPTIONS,
   LINE_CAP_OPTIONS,
   LINE_DASH_OPTIONS,
@@ -79,6 +81,26 @@ const fieldOptions = computed(() => {
     if (text) names.add(text)
   }
   return Array.from(names).map((field) => ({ label: field, value: field }))
+})
+
+const fieldInfos = computed(() => extractMetaFieldInfos(props.dataset?.metaJson))
+const hasFieldTypeInfo = computed(() => fieldInfos.value.some((item) => item.type))
+const numericFieldOptions = computed(() => {
+  if (!hasFieldTypeInfo.value) return fieldOptions.value
+  const names = fieldInfos.value
+    .filter((item) => isNumericFieldType(item.type))
+    .map((item) => item.name)
+  const restored = style.graduated.field.trim()
+  if (restored && !names.includes(restored) && isNumericFieldType(
+    fieldInfos.value.find((item) => item.name === restored)?.type,
+  )) {
+    names.push(restored)
+  }
+  return names.map((name) => ({ label: name, value: name }))
+})
+const hasNumericFields = computed(() => {
+  if (!hasFieldTypeInfo.value) return true
+  return fieldInfos.value.some((item) => isNumericFieldType(item.type))
 })
 
 const groupOpen = ref({
@@ -271,6 +293,10 @@ async function handleAutoGraduate() {
   }
   const ds = ensureDatasetForStats()
   if (!ds) return
+  if (hasFieldTypeInfo.value && !hasNumericFields.value) {
+    message.warning('当前数据集没有可用于分级的数值字段')
+    return
+  }
   const count = Math.min(20, Math.max(2, Math.round(Number(classCount.value) || 5)))
   classCount.value = count
   graduating.value = true
@@ -320,7 +346,7 @@ function rampGradient(rampId: string): string {
 }
 
 /** 色带下拉项渲染：左侧渐变条 + 名称（参考 ArcGIS 配色方案选择）。 */
-function renderRampOption(option: unknown) {
+function renderRampLabel(option: unknown) {
   const item = (option || {}) as { label?: unknown; value?: unknown }
   const rampId = String(item.value ?? '')
   return h(
@@ -758,8 +784,8 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
               filterable
               tag
               clearable
-              placeholder="选择或输入数值字段"
-              :options="fieldOptions"
+              :placeholder="hasNumericFields ? '选择或输入数值字段' : '当前数据集没有数值字段'"
+              :options="numericFieldOptions"
               :value="style.graduated.field || null"
               @update:value="(value) => handleGraduatedFieldChange(value ? String(value) : '')"
             />
@@ -767,6 +793,7 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
               type="primary"
               secondary
               :loading="graduating"
+              :disabled="hasFieldTypeInfo && !hasNumericFields"
               data-style-graduate
               @click="handleAutoGraduate"
             >
@@ -775,6 +802,9 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
             </NButton>
           </div>
         </NFormItem>
+        <div v-if="hasFieldTypeInfo && !hasNumericFields" class="style-inline-hint mb-2">
+          当前数据集的字段都是文本或其他非数值类型，无法使用分级渲染；请改用「分类渲染」或选择包含数值字段的数据集。
+        </div>
 
         <NGrid :cols="2" :x-gap="10">
           <NGridItem>
@@ -794,8 +824,7 @@ function setOtherColor(kind: 'categorized' | 'graduated', value: string) {
             class="w-full"
             :value="style.graduated.colorRamp"
             :options="[...COLOR_RAMP_OPTIONS]"
-            :render-label="renderRampOption"
-            :render-option="renderRampOption"
+            :render-label="renderRampLabel"
             placeholder="请选择色带"
             data-style-ramp-select
             @update:value="(value) => handleRampChange(String(value))"

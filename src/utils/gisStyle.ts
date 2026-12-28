@@ -787,6 +787,85 @@ export function detectGeometryType(
   return searchGeometryType(metaJson)
 }
 
+export interface MetaFieldInfo {
+  name: string
+  type: string
+}
+
+const NUMERIC_FIELD_TYPE_RE =
+  /^(int[248]|float[48]|int|integer|bigint|smallint|tinyint|serial|bigserial|smallserial|numeric|decimal|number|real|float|double|long|short)(\b|$)/
+
+/** 判断字段类型是否为数值类型（PostgreSQL / SQL 类型名）。 */
+export function isNumericFieldType(type: string | null | undefined): boolean {
+  const text = (type || '').trim().toLowerCase()
+  if (!text) return false
+  return NUMERIC_FIELD_TYPE_RE.test(text)
+}
+
+function fieldInfosFromCandidate(candidate: unknown): MetaFieldInfo[] {
+  const out: MetaFieldInfo[] = []
+  if (Array.isArray(candidate)) {
+    for (const item of candidate) {
+      if (typeof item === 'string' && item.trim()) {
+        out.push({ name: item.trim(), type: '' })
+        continue
+      }
+      if (!isRecord(item)) continue
+      const nameRaw = item.name ?? item.field ?? item.column ?? item.key
+      const name = typeof nameRaw === 'string' ? nameRaw.trim() : ''
+      if (!name) continue
+      const typeRaw =
+        item.type ?? item.dataType ?? item.data_type ?? item.sqlType ?? item.columnType ?? item.column_type
+      let type = ''
+      if (typeof typeRaw === 'string') type = typeRaw.trim()
+      else if (isRecord(typeRaw) && typeof typeRaw.name === 'string') type = typeRaw.name.trim()
+      out.push({ name, type })
+    }
+    return out
+  }
+  if (isRecord(candidate)) {
+    for (const [rawName, rawType] of Object.entries(candidate)) {
+      const name = rawName.trim()
+      if (!name) continue
+      let type = ''
+      if (typeof rawType === 'string') type = rawType.trim()
+      else if (isRecord(rawType)) {
+        const nested = rawType.type ?? rawType.dataType ?? rawType.typeName
+        if (typeof nested === 'string') type = nested.trim()
+      }
+      out.push({ name, type })
+    }
+  }
+  return out
+}
+
+/** 解析数据集 metaJson 中的字段名与类型（兼容 fields/columns/properties/schema/layer.fields）。 */
+export function extractMetaFieldInfos(metaJson: unknown): MetaFieldInfo[] {
+  let obj: unknown = metaJson
+  if (typeof metaJson === 'string') {
+    try {
+      obj = JSON.parse(metaJson)
+    } catch {
+      return []
+    }
+  }
+  if (!isRecord(obj)) return []
+  const candidates: unknown[] = [
+    obj.fields,
+    obj.columns,
+    obj.properties,
+    obj.schema,
+    isRecord(obj.layer) ? obj.layer.fields : undefined,
+  ]
+  const map = new Map<string, MetaFieldInfo>()
+  for (const candidate of candidates) {
+    for (const info of fieldInfosFromCandidate(candidate)) {
+      if (!map.has(info.name)) map.set(info.name, info)
+    }
+  }
+  return Array.from(map.values())
+}
+
 export interface StylePreset {
   id: string
   name: string
