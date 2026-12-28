@@ -47,7 +47,7 @@ public final class ToolboxCatalog {
               "imagery",
               "栅格与影像处理",
               "imagery",
-              "将单幅或多幅栅格影像合并切分为指定级别、坐标系（EPSG:3857 / EPSG:4326）与格式的瓦片目录、MBTiles 或 ZIP 包，支持按指定颜色去除黑边或纯色背景。",
+              "将单幅或多幅栅格影像合并切分为指定级别、坐标系（EPSG:3857 / EPSG:4326）与格式的瓦片目录、MBTiles 或 ZIP 包，支持自动识别或手动指定影像原始坐标系，以及按指定颜色去除黑边或纯色背景。",
               List.of("workspace", "dataset"),
               List.of("tif", "tiff", "img", "jp2", "vrt"),
               true,

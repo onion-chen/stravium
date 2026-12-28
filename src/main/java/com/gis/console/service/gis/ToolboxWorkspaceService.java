@@ -2,9 +2,11 @@ package com.gis.console.service.gis;
 
 import com.gis.console.entity.gis.dto.ToolboxSettingUpdateRequest;
 import com.gis.console.entity.gis.vo.ToolboxBrowseView;
+import com.gis.console.entity.gis.vo.ToolboxCrsInspectView;
 import com.gis.console.entity.gis.vo.ToolboxFileEntryView;
 import com.gis.console.entity.gis.vo.ToolboxSettingView;
 import java.nio.file.Path;
+import java.util.List;
 
 /** 数据处理工具箱工作目录配置、安全校验与受控文件浏览服务。 */
 public interface ToolboxWorkspaceService {
@@ -20,6 +22,9 @@ public interface ToolboxWorkspaceService {
 
   /** 在当前数据工作目录内新建子目录。 */
   ToolboxFileEntryView mkdir(String relativePath);
+
+  /** 探测当前数据工作目录内指定影像文件或目录的原始坐标系。 */
+  ToolboxCrsInspectView inspectRasterCrs(List<String> relativePaths);
 
   /** 获取当前已校验且规范化的数据工作根目录绝对路径。 */
   Path currentDataDir();

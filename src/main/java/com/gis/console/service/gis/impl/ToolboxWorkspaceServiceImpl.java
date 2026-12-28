@@ -7,6 +7,7 @@ import com.gis.console.config.ToolboxProperties;
 import com.gis.console.entity.gis.GisToolboxSetting;
 import com.gis.console.entity.gis.dto.ToolboxSettingUpdateRequest;
 import com.gis.console.entity.gis.vo.ToolboxBrowseView;
+import com.gis.console.entity.gis.vo.ToolboxCrsInspectView;
 import com.gis.console.entity.gis.vo.ToolboxFileEntryView;
 import com.gis.console.entity.gis.vo.ToolboxSettingView;
 import com.gis.console.mapper.gis.GisToolboxSettingMapper;
@@ -181,6 +182,22 @@ public class ToolboxWorkspaceServiceImpl implements ToolboxWorkspaceService {
     } catch (IOException ex) {
       throw new BizException(ErrorCode.INTERNAL, "创建文件夹失败，请检查名称是否合法及磁盘权限");
     }
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public ToolboxCrsInspectView inspectRasterCrs(List<String> relativePaths) {
+    Path dataDir = currentDataDir();
+    ensureDirExists(dataDir, "数据工作目录");
+    List<Path> resolved = new ArrayList<>();
+    if (relativePaths != null) {
+      for (String rel : relativePaths) {
+        if (rel != null && !rel.isBlank()) {
+          resolved.add(resolveAndValidateInput(dataDir, rel));
+        }
+      }
+    }
+    return RasterCrsInspector.inspect(dataDir, resolved);
   }
 
   @Override

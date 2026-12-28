@@ -257,6 +257,85 @@ class ToolboxServiceImplTest {
   }
 
   @Test
+  void shouldValidateOptionalSourceSridForImageryTiles() throws Exception {
+    Path dataDir = workspaceService.currentDataDir();
+    Files.writeString(dataDir.resolve("inputs/a.tif"), "a");
+    stubJobInsert(106L);
+
+    ToolboxJobView withInt =
+        service.submitJob(
+            new ToolboxJobCreateRequest(
+                ToolboxCatalog.IMAGERY_TILES,
+                "指定4547",
+                "workspace",
+                "inputs/a.tif",
+                null,
+                null,
+                null,
+                false,
+                Map.of("sourceSrid", 4547)));
+    assertThat(withInt.paramsJson()).contains("\"sourceSrid\":4547");
+
+    ToolboxJobView withPrefix =
+        service.submitJob(
+            new ToolboxJobCreateRequest(
+                ToolboxCatalog.IMAGERY_TILES,
+                "指定前缀",
+                "workspace",
+                "inputs/a.tif",
+                null,
+                null,
+                null,
+                false,
+                Map.of("sourceSrid", "epsg:4490")));
+    assertThat(withPrefix.paramsJson()).contains("\"sourceSrid\":4490");
+
+    ToolboxJobView withBlank =
+        service.submitJob(
+            new ToolboxJobCreateRequest(
+                ToolboxCatalog.IMAGERY_TILES,
+                "留空不传",
+                "workspace",
+                "inputs/a.tif",
+                null,
+                null,
+                null,
+                false,
+                Map.of("sourceSrid", "  ")));
+    assertThat(withBlank.paramsJson()).doesNotContain("sourceSrid");
+
+    assertThatThrownBy(() ->
+            service.submitJob(
+                new ToolboxJobCreateRequest(
+                    ToolboxCatalog.IMAGERY_TILES,
+                    "越界",
+                    "workspace",
+                    "inputs/a.tif",
+                    null,
+                    null,
+                    null,
+                    false,
+                    Map.of("sourceSrid", 99))))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("2000–100000");
+
+    assertThatThrownBy(() ->
+            service.submitJob(
+                new ToolboxJobCreateRequest(
+                    ToolboxCatalog.IMAGERY_TILES,
+                    "非法文本",
+                    "workspace",
+                    "inputs/a.tif",
+                    null,
+                    null,
+                    null,
+                    false,
+                    Map.of("sourceSrid", "abc"))))
+        .isInstanceOf(BizException.class)
+        .hasMessageContaining("2000–100000");
+  }
+
+  @Test
   void shouldValidateSplitToolsParams() throws Exception {
     Path dataDir = workspaceService.currentDataDir();
     Files.writeString(dataDir.resolve("inputs/a.tif"), "a");

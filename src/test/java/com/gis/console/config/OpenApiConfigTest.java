@@ -36,6 +36,7 @@ import com.gis.console.entity.gis.dto.GisJobCreateRequest;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisPresignUploadRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
+import com.gis.console.entity.gis.dto.ToolboxInspectCrsRequest;
 import com.gis.console.entity.gis.dto.ToolboxJobCreateRequest;
 import com.gis.console.entity.gis.dto.ToolboxMkdirRequest;
 import com.gis.console.entity.gis.dto.ToolboxSettingUpdateRequest;
@@ -204,6 +205,7 @@ class OpenApiConfigTest {
             GisLayerSaveRequest.class,
             GisPresignUploadRequest.class,
             GisStyleConfig.class,
+            ToolboxInspectCrsRequest.class,
             ToolboxJobCreateRequest.class,
             ToolboxMkdirRequest.class,
             ToolboxSettingUpdateRequest.class);

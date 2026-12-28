@@ -2,10 +2,12 @@ package com.gis.console.controller.admin;
 
 import com.gis.console.common.ApiResponse;
 import com.gis.console.entity.common.vo.PageResult;
+import com.gis.console.entity.gis.dto.ToolboxInspectCrsRequest;
 import com.gis.console.entity.gis.dto.ToolboxJobCreateRequest;
 import com.gis.console.entity.gis.dto.ToolboxMkdirRequest;
 import com.gis.console.entity.gis.dto.ToolboxSettingUpdateRequest;
 import com.gis.console.entity.gis.vo.ToolboxBrowseView;
+import com.gis.console.entity.gis.vo.ToolboxCrsInspectView;
 import com.gis.console.entity.gis.vo.ToolboxFileEntryView;
 import com.gis.console.entity.gis.vo.ToolboxJobView;
 import com.gis.console.entity.gis.vo.ToolboxSettingView;
@@ -75,6 +77,13 @@ public class ToolboxController {
   @PostMapping("/files/mkdir")
   public ApiResponse<ToolboxFileEntryView> mkdir(@Valid @RequestBody ToolboxMkdirRequest request) {
     return ApiResponse.ok(workspaceService.mkdir(request.path()));
+  }
+
+  @Operation(summary = "探测影像文件的原始坐标系")
+  @PostMapping("/files/inspect-crs")
+  public ApiResponse<ToolboxCrsInspectView> inspectRasterCrs(
+      @Valid @RequestBody ToolboxInspectCrsRequest request) {
+    return ApiResponse.ok(workspaceService.inspectRasterCrs(request.paths()));
   }
 
   @Operation(summary = "分页查询工具箱任务列表")

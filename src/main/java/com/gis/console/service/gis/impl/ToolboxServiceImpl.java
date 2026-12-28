@@ -342,6 +342,12 @@ public class ToolboxServiceImpl implements ToolboxService {
             "resampling", toEnum(params.get("resampling"), "bilinear", RESAMPLINGS, "重采样算法"));
         params.put("nodataColor", toOptionalHexColor(params.get("nodataColor"), "无效背景颜色"));
         params.put("nodataTolerance", toIntRange(params.get("nodataTolerance"), 5, 0, 50, "去黑边容差"));
+        Integer sourceSrid = toOptionalSrid(params.get("sourceSrid"), "原始坐标系");
+        if (sourceSrid != null) {
+          params.put("sourceSrid", sourceSrid);
+        } else {
+          params.remove("sourceSrid");
+        }
         yield "imagery";
       }
       // ---- 2. 地形数据处理 ----
@@ -704,6 +710,36 @@ public class ToolboxServiceImpl implements ToolboxService {
     }
     if (value != 3857 && value != 4326) {
       throw new BizException(ErrorCode.VALIDATION, "切片坐标系仅支持 3857 或 4326");
+    }
+    return value;
+  }
+
+  private static Integer toOptionalSrid(Object raw, String label) {
+    if (raw == null || (raw instanceof String s && s.isBlank())) {
+      return null;
+    }
+    int value;
+    if (raw instanceof Number number) {
+      double asDouble = number.doubleValue();
+      if (!Double.isFinite(asDouble) || asDouble != Math.rint(asDouble)) {
+        throw new BizException(ErrorCode.VALIDATION, label + " 编号需为 2000–100000 之间的有效数字");
+      }
+      value = number.intValue();
+    } else if (raw instanceof String text) {
+      String normalized = text.trim().toUpperCase(Locale.ROOT);
+      if (normalized.startsWith("EPSG:")) {
+        normalized = normalized.substring(5).trim();
+      }
+      try {
+        value = Integer.parseInt(normalized);
+      } catch (NumberFormatException ex) {
+        throw new BizException(ErrorCode.VALIDATION, label + " 编号需为 2000–100000 之间的有效数字");
+      }
+    } else {
+      throw new BizException(ErrorCode.VALIDATION, label + " 编号需为 2000–100000 之间的有效数字");
+    }
+    if (value < 2000 || value > 100000) {
+      throw new BizException(ErrorCode.VALIDATION, label + " 编号需为 2000–100000 之间的有效数字");
     }
     return value;
   }
