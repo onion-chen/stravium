@@ -966,6 +966,161 @@ html.light .gis-gradient-title {
   background-color: var(--gis-table-td-checked-bg) !important;
 }
 
+/* =====================================================================
+ * 全局弹窗动效：呼吸光晕 + 边框旋转光弧 + 统一的柔和出入场
+ * 约束：所有 NModal 弹窗统一继承本段样式，组件内不得重复实现或覆盖
+ *       ::before / ::after；conic-gradient 必须直接声明在伪元素上，
+ *       才能让 @property --gis-beam-angle 的逐帧旋转被浏览器重新求值。
+ * ===================================================================== */
+.n-modal {
+  --gis-modal-halo-base: rgba(34, 211, 238, 0.3);
+  --gis-modal-border-base: rgba(125, 211, 252, 0.2);
+  isolation: isolate;
+  transform-origin: center center !important;
+}
+
+html.light .n-modal {
+  --gis-modal-halo-base: rgba(37, 99, 235, 0.2);
+  --gis-modal-border-base: rgba(37, 99, 235, 0.16);
+}
+
+.n-modal::before,
+.n-modal::after {
+  --gis-modal-edge-base: var(--gis-modal-halo-base);
+  background:
+    conic-gradient(
+      from var(--gis-beam-angle),
+      transparent 0deg,
+      transparent 200deg,
+      rgba(0, 229, 255, 0.12) 228deg,
+      rgba(34, 211, 238, 0.7) 275deg,
+      #22d3ee 305deg,
+      #3b82f6 330deg,
+      #818cf8 350deg,
+      transparent 360deg
+    ),
+    linear-gradient(var(--gis-modal-edge-base), var(--gis-modal-edge-base));
+}
+
+html.light .n-modal::before,
+html.light .n-modal::after {
+  background:
+    conic-gradient(
+      from var(--gis-beam-angle),
+      transparent 0deg,
+      transparent 200deg,
+      rgba(6, 182, 212, 0.14) 228deg,
+      rgba(6, 182, 212, 0.72) 275deg,
+      #06b6d4 305deg,
+      #2563eb 330deg,
+      #4f46e5 350deg,
+      transparent 360deg
+    ),
+    linear-gradient(var(--gis-modal-edge-base), var(--gis-modal-edge-base));
+}
+
+/* 外圈柔光晕：模糊的旋转流光环，沿弹窗边缘向外晕开 */
+.n-modal::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  padding: 5px;
+  border-radius: 17px;
+  filter: blur(11px);
+  opacity: 0.62;
+  pointer-events: none;
+  z-index: -1;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  animation:
+    gis-border-beam 4.6s linear infinite,
+    gis-modal-halo-breathe 3.6s ease-in-out infinite;
+}
+
+/* 边框旋转光弧：1.5px 描边只露出流光弧段 */
+.n-modal::after {
+  --gis-modal-edge-base: var(--gis-modal-border-base);
+  content: '';
+  position: absolute;
+  inset: -1px;
+  padding: 2px;
+  border-radius: 13px;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  z-index: 4;
+  animation: gis-border-beam 4.6s linear infinite;
+}
+
+@keyframes gis-modal-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.46;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* 弹窗出入场：面板从下方轻微上浮并放大，关闭时更快回落 */
+body .n-modal.fade-in-scale-up-transition-enter-active {
+  transition:
+    opacity 220ms var(--gis-ease-out),
+    transform 260ms var(--gis-ease-spring);
+  will-change: opacity, transform;
+}
+
+body .n-modal.fade-in-scale-up-transition-leave-active {
+  transition:
+    opacity 150ms var(--gis-ease-in-out),
+    transform 180ms var(--gis-ease-in-out);
+  will-change: opacity, transform;
+}
+
+body .n-modal.fade-in-scale-up-transition-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(0.975);
+}
+
+body .n-modal.fade-in-scale-up-transition-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .n-modal::before,
+  .n-modal::after {
+    animation: none;
+  }
+
+  .n-modal::before {
+    opacity: 0.42;
+  }
+
+  body .n-modal.fade-in-scale-up-transition-enter-active,
+  body .n-modal.fade-in-scale-up-transition-leave-active {
+    transition: opacity 120ms linear;
+  }
+
+  body .n-modal.fade-in-scale-up-transition-enter-from,
+  body .n-modal.fade-in-scale-up-transition-leave-to {
+    opacity: 0;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tech-canvas,
   .kinetic-beam::after,
