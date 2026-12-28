@@ -34,12 +34,12 @@ export const TOOLBOX_JOB_STATUS_OPTIONS: { label: string; value: ToolboxJobStatu
 
 /** 工具分组展示顺序（与工具目录的六组保持一致）。 */
 export const TOOLBOX_TOOL_GROUP_ORDER = [
+  'common',
   'imagery',
   'terrain',
   'vector',
   'tiles3d',
   'postprocess',
-  'common',
 ] as const
 
 /** 分组中文名兜底（后端 groupLabel 缺失时使用）。 */
