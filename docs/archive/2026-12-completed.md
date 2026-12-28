@@ -444,3 +444,13 @@
   - 真实后端（8081，最新 17 工具与 PoW）+ Vite（5173）+ 无头 Chrome（`logs/lead-v119/browser-acceptance.cjs`）：**15/15**——6 组 17 卡且下线工具不可见、多选 2 个输入、切片默认参数、默认不启用不渲染取色器、切换 4326/黑色/自定义、确认页与提交荷载（`inputPaths` 2 项、`tileSrid=4326`、`nodataColor=#808080`、`nodataTolerance=12` 且无 `inputPath`）、imagery/terrain 的 accept 与 ZIP 动态任务、标题更名、任务关键字命中 #195 与任务名称列、零非预期 console/page/http/request 错误。
   - API Key 公开授权浏览器验收（`logs/lead-v119/browser-apikeys-public.cjs`）：**4/4**——默认「仅公开服务（12 个）」、12 条公开行勾选禁用且带默认放行标记、未选私有可直接签发且提交 `allLayers=false` 与空数组、成功摘要与零非预期错误；`browser-auth-apikeys.cjs`：**2/2**——真实 UI PoW 登录进入 API Key 页、展开接入指引可见 open/catalog tree/flat 示例与 50 条上限（截图为 `logs/lead-v119/`，均不提交）。
   - 接口实测（`logs/lead-v119/probe.cjs`）：`/toolbox/tools` 为 6 组 17 个且 imagery_tiles 默认参数与多选标记正确；`/admin/jobs` 关键字可命中任务名称、ID 与中文片段；临时密钥访问 `/open/catalog` 的 tree/flat 均返回 12 个公开服务、`maxSize=50`、`hasMore=false`，缺省密钥返回 401/40101，访问 `/open/layers` 同样返回 12 个公开服务；临时密钥与绑定已按 `__qa_v119_catalog_` 前缀从本地库清理，未向真实库新增任务或数据集。
+
+## 19. v1.20 影像切片原始坐标系探测与手动指定（2026-12-28）
+
+> 触发：下发 `docs/TASKS.md` v1.20 待办与契约 3.9 `POST /api/v1/admin/toolbox/files/inspect-crs`；契约文档同步 v1.20。本轮仅改前端，未改后端业务、地图服务与处理器。
+
+- [x] **类型与接口**：`src/types/toolbox.ts` 新增 `ToolboxFileCrsResult` / `ToolboxCrsInspectView`；`src/api/toolbox.ts` 新增 `inspectToolboxRasterCrs(paths)` 调用 `POST /api/v1/admin/toolbox/files/inspect-crs`（`{ paths }`）。
+- [x] **工具参数配置**：`src/config/toolboxParams.ts` 为 `toolbox_imagery_tiles` 增加可选 `sourceSrid`（`crs` 控件复用 `CrsSelect`，2000–100000 校验，留空不提交）；`serializeToolboxParamValue` 对 `crs` 按数字提交。
+- [x] **抽屉自动探测与联动**：`ToolboxJobCreateDrawer.vue` 仅对影像切片：工作目录模式在输入选择/移除/清空或切换回工作目录时自动调用探测接口，序号防竞态并静默失败兜底；平台数据集模式直接读取所选数据集的 `srid` / `crsName`；第 2 步展示状态提示（已识别 / 缺失高亮并聚焦原始坐标系字段、无地理定位补充配准提示 / 多幅不一致 / 格式不支持 / 读取失败）。
+- [x] **校验与确认页**：`needsManualSrid` 为真且未填 `sourceSrid` 时阻止继续并提示；第 4 步摘要展示自动识别或手动指定的原始坐标系。
+- **验证**：`vue-tsc --noEmit` 与 `vite build` 均通过；真实浏览器打开影像切片向导核验第 1 步输入选择、第 2 步 `sourceSrid` 控件与状态提示（本机控制面 `/files/inspect-crs` 当前返回 50000，前端按读取失败提示并允许手动指定）。

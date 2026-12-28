@@ -3,6 +3,7 @@ import { http } from '@/utils/http'
 import type { PageResult } from '@/types/api'
 import type {
   ToolboxBrowse,
+  ToolboxCrsInspectView,
   ToolboxFileEntry,
   ToolboxJob,
   ToolboxJobCreateRequest,
@@ -44,6 +45,18 @@ export function createToolboxFolder(
   config?: AxiosRequestConfig,
 ): Promise<ToolboxFileEntry> {
   return http.post<ToolboxFileEntry>('/api/v1/admin/toolbox/files/mkdir', { path }, config)
+}
+
+/** 探测数据工作目录内栅格文件的原始坐标系信息（最多 64 项）。 */
+export function inspectToolboxRasterCrs(
+  paths: string[],
+  config?: AxiosRequestConfig,
+): Promise<ToolboxCrsInspectView> {
+  return http.post<ToolboxCrsInspectView>(
+    '/api/v1/admin/toolbox/files/inspect-crs',
+    { paths },
+    config,
+  )
 }
 
 /** 分页查询工具箱任务列表。 */

@@ -253,6 +253,21 @@ export const TOOLBOX_PARAM_FIELDS: Record<string, ToolboxParamField[]> = {
           : '切片坐标系仅支持 3857 或 4326',
     },
     {
+      key: 'sourceSrid',
+      label: '原始坐标系（可选）',
+      control: 'crs',
+      optional: true,
+      hint: '影像自带坐标信息时可以不填；如果文件缺少坐标系信息，在这里选择或输入它原本使用的坐标系，才能准确切到目标坐标系。',
+      validate: (value) => {
+        if (value == null || String(value).trim() === '') return null
+        const num = Number(value)
+        if (!Number.isInteger(num) || num < 2000 || num > 100000) {
+          return '原始坐标系需为 2000–100000 之间的 EPSG 编号'
+        }
+        return null
+      },
+    },
+    {
       key: 'format',
       label: '瓦片图片格式',
       control: 'select',
@@ -993,7 +1008,11 @@ export function serializeToolboxParamValue(
   if (field.control === 'switch') return Boolean(raw)
   const empty = raw == null || (typeof raw === 'string' && raw.trim() === '')
   if (empty) return undefined
-  if (field.control === 'number' || (field.control === 'select' && field.numericValue)) {
+  if (
+    field.control === 'number' ||
+    field.control === 'crs' ||
+    (field.control === 'select' && field.numericValue)
+  ) {
     return Number(raw)
   }
   if (field.control === 'text' || field.control === 'color' || field.control === 'file') {

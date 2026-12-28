@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   NAlert,
   NButton,
@@ -24,7 +24,7 @@ import {
   FolderOpenOutline,
 } from '@vicons/ionicons5'
 import { listDatasets } from '@/api/datasets'
-import { createToolboxJob } from '@/api/toolbox'
+import { createToolboxJob, inspectToolboxRasterCrs } from '@/api/toolbox'
 import CrsSelect from '@/components/CrsSelect.vue'
 import ToolboxFilePicker from '@/components/toolbox/ToolboxFilePicker.vue'
 import {
@@ -43,6 +43,7 @@ import {
 } from '@/config/toolboxParams'
 import type { GisDataset } from '@/types/domain'
 import type {
+  ToolboxCrsInspectView,
   ToolboxFileEntry,
   ToolboxInputMode,
   ToolboxJob,
@@ -120,6 +121,7 @@ const fieldPickerKey = ref<string | null>(null)
 const crsSelectRef = ref<
   InstanceType<typeof CrsSelect> | InstanceType<typeof CrsSelect>[] | null
 >(null)
+const formRef = ref<HTMLFormElement | null>(null)
 
 const allFields = computed(() => toolboxParamFieldsFor(props.tool?.toolType))
 const visibleFields = computed(() =>
@@ -244,6 +246,143 @@ const selectedDataset = computed(() =>
     ? null
     : (datasets.value.find((ds) => ds.id === selectedDatasetId.value) ?? null),
 )
+
+/* ------------------------------ 影像原始坐标系探测 ------------------------------ */
+
+const crsInspect = ref<ToolboxCrsInspectView | null>(null)
+const crsInspectLoading = ref(false)
+const crsInspectError = ref('')
+let crsInspectSeq = 0
+
+/** 原始坐标系探测结果：工作目录走接口探测，平台数据集直接读取已记录的 srid / crsName。 */
+const crsInspectResult = computed<ToolboxCrsInspectView | null>(() => {
+  if (!isImageryTiles.value) return null
+  if (inputMode.value === 'workspace') return crsInspect.value
+  const dataset = selectedDataset.value
+  if (!dataset) return null
+  if (dataset.srid != null) {
+    return {
+      status: 'detected',
+      detectedSrid: dataset.srid,
+      detectedCrsName: dataset.crsName?.trim() || null,
+      needsManualSrid: false,
+      message: '',
+      files: [],
+    }
+  }
+  return {
+    status: 'missing',
+    detectedSrid: null,
+    detectedCrsName: null,
+    needsManualSrid: true,
+    message: '',
+    files: [],
+  }
+})
+
+const crsNeedsManual = computed(() => {
+  const result = crsInspectResult.value
+  if (!result) return false
+  return result.needsManualSrid || result.status === 'missing'
+})
+
+function formatCrsLabel(srid: number | null, crsName: string | null | undefined): string {
+  const code = srid != null ? `EPSG:${srid}` : ''
+  const name = (crsName ?? '').trim()
+  if (code && name) return `${code}（${name}）`
+  return code || name || '未知坐标系'
+}
+
+interface CrsStatusView {
+  status: ToolboxCrsInspectView['status'] | 'pending' | 'error'
+  tone: 'success' | 'warning' | 'info'
+  text: string
+  extra: string
+}
+
+const crsStatus = computed<CrsStatusView | null>(() => {
+  if (!isImageryTiles.value) return null
+  if (inputMode.value === 'workspace') {
+    if (crsInspectLoading.value) {
+      return { status: 'pending', tone: 'info', text: '正在读取原始坐标系信息…', extra: '' }
+    }
+    if (crsInspectError.value) {
+      return { status: 'error', tone: 'info', text: crsInspectError.value, extra: '' }
+    }
+  }
+  const result = crsInspectResult.value
+  if (!result) return null
+  if (result.status === 'detected') {
+    return {
+      status: 'detected',
+      tone: 'success',
+      text: `已识别原始坐标系：${formatCrsLabel(result.detectedSrid, result.detectedCrsName)}`,
+      extra: '',
+    }
+  }
+  if (result.status === 'missing') {
+    const lacksGeoTransform = result.files.some((file) => !file.hasGeoTransform)
+    return {
+      status: 'missing',
+      tone: 'warning',
+      text: '未检测到坐标系信息，请手动选择或输入原始坐标系。',
+      extra: lacksGeoTransform ? '部分文件没有地理定位信息，如需配准请先配准后再切片。' : '',
+    }
+  }
+  if (result.status === 'mixed') {
+    return {
+      status: 'mixed',
+      tone: 'warning',
+      text: '所选多幅影像原始坐标系不一致，建议确认后再合并切片。',
+      extra: '',
+    }
+  }
+  return {
+    status: 'unsupported',
+    tone: 'info',
+    text: '当前格式暂不支持预读取坐标系，如有需要可手动指定。',
+    extra: '',
+  }
+})
+
+async function runWorkspaceCrsInspect(): Promise<void> {
+  if (!props.show || !isImageryTiles.value || inputMode.value !== 'workspace') return
+  const paths = selectedInputs.value.map((entry) => entry.relativePath)
+  const seq = ++crsInspectSeq
+  crsInspectError.value = ''
+  if (paths.length === 0) {
+    crsInspect.value = null
+    crsInspectLoading.value = false
+    return
+  }
+  crsInspectLoading.value = true
+  try {
+    const result = await inspectToolboxRasterCrs(paths, { silentError: true })
+    if (seq !== crsInspectSeq) return
+    crsInspect.value = result
+  } catch {
+    if (seq !== crsInspectSeq) return
+    crsInspect.value = null
+    crsInspectError.value = '原始坐标系信息没有读取出来，可在下方直接手动选择或输入原始坐标系。'
+  } finally {
+    if (seq === crsInspectSeq) crsInspectLoading.value = false
+  }
+}
+
+function resetCrsInspect(): void {
+  crsInspectSeq += 1
+  crsInspect.value = null
+  crsInspectLoading.value = false
+  crsInspectError.value = ''
+}
+
+async function focusSourceSridField(): Promise<void> {
+  await nextTick()
+  const fieldEl = formRef.value?.querySelector<HTMLElement>('[data-param="sourceSrid"]')
+  if (!fieldEl) return
+  fieldEl.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  fieldEl.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+}
 
 function alignFormatConvertKindToDataset(dataset: GisDataset | undefined): void {
   if (!dataset || props.tool?.toolType !== 'toolbox_format_convert') return
@@ -377,6 +516,29 @@ interface ParamSummaryItem {
 const paramSummaryItems = computed<ParamSummaryItem[]>(() =>
   visibleFields.value.map((field) => {
     const raw = paramValues[field.key]
+    if (isImageryTiles.value && field.key === 'sourceSrid') {
+      const empty = raw == null || (typeof raw === 'string' && raw.trim() === '')
+      if (!empty) {
+        return {
+          key: field.key,
+          label: field.label,
+          display: `手动指定：EPSG:${raw}`,
+        }
+      }
+      const result = crsInspectResult.value
+      if (result?.status === 'detected') {
+        return {
+          key: field.key,
+          label: field.label,
+          display: `已识别：${formatCrsLabel(result.detectedSrid, result.detectedCrsName)}`,
+        }
+      }
+      return {
+        key: field.key,
+        label: field.label,
+        display: '未指定（按影像自带的坐标系处理）',
+      }
+    }
     if (usesColorPresets(field)) {
       const described = describeToolboxColorValue(field, raw)
       return {
@@ -512,6 +674,17 @@ function validateStep2(): boolean {
       fieldErrors[field.key] = messageText
       valid = false
     }
+  }
+  if (isImageryTiles.value && crsNeedsManual.value) {
+    const rawSrid = paramValues.sourceSrid
+    const empty = rawSrid == null || (typeof rawSrid === 'string' && rawSrid.trim() === '')
+    if (empty && !fieldErrors.sourceSrid) {
+      fieldErrors.sourceSrid = '未检测到坐标系信息，请手动选择或输入原始坐标系'
+      valid = false
+    }
+  }
+  if (isImageryTiles.value && fieldErrors.sourceSrid) {
+    void focusSourceSridField()
   }
   return valid
 }
@@ -720,6 +893,7 @@ function resetForm(): void {
   fieldPickerKey.value = null
   submitError.value = ''
   clearFieldErrors()
+  resetCrsInspect()
 
   inputMode.value =
     initialDataset != null
@@ -784,6 +958,30 @@ watch(
       const expected = paramValues.dataKind === 'raster' ? 'imagery' : 'vector'
       if (selected.category !== expected) selectedDatasetId.value = null
     }
+  },
+)
+
+watch(
+  () => selectedInputs.value.map((entry) => entry.relativePath),
+  () => {
+    if (!props.show || !isImageryTiles.value || inputMode.value !== 'workspace') return
+    void runWorkspaceCrsInspect()
+  },
+)
+
+watch(
+  () => [props.show, inputMode.value, props.tool?.toolType] as const,
+  () => {
+    resetCrsInspect()
+    if (!props.show || !isImageryTiles.value || inputMode.value !== 'workspace') return
+    void runWorkspaceCrsInspect()
+  },
+)
+
+watch(
+  () => [currentStep.value, crsNeedsManual.value] as const,
+  ([step, needsManual]) => {
+    if (step === 2 && needsManual) void focusSourceSridField()
   },
 )
 </script>
@@ -867,7 +1065,7 @@ watch(
         <span class="text-xs">{{ submitError }}</span>
       </NAlert>
 
-      <form class="tbf-form" novalidate @submit.prevent="currentStep < 4 ? goNext() : handleSubmit()">
+      <form ref="formRef" class="tbf-form" novalidate @submit.prevent="currentStep < 4 ? goNext() : handleSubmit()">
         <!-- 第 1 步：选择输入 -->
         <section v-if="currentStep === 1" class="tbf-section" data-testid="toolbox-step-1">
           <div class="tbf-step-head">
@@ -1025,6 +1223,20 @@ watch(
             </p>
           </div>
 
+          <NAlert
+            v-if="crsStatus"
+            :type="crsStatus.tone"
+            :bordered="false"
+            :show-icon="true"
+            class="tbf-crs-status"
+            :class="`is-${crsStatus.status}`"
+            data-testid="toolbox-crs-inspect"
+            :data-status="crsStatus.status"
+          >
+            <div class="text-xs">{{ crsStatus.text }}</div>
+            <div v-if="crsStatus.extra" class="tbf-crs-status-extra">{{ crsStatus.extra }}</div>
+          </NAlert>
+
           <div v-if="visibleFields.length === 0" class="tbf-empty-hint">
             当前工具无需额外参数，直接点击下一步即可。
           </div>
@@ -1054,7 +1266,10 @@ watch(
               <div
                 v-else
                 class="tbf-field"
-                :class="{ 'tbf-span-full': isWideField(field) }"
+                :class="{
+                  'tbf-span-full': isWideField(field),
+                  'is-attention': isImageryTiles && crsNeedsManual && field.key === 'sourceSrid',
+                }"
                 :data-param="field.key"
               >
                 <div class="tbf-field-label">
@@ -1607,6 +1822,24 @@ html.light .tbf-stepbar__item.is-current .tbf-stepbar__marker {
   font-weight: 600;
   color: var(--gis-text);
   line-height: 1.45;
+}
+
+.tbf-crs-status {
+  border-radius: 10px;
+}
+
+.tbf-crs-status-extra {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  opacity: 0.92;
+}
+
+.tbf-field.is-attention {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--gis-health-warn-border);
+  background: var(--gis-health-warn-bg);
 }
 
 .tbf-param-grid {

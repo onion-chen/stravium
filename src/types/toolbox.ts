@@ -75,6 +75,26 @@ export interface ToolboxBrowse {
   entries: ToolboxFileEntry[]
 }
 
+/** 单个文件的原始坐标系探测结果（POST /api/v1/admin/toolbox/files/inspect-crs）。 */
+export interface ToolboxFileCrsResult {
+  relativePath: string
+  hasCrs: boolean
+  srid: number | null
+  crsName: string | null
+  hasGeoTransform: boolean
+  source: 'geotiff' | 'prj' | 'aux_xml' | 'vrt' | 'unsupported' | 'none'
+}
+
+/** 影像切片原始坐标系探测结果（POST /api/v1/admin/toolbox/files/inspect-crs）。 */
+export interface ToolboxCrsInspectView {
+  status: 'detected' | 'missing' | 'mixed' | 'unsupported'
+  detectedSrid: number | null
+  detectedCrsName: string | null
+  needsManualSrid: boolean
+  message: string
+  files: ToolboxFileCrsResult[]
+}
+
 /** 工具箱任务视图。 */
 export interface ToolboxJob {
   id: number
