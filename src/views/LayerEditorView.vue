@@ -13,6 +13,7 @@ import {
   NIcon,
   NInput,
   NInputNumber,
+  NModal,
   NRadioButton,
   NRadioGroup,
   NSelect,
@@ -24,6 +25,7 @@ import {
   type FormRules,
 } from 'naive-ui'
 import {
+  AddOutline,
   ArrowBackOutline,
   ChevronDownOutline,
   CopyOutline,
@@ -33,7 +35,7 @@ import {
   SparklesOutline,
 } from '@vicons/ionicons5'
 import { getDataset, listDatasets } from '@/api/datasets'
-import { fetchFolderTree } from '@/api/folders'
+import { createFolder, fetchFolderTree } from '@/api/folders'
 import { createLayer, getLayer, updateLayer } from '@/api/layers'
 import { listGeologySchemes } from '@/api/geology'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
@@ -113,6 +115,13 @@ let geologySchemesRequested = false
 const folderTree = ref<GisFolderTreeResponse | null>(null)
 const folderTreeLoading = ref(false)
 const folderTreeError = ref('')
+
+/** 新建图层时记录上次自动带入的名称，用户手动改过后不再覆盖。 */
+const lastAutoName = ref('')
+const folderCreateShow = ref(false)
+const folderCreateName = ref('')
+const folderCreateSaving = ref(false)
+const folderCreateError = ref('')
 
 const submitStyle = ref(false)
 let suppressStyleWatch = false
@@ -277,6 +286,67 @@ const folderOptions = computed(() => {
 
 function handleFolderIdChange(value: number | null) {
   form.folderId = typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
+}
+
+/** 当前所选数据集所在的数据集文件夹名称（仅用于提示/新建同名图层文件夹建议）。 */
+const datasetFolderName = computed(() => {
+  const dataset = selectedDatasetDetail.value
+  if (!dataset || normalizeFolderId(dataset.folderId) <= 0) return ''
+  return (dataset.folderName ?? '').trim()
+})
+
+/** 数据集文件夹在图层文件夹里还没有同名目录时，建议一键沿用同名文件夹。 */
+const suggestedLayerFolderName = computed(() => {
+  const candidate = datasetFolderName.value
+  if (!candidate) return ''
+  return folderOptions.value.some((item) => item.value > 0 && item.label === candidate)
+    ? ''
+    : candidate
+})
+
+/** 展开所属文件夹下拉时刷新图层文件夹树，避免刚建好的文件夹看不到。 */
+function handleFolderSelectShow(show: boolean) {
+  if (show) void loadFolderTree()
+}
+
+function openFolderCreate() {
+  folderCreateName.value = suggestedLayerFolderName.value
+  folderCreateError.value = ''
+  folderCreateShow.value = true
+}
+
+async function submitFolderCreate() {
+  if (folderCreateSaving.value) return
+  const name = folderCreateName.value.trim()
+  if (!name) {
+    folderCreateError.value = '请输入文件夹名称'
+    return
+  }
+  if (name.length > 120) {
+    folderCreateError.value = '文件夹名称最多 120 个字'
+    return
+  }
+  if (/[\\/]/.test(name)) {
+    folderCreateError.value = '文件夹名称不能包含 / 或 \\'
+    return
+  }
+  if (folderOptions.value.some((item) => item.value > 0 && item.label === name)) {
+    folderCreateError.value = '已有同名文件夹，请直接选择'
+    return
+  }
+  folderCreateSaving.value = true
+  try {
+    const created = await createFolder({ scope: 'layer', parentId: null, name })
+    message.success('文件夹已创建')
+    folderCreateShow.value = false
+    await loadFolderTree()
+    if (created?.id) form.folderId = created.id
+  } catch (err) {
+    folderCreateError.value =
+      err instanceof ApiError ? err.message : '文件夹创建失败，请稍后重试'
+  } finally {
+    folderCreateSaving.value = false
+  }
 }
 
 /** 未选择数据集时可选全部服务类型（含 three_model 与 gravity_field）；选择数据集后按类别限定 */
@@ -667,15 +737,21 @@ async function loadReadyDatasets() {
 }
 
 /** 加载图层目录树；失败只展示行内提示，不阻塞表单编辑与保存。 */
+let folderTreeSeq = 0
+
 async function loadFolderTree() {
+  const seq = ++folderTreeSeq
   folderTreeLoading.value = true
   folderTreeError.value = ''
   try {
-    folderTree.value = await fetchFolderTree('layer')
+    const tree = await fetchFolderTree('layer')
+    if (seq !== folderTreeSeq) return
+    folderTree.value = tree
   } catch {
+    if (seq !== folderTreeSeq) return
     folderTreeError.value = '文件夹列表加载失败，暂时无法切换；当前选择仍会保留。'
   } finally {
-    folderTreeLoading.value = false
+    if (seq === folderTreeSeq) folderTreeLoading.value = false
   }
 }
 
@@ -694,6 +770,15 @@ async function handleDatasetChange(id: number | null, preserveServiceType = fals
     selectedDatasetDetail.value = readyDatasets.value.find((d) => d.id === id) || null
   }
   if (selectedDatasetDetail.value) {
+    // 新建图层：自动带入数据集名称作为图层名称；用户手动改过名称后不再覆盖
+    if (!isEdit.value) {
+      const nextName = (selectedDatasetDetail.value.name ?? '').trim()
+      if (nextName && (!form.name.trim() || form.name === lastAutoName.value)) {
+        form.name = nextName
+        lastAutoName.value = nextName
+        formRef.value?.restoreValidation()
+      }
+    }
     const allowed = resolveAllowedServiceTypes(selectedDatasetDetail.value)
     if (!preserveServiceType || !allowed.includes(form.serviceType)) {
       const nextServiceType = allowed[0]
@@ -1071,17 +1156,31 @@ onMounted(async () => {
               :label-props="{ for: 'layer-folder-select' }"
             >
               <div class="w-full space-y-1.5">
-                <NSelect
-                  :value="form.folderId ?? 0"
-                  :options="folderOptions"
-                  :loading="folderTreeLoading"
-                  filterable
-                  clearable
-                  placeholder="未分类"
-                  :input-props="{ id: 'layer-folder-select' }"
-                  data-layer-folder-select
-                  @update:value="handleFolderIdChange"
-                />
+                <div class="flex flex-wrap items-center gap-2">
+                  <NSelect
+                    class="min-w-0 flex-1"
+                    :value="form.folderId ?? 0"
+                    :options="folderOptions"
+                    :loading="folderTreeLoading"
+                    filterable
+                    clearable
+                    placeholder="未分类"
+                    :input-props="{ id: 'layer-folder-select' }"
+                    data-layer-folder-select
+                    @update:show="handleFolderSelectShow"
+                    @update:value="handleFolderIdChange"
+                  />
+                  <NButton
+                    size="small"
+                    secondary
+                    :disabled="folderTreeLoading"
+                    data-layer-folder-create
+                    @click="openFolderCreate"
+                  >
+                    <template #icon><NIcon><AddOutline /></NIcon></template>
+                    新建文件夹
+                  </NButton>
+                </div>
                 <div
                   v-if="folderTreeError"
                   class="layer-folder-error"
@@ -1093,8 +1192,13 @@ onMounted(async () => {
                     重试
                   </NButton>
                 </div>
-                <div v-else class="layer-folder-hint">
-                  只修改图层所在的文件夹；选择「未分类」或清空即可放回最上层。
+                <div v-else class="layer-folder-hint" data-layer-folder-hint>
+                  <template v-if="datasetFolderName && suggestedLayerFolderName">
+                    当前数据集放在数据集文件夹「{{ datasetFolderName }}」里，图层文件夹单独管理，可点「新建文件夹」沿用同名目录。
+                  </template>
+                  <template v-else>
+                    图层文件夹与数据集的文件夹分开管理；选择「未分类」或清空即可放回最上层。
+                  </template>
                 </div>
               </div>
             </NFormItem>
@@ -1589,6 +1693,47 @@ onMounted(async () => {
         </NAlert>
       </div>
     </div>
+
+    <NModal
+      v-model:show="folderCreateShow"
+      preset="card"
+      title="新建图层文件夹"
+      :style="{ width: 'min(420px, calc(100vw - 24px))' }"
+      :mask-closable="!folderCreateSaving"
+      :closable="!folderCreateSaving"
+      data-testid="layer-folder-create-modal"
+    >
+      <div class="space-y-2">
+        <NInput
+          v-model:value="folderCreateName"
+          maxlength="120"
+          show-count
+          clearable
+          placeholder="输入文件夹名称，例如：影像图层"
+          data-testid="layer-folder-create-name"
+          @keydown.enter.prevent="submitFolderCreate"
+        />
+        <div v-if="datasetFolderName && suggestedLayerFolderName" class="layer-folder-hint">
+          已带入当前数据集所在文件夹名称「{{ datasetFolderName }}」，可直接创建同名图层文件夹。
+        </div>
+        <div v-if="folderCreateError" class="layer-folder-error" role="alert">
+          {{ folderCreateError }}
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <NButton :disabled="folderCreateSaving" @click="folderCreateShow = false">取消</NButton>
+          <NButton
+            type="primary"
+            :loading="folderCreateSaving"
+            data-testid="layer-folder-create-submit"
+            @click="submitFolderCreate"
+          >
+            创建
+          </NButton>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>
 
