@@ -20,6 +20,21 @@ import { CloseOutline, LocateOutline, WarningOutline } from '@vicons/ionicons5'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import type { BboxTuple } from '@/types/domain'
 import type {
+  AreaUnit,
+  DistanceMode,
+  DistanceUnit,
+  FloodOptions,
+  LosOptions,
+  MapToolId,
+  MapToolResultItem,
+  ProfileResultData,
+  ShadowOptions,
+} from '@/types/mapTools'
+import MapToolDock from '@/components/mapTools/MapToolDock.vue'
+import ElevationProfilePanel from '@/components/mapTools/ElevationProfilePanel.vue'
+import { CesiumToolEngine } from '@/utils/mapTools/cesiumToolEngine'
+import { todayDateString } from '@/utils/mapTools/formatters'
+import type {
   GeologyBorehole,
   GeologyBoreholeStratum,
   GeologyDisplayMode,
@@ -134,6 +149,8 @@ const props = withDefaults(
     height?: string
     /** 空态是否显示「切回 OpenLayers」按钮：仅能处理 switch-open-layers 事件的调用方（如图层预览）开启 */
     showSwitchOpenLayers?: boolean
+    /** 未叠加任何 Cesium 图层时是否显示底部空态提示条，默认 true */
+    showEmptyBanner?: boolean
   }>(),
   {
     layers: () => [],
@@ -141,6 +158,7 @@ const props = withDefaults(
     enableFeatureInfo: true,
     height: '100%',
     showSwitchOpenLayers: false,
+    showEmptyBanner: true,
   },
 )
 
@@ -221,6 +239,27 @@ let Cesium: CesiumModule | null = null
 let viewer: import('cesium').Viewer | null = null
 let clickHandler: import('cesium').ScreenSpaceEventHandler | null = null
 let osmLayer: import('cesium').ImageryLayer | null = null
+let cesiumToolEngine: CesiumToolEngine | null = null
+let shadowPlayTimer: number | null = null
+let floodPlayTimer: number | null = null
+const activeMapTool = ref<MapToolId | null>(null)
+const mapToolHint = ref('')
+const mapToolResults = ref<MapToolResultItem[]>([])
+const mapDistanceUnit = ref<DistanceUnit>('auto')
+const mapAreaUnit = ref<AreaUnit>('auto')
+const mapDistanceMode = ref<DistanceMode>('ground')
+const mapLosOptions = ref<LosOptions>({ observerHeight: 1.8, sampleCount: 80 })
+const mapShadowOptions = ref<ShadowOptions>({ date: todayDateString(), minutes: 600, playing: false })
+const mapFloodOptions = ref<FloodOptions>({
+  minHeight: 0,
+  maxHeight: 50,
+  currentHeight: 0,
+  speed: 2,
+  playing: false,
+})
+const hasActiveFlood = ref(false)
+const depthTestEnabled = ref(true)
+const activeProfileData = ref<ProfileResultData | null>(null)
 let unmounted = false
 let refreshSeq = 0
 let wfsRefreshSeq = 0
@@ -731,7 +770,7 @@ function applySceneTheme() {
     scene.globe.baseColor = Cesium.Color.fromCssColorString(palette.globe)
     scene.globe.enableLighting = false
     scene.globe.showGroundAtmosphere = false
-    scene.globe.depthTestAgainstTerrain = true
+    scene.globe.depthTestAgainstTerrain = depthTestEnabled.value
   }
   if (scene.skyBox) scene.skyBox.show = false
   if (scene.sun) scene.sun.show = false
@@ -3927,8 +3966,46 @@ async function initScene() {
   clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
   clickHandler.setInputAction((movement: { position: import('cesium').Cartesian2 }) => {
     if (!viewer || viewer.isDestroyed()) return
+    // 量测与空间分析工具激活期间（日照阴影除外），暂停要素/重力/地质点查避免误触
+    if (activeMapTool.value && activeMapTool.value !== 'shadow') return
     handleSceneClick(movement.position)
   }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+
+  cesiumToolEngine = new CesiumToolEngine(Cesium, viewer, {
+    onResultAdd: (item) => {
+      mapToolResults.value = [item, ...mapToolResults.value]
+    },
+    onResultUpdate: (id, patch) => {
+      mapToolResults.value = mapToolResults.value.map((r) =>
+        r.id === id ? { ...r, ...patch } : r,
+      )
+    },
+    onProfileReady: (data) => {
+      activeProfileData.value = data
+    },
+    onFloodReady: (data) => {
+      hasActiveFlood.value = true
+      mapFloodOptions.value = {
+        ...mapFloodOptions.value,
+        minHeight: data.minHeight,
+        maxHeight: data.maxHeight,
+        currentHeight: data.minHeight,
+        playing: false,
+      }
+    },
+    onHintChange: (hint) => {
+      mapToolHint.value = hint
+    },
+    onToolChange: (tool) => {
+      activeMapTool.value = tool
+      if (tool !== 'shadow' && mapShadowOptions.value.playing) {
+        stopShadowPlay()
+      }
+    },
+  })
+  cesiumToolEngine.setUnits(mapDistanceUnit.value, mapAreaUnit.value)
+  cesiumToolEngine.setDistanceMode(mapDistanceMode.value)
+  cesiumToolEngine.setLosOptions(mapLosOptions.value)
 
   installGeologyDebugHandle()
   ready.value = true
@@ -4072,6 +4149,156 @@ watch(geologyGlobeOpacity, () => {
   if (geologySceneApplied) applyGeologySceneOverrides()
 })
 
+// ---------------------------------------------------------------------------
+// 3D 量测与分析工具联动
+// ---------------------------------------------------------------------------
+function stopShadowPlay() {
+  if (shadowPlayTimer !== null) {
+    window.clearInterval(shadowPlayTimer)
+    shadowPlayTimer = null
+  }
+  if (mapShadowOptions.value.playing) {
+    mapShadowOptions.value = { ...mapShadowOptions.value, playing: false }
+  }
+}
+
+function stopFloodPlay() {
+  if (floodPlayTimer !== null) {
+    window.clearInterval(floodPlayTimer)
+    floodPlayTimer = null
+  }
+  if (mapFloodOptions.value.playing) {
+    mapFloodOptions.value = { ...mapFloodOptions.value, playing: false }
+  }
+}
+
+watch([mapDistanceUnit, mapAreaUnit], ([du, au]) => {
+  cesiumToolEngine?.setUnits(du, au)
+})
+watch(mapDistanceMode, (mode) => {
+  cesiumToolEngine?.setDistanceMode(mode)
+})
+watch(mapLosOptions, (opts) => {
+  cesiumToolEngine?.setLosOptions(opts)
+})
+watch(depthTestEnabled, (enabled) => {
+  if (!viewer || viewer.isDestroyed() || !viewer.scene.globe) return
+  viewer.scene.globe.depthTestAgainstTerrain = enabled
+  viewer.scene.requestRender()
+})
+watch(
+  () => [mapShadowOptions.value.date, mapShadowOptions.value.minutes] as const,
+  ([date, minutes]) => {
+    if (activeMapTool.value === 'shadow') {
+      cesiumToolEngine?.applyShadowTime(date, minutes)
+    }
+  },
+)
+watch(
+  () => mapShadowOptions.value.playing,
+  (playing) => {
+    if (shadowPlayTimer !== null) {
+      window.clearInterval(shadowPlayTimer)
+      shadowPlayTimer = null
+    }
+    if (!playing) return
+    shadowPlayTimer = window.setInterval(() => {
+      if (activeMapTool.value !== 'shadow') {
+        stopShadowPlay()
+        return
+      }
+      const next = mapShadowOptions.value.minutes + 10
+      mapShadowOptions.value = {
+        ...mapShadowOptions.value,
+        minutes: next > 1080 ? 360 : next,
+      }
+    }, 120)
+  },
+)
+watch(
+  () => mapFloodOptions.value.currentHeight,
+  (h) => {
+    if (hasActiveFlood.value) cesiumToolEngine?.updateFloodHeight(h)
+  },
+)
+watch(
+  () => mapFloodOptions.value.playing,
+  (playing) => {
+    if (floodPlayTimer !== null) {
+      window.clearInterval(floodPlayTimer)
+      floodPlayTimer = null
+    }
+    if (!playing || !hasActiveFlood.value) return
+    floodPlayTimer = window.setInterval(() => {
+      const { currentHeight, maxHeight, minHeight, speed } = mapFloodOptions.value
+      const next = currentHeight + speed * 0.1
+      if (next >= maxHeight) {
+        mapFloodOptions.value = { ...mapFloodOptions.value, currentHeight: maxHeight, playing: false }
+        stopFloodPlay()
+      } else {
+        mapFloodOptions.value = {
+          ...mapFloodOptions.value,
+          currentHeight: Math.max(minHeight, next),
+        }
+      }
+    }, 100)
+  },
+)
+
+function handleSelect3dTool(tool: MapToolId) {
+  cesiumToolEngine?.activate(tool)
+  if (tool === 'shadow') {
+    cesiumToolEngine?.applyShadowTime(mapShadowOptions.value.date, mapShadowOptions.value.minutes)
+  }
+}
+
+function handleCancel3dTool() {
+  stopShadowPlay()
+  cesiumToolEngine?.deactivate()
+}
+
+function handleToggle3dToolVisible(id: string, visible: boolean) {
+  cesiumToolEngine?.toggleResultVisible(id, visible)
+  mapToolResults.value = mapToolResults.value.map((r) => (r.id === id ? { ...r, visible } : r))
+}
+
+function handleRemove3dToolResult(id: string) {
+  const removed = mapToolResults.value.find((r) => r.id === id)
+  cesiumToolEngine?.removeResult(id)
+  mapToolResults.value = mapToolResults.value.filter((r) => r.id !== id)
+  if (removed?.tool === 'flood') {
+    stopFloodPlay()
+    hasActiveFlood.value = mapToolResults.value.some((r) => r.tool === 'flood')
+  }
+  if (activeProfileData.value?.id === id) {
+    activeProfileData.value = null
+    cesiumToolEngine?.setProfileHoverPoint(null)
+  }
+}
+
+function handleClear3dToolResults() {
+  stopShadowPlay()
+  stopFloodPlay()
+  hasActiveFlood.value = false
+  activeProfileData.value = null
+  cesiumToolEngine?.clearAll()
+  mapToolResults.value = []
+}
+
+function handleOpenProfileResult(id: string) {
+  const target = mapToolResults.value.find((r) => r.id === id)
+  if (target?.profileData) activeProfileData.value = target.profileData
+}
+
+function handleCloseProfile() {
+  activeProfileData.value = null
+  cesiumToolEngine?.setProfileHoverPoint(null)
+}
+
+function handleCopy3dToolResult(item: MapToolResultItem) {
+  void copyText(item.copyText, `已复制${item.title}`)
+}
+
 onMounted(() => {
   void initScene()
 })
@@ -4194,6 +4421,13 @@ onBeforeUnmount(() => {
   clearHighlight()
   removeGeologyDebugHandle()
   teardownGeology()
+  stopShadowPlay()
+  stopFloodPlay()
+  cesiumToolEngine?.destroy()
+  cesiumToolEngine = null
+  activeMapTool.value = null
+  activeProfileData.value = null
+  hasActiveFlood.value = false
   geologyBoreholePrimitive = null
   geologyBoreholes = []
   try {
@@ -4293,6 +4527,48 @@ defineExpose({
       </NButton>
     </div>
 
+    <!-- 3D 量测与空间分析工具箱 -->
+    <MapToolDock
+      mode="3d"
+      :position-class="showGravityUi ? 'top-12 right-[288px]' : 'top-12 right-3'"
+      :active-tool="activeMapTool"
+      :hint="mapToolHint"
+      :results="mapToolResults"
+      :distance-unit="mapDistanceUnit"
+      :area-unit="mapAreaUnit"
+      :distance-mode="mapDistanceMode"
+      :los-options="mapLosOptions"
+      :shadow-options="mapShadowOptions"
+      :flood-options="mapFloodOptions"
+      :has-active-flood="hasActiveFlood"
+      :has-terrain="Boolean(activeTerrainLabel)"
+      :depth-test-enabled="depthTestEnabled"
+      @select-tool="handleSelect3dTool"
+      @cancel-tool="handleCancel3dTool"
+      @update:distance-unit="(v) => (mapDistanceUnit = v)"
+      @update:area-unit="(v) => (mapAreaUnit = v)"
+      @update:distance-mode="(v) => (mapDistanceMode = v)"
+      @update:los-options="(v) => (mapLosOptions = v)"
+      @update:shadow-options="(v) => (mapShadowOptions = v)"
+      @update:flood-options="(v) => (mapFloodOptions = v)"
+      @update:depth-test-enabled="(v) => (depthTestEnabled = v)"
+      @toggle-visible="handleToggle3dToolVisible"
+      @focus-result="(id) => cesiumToolEngine?.focusResult(id)"
+      @remove-result="handleRemove3dToolResult"
+      @clear-all="handleClear3dToolResults"
+      @open-profile="handleOpenProfileResult"
+      @copy-result="handleCopy3dToolResult"
+    />
+
+    <!-- 底部联动高程剖面图 -->
+    <ElevationProfilePanel
+      v-if="activeProfileData"
+      :data="activeProfileData"
+      :distance-unit="mapDistanceUnit"
+      @close="handleCloseProfile"
+      @hover="(pt) => cesiumToolEngine?.setProfileHoverPoint(pt)"
+    />
+
     <!-- Cesium 3D status -->
     <div
       class="gis-scene-status pointer-events-none absolute right-3 top-3 z-10 max-w-[calc(100%-290px)] truncate rounded border border-cyan-500/20 bg-[#0b1120]/85 px-2.5 py-1 font-mono-code text-[10px] text-cyan-300/90 shadow"
@@ -4322,7 +4598,7 @@ defineExpose({
 
     <!-- 轻量空态提示条：仅在目录中完全没有 Cesium 兼容图层时显示在底部，不遮挡三维地球；有可用图层但用户未勾选时不弹遮挡层 -->
     <div
-      v-if="ready && !hasAnyCesiumLayers && !layerLoading"
+      v-if="showEmptyBanner && ready && !hasAnyCesiumLayers && !layerLoading"
       class="gis-scene-empty absolute bottom-3 left-1/2 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-cyan-500/25 bg-[#0b1120]/85 px-3.5 py-2 text-xs text-slate-300 shadow-lg backdrop-blur"
       data-cesium-empty
       role="status"

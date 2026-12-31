@@ -21,6 +21,9 @@ import 'ol/ol.css'
 import { NAlert, NButton, NIcon, NRadioButton, NRadioGroup, NSpin } from 'naive-ui'
 import { CloseOutline, LocateOutline, WarningOutline } from '@vicons/ionicons5'
 import type { AssetCategory, BboxTuple, ServiceType } from '@/types/domain'
+import type { AreaUnit, DistanceUnit, MapToolId, MapToolResultItem } from '@/types/mapTools'
+import MapToolDock from '@/components/mapTools/MapToolDock.vue'
+import { OlMeasureEngine, type OlMeasureToolId } from '@/utils/mapTools/olMeasureEngine'
 import { useTheme } from '@/composables/useTheme'
 import { buildTileUrl, buildWmsEndpointBase, copyText } from '@/utils/format'
 import { hasGisStylePayload, resolveGisStyleConfig, type ResolvedGisStyleConfig } from '@/utils/gisStyle'
@@ -209,6 +212,12 @@ let gridLayer: TileLayer | null = null
 let osmLayer: TileLayer | null = null
 let customLayer: TileLayer | null = null
 let mapResizeObserver: ResizeObserver | null = null
+let olMeasureEngine: OlMeasureEngine | null = null
+const activeMapTool = ref<MapToolId | null>(null)
+const mapToolHint = ref('')
+const mapToolResults = ref<MapToolResultItem[]>([])
+const mapDistanceUnit = ref<DistanceUnit>('auto')
+const mapAreaUnit = ref<AreaUnit>('auto')
 let pendingFocusFit = false
 const activeLayerState = new Map<string, OverlayEntry>()
 const wmsQuerySources = new Map<string, { signature: string; source: ImageWMS }>()
@@ -1250,10 +1259,31 @@ function createMapInstance() {
   })
 
   map.on('click', (evt) => {
-    if (props.enableFeatureInfo) {
+    if (props.enableFeatureInfo && !activeMapTool.value) {
       void queryFeatureInfo(evt.coordinate)
     }
   })
+
+  olMeasureEngine = new OlMeasureEngine(map, {
+    onResultAdd: (item) => {
+      mapToolResults.value = [item, ...mapToolResults.value]
+    },
+    onResultUpdate: (id, patch) => {
+      const idx = mapToolResults.value.findIndex((r) => r.id === id)
+      if (idx >= 0) {
+        mapToolResults.value = mapToolResults.value.map((r, i) =>
+          i === idx ? { ...r, ...patch } : r,
+        )
+      }
+    },
+    onHintChange: (hint) => {
+      mapToolHint.value = hint
+    },
+    onToolChange: (tool) => {
+      activeMapTool.value = tool
+    },
+  })
+  olMeasureEngine.setUnits(mapDistanceUnit.value, mapAreaUnit.value)
 
   map.on('moveend', updateViewState)
   updateViewState()
@@ -1301,6 +1331,11 @@ function destroyMap() {
   cursorCoord.value = null
   for (const cached of wmsQuerySources.values()) cached.source.dispose()
   wmsQuerySources.clear()
+  olMeasureEngine?.destroy()
+  olMeasureEngine = null
+  activeMapTool.value = null
+  mapToolHint.value = ''
+  mapToolResults.value = []
   if (map) {
     map.setTarget(undefined)
     map = null
@@ -1334,6 +1369,39 @@ onBeforeUnmount(() => {
 })
 
 watch(isLight, refreshThemeVisuals)
+
+watch([mapDistanceUnit, mapAreaUnit], ([du, au]) => {
+  olMeasureEngine?.setUnits(du, au)
+})
+
+function handleSelectMapTool(tool: MapToolId) {
+  if (tool === 'distance' || tool === 'area' || tool === 'coord') {
+    olMeasureEngine?.activate(tool as OlMeasureToolId)
+  }
+}
+
+function handleCancelMapTool() {
+  olMeasureEngine?.deactivate()
+}
+
+function handleToggleMapToolVisible(id: string, visible: boolean) {
+  olMeasureEngine?.toggleResultVisible(id, visible)
+  mapToolResults.value = mapToolResults.value.map((r) => (r.id === id ? { ...r, visible } : r))
+}
+
+function handleRemoveMapToolResult(id: string) {
+  olMeasureEngine?.removeResult(id)
+  mapToolResults.value = mapToolResults.value.filter((r) => r.id !== id)
+}
+
+function handleClearMapToolResults() {
+  olMeasureEngine?.clearAll()
+  mapToolResults.value = []
+}
+
+function handleCopyMapToolResult(item: MapToolResultItem) {
+  void copyText(item.copyText, `已复制${item.title}`)
+}
 
 watch(basemapMode, applyBasemapVisibility)
 
@@ -1411,6 +1479,26 @@ defineExpose({
         </template>
       </NButton>
     </div>
+
+    <!-- 2D 量测工具箱（右上角） -->
+    <MapToolDock
+      mode="2d"
+      position-class="top-3 right-3"
+      :active-tool="activeMapTool"
+      :hint="mapToolHint"
+      :results="mapToolResults"
+      :distance-unit="mapDistanceUnit"
+      :area-unit="mapAreaUnit"
+      @select-tool="handleSelectMapTool"
+      @cancel-tool="handleCancelMapTool"
+      @update:distance-unit="(v) => (mapDistanceUnit = v)"
+      @update:area-unit="(v) => (mapAreaUnit = v)"
+      @toggle-visible="handleToggleMapToolVisible"
+      @focus-result="(id) => olMeasureEngine?.focusResult(id)"
+      @remove-result="handleRemoveMapToolResult"
+      @clear-all="handleClearMapToolResults"
+      @copy-result="handleCopyMapToolResult"
+    />
 
     <!-- Non-blocking tile service warning -->
     <div v-if="tileWarningVisible" class="absolute top-14 left-3 right-14 z-10 max-w-md">

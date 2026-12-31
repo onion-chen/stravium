@@ -1021,11 +1021,9 @@ watch(activeEngine, async (engine) => {
   }
 })
 
-// Cesium 仅在栈非空时挂载：栈被清空 / 可见图层全部移除后重置就绪态，
-// 下次重新挂载时由新的 @ready 重新驱动 pendingCesiumFocus 定位。
+// 栈清空时仅重置挂起的定位（Cesium 默认常驻挂载，不随空栈卸载）。
 watch(hasCurrentEngineStack, (hasStack) => {
   if (hasStack) return
-  cesiumReady.value = false
   pendingCesiumFocus.value = null
 })
 
@@ -1753,10 +1751,11 @@ onBeforeUnmount(() => {
           height="100%"
         />
         <CesiumWorkbench
-          v-if="activeEngine === 'cesium' && hasCurrentEngineStack"
+          v-if="activeEngine === 'cesium'"
           :layers="cesiumItems"
           :focus-bbox="focusBbox"
           :show-switch-open-layers="true"
+          :show-empty-banner="false"
           :enable-feature-info="true"
           height="100%"
           @switch-open-layers="selectEngine('openlayers')"
@@ -1781,7 +1780,7 @@ onBeforeUnmount(() => {
 
         <!-- 栈为空时的干净画布占位：不展示任何常驻引导文案，引导统一收进「已叠加」空状态 -->
         <div
-          v-if="activeEngine !== 'openlayers' && !hasCurrentEngineStack"
+          v-if="activeEngine === 'three' && !hasCurrentEngineStack"
           class="canvas-blank"
           data-preview-canvas-blank
           aria-hidden="true"
