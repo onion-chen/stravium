@@ -26,7 +26,7 @@
 | 角色 | 唯一位置 | 职责 |
 |---|---|---|
 | 宪法与规范 | 根 `AGENTS.md` + 4 份子 `AGENTS.md` | 边界、红线、常用命令与 Skill 路由 |
-| 契约与术语 | `docs/01-架构与契约设计说明书.md`、`docs/02-*`、`docs/contracts/*.md`、`docs/GLOSSARY.md` | 稳定接口/表结构/术语真源（不写待办流水账） |
+| 契约与术语 | `docs/README.md`、`docs/architecture/overview.md`、`docs/contracts/*.md`、`docs/GLOSSARY.md` | 稳定接口/表结构/术语真源（不写待办流水账） |
 | 架构决策 | `docs/adr/README.md`（`ADR-001`～`ADR-006`） | 记录关键取舍与约束背景 |
 | 活跃待办 | `docs/TASKS.md` | 全平台唯一未完成 `- [ ]` 清单（≤ 120 行，完成即删） |
 

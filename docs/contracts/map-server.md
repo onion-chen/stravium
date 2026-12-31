@@ -1,12 +1,13 @@
-# gis-map-server 接口契约
+# 出图分发面接口契约（`services/map-server`）
 
-| 字段 | 内容 |
+| 属性 | 内容 |
 |---|---|
 | 文档版本 | v1.16 |
-| 更新日期 | 2026-12-26 |
-| 对应控制面 | `E:\projects\gis-console-server`（PostgreSQL 18 + `V1`–`V10` 三层 Schema） |
-| 服务职责 | 无状态只读出图与空间资源分发面（本机端口 `8082`） |
-| 活跃待办 | 仅在 [TASKS.md](./TASKS.md) 维护（本文档只存稳定契约真源） |
+| 更新日期 | 2026-12-31 |
+| 文档状态 | 现行真源 |
+| 适用范围 | `services/map-server`（无状态只读出图与空间资源分发面，本机端口 `8082`） |
+| 对应控制面 | `services/console-server`（PostgreSQL 18 + `V1`–`V13` 三层 Schema） |
+| 活跃待办 | 仅在 [TASKS.md](../TASKS.md) 维护（本文档只存稳定契约真源） |
 
 ## 1. 数据库表与只读 Schema 边界（库 `gis_console`）
 

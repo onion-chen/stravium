@@ -1,6 +1,6 @@
 # stravium 活跃任务（TASKS.md）
 
-> 更新日期：2026-12-31｜契约真源：[01-架构与契约设计说明书.md](./01-架构与契约设计说明书.md)、[GLOSSARY.md](./GLOSSARY.md)  
+> 更新日期：2026-12-31｜导航：[文档中心](./README.md)｜契约真源：[architecture/overview.md](./architecture/overview.md)、[GLOSSARY.md](./GLOSSARY.md)  
 > **规则**：全平台唯一活跃待办清单，仅保留未完成 `- [ ]` 项（目标 ≤ 120 行）。完成后直接删除，不再堆积历史流水账。
 
 ## P2：渐进式模块拆分（结合后续需求执行，不做一次性大重写）

@@ -1,6 +1,6 @@
 # GIS 地理信息管理平台架构与契约设计说明书
 
-| 项 | 内容 |
+| 属性 | 内容 |
 |---|---|
 | 文档版本 | v1.2 |
 | 更新日期 | 2026-12-31 |
@@ -93,7 +93,7 @@ flowchart TB
 | GET/POST/PUT/DELETE | `/api/v1/admin/api-keys[/{id}]` | Bearer | 长期 API Key 管理（仅存 SHA-256，支持 `/service-tree`） |
 | GET | `/internal/auth/check-layer` | 可信代理 CIDR + JWT/API Key | 网关 `auth_request` 鉴权，成功回传 `X-Tenant-Id` |
 
-> 各子服务详细字段与协议契约见：[console-web.md](./contracts/console-web.md)、[map-server.md](./contracts/map-server.md)、[processor.md](./contracts/processor.md)、[02-地质模型与配色贴图契约设计.md](./02-地质模型与配色贴图契约设计.md)。
+> 各子服务详细字段与协议契约见：[console-web.md](../contracts/console-web.md)、[map-server.md](../contracts/map-server.md)、[processor.md](../contracts/processor.md)、[geology-model.md](../contracts/geology-model.md)。
 
 ## 6. 单机与企业集群切换
 
@@ -107,6 +107,6 @@ flowchart TB
 
 ## 7. 本机开发容器拓扑
 
-本机前置容器由根 [deploy/docker-compose.dev.yml](../deploy/docker-compose.dev.yml) 管理，全部端口仅绑定 `127.0.0.1`：
+本机前置容器由根 [deploy/docker-compose.dev.yml](../../deploy/docker-compose.dev.yml) 管理，全部端口仅绑定 `127.0.0.1`：
 `gis-dev-postgis`（`5432`）、`gis-dev-rustfs`（`9000` / `9001`）、`gis-dev-redis`（`6379`）、`gis-dev-rabbitmq`（`5672` / `15672`）。
 独立托管容器 `gitea`（`3000` / `2222`）严禁合并进项目 compose。

@@ -1,11 +1,13 @@
-# 前端接口契约（`gis-console-web`）
+# 前端接口契约（`apps/console-web`）
 
-| 项 | 内容 |
+| 属性 | 内容 |
 |---|---|
-| 文档版本 | v1.22 |
-| 更新日期 | 2026-12-28 |
-| 对应控制面 | `E:\projects\gis-console-server`（`V1`–`V11` + `overview` + `crs` + 逻辑文件夹管理 + 登录动态安全挑战（PoW）+ 预切片 ZIP 分流 + `supportedEngines` + 地质模型/配色贴图 + API Key 按服务/逻辑文件夹授权（公开服务默认放行）+ 开放服务目录 `/open/catalog` + 管理端图层预览目录 `/admin/layers/preview` + 统一数据工坊 `/admin/toolbox/**`（6 组 17 类单职责工具，含影像原始坐标系探测 `/files/inspect-crs` 与 `sourceSrid` 兜底）） |
-| 活跃待办 | 仅在 [TASKS.md](./TASKS.md) 维护（本文档只存稳定接口与协议真源，不堆放任务清单） |
+| 文档版本 | v1.23 |
+| 更新日期 | 2026-12-31 |
+| 文档状态 | 现行真源 |
+| 适用范围 | `apps/console-web`（对接 `services/console-server` `V1`–`V13` 及 `services/map-server`） |
+| 对应控制面 | `services/console-server`（`V1`–`V13`：含 V12 目录表拆分、V13 样式扩展与模板库/自动图例、`overview`、`crs`、登录动态安全挑战（PoW）、预切片 ZIP 分流、`supportedEngines`、地质模型/配色贴图、API Key 授权与统一数据工坊 6 组 17 类单职责工具） |
+| 活跃待办 | 仅在 [TASKS.md](../TASKS.md) 维护（本文档只存稳定接口与协议真源，不堆放任务清单） |
 
 ## 1. 工程与联调约定
 

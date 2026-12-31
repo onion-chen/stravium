@@ -1,7 +1,7 @@
 # 已完成任务归档：2026-12-23
 
 > 来源：`docs/TASKS.md` v1.9（`build_geology_model` 钻孔三维地质建模一期）｜状态：**已完成并验收**
-> 主契约：[`../开发任务与接口契约.md`](../开发任务与接口契约.md) **v1.9**；专题设计：`E:\projects\gis-console-server\docs\02-地质模型与配色贴图契约设计.md`
+> 主契约：[`../../contracts/processor.md`](../../contracts/processor.md) **v1.9**；专题设计：[`../../contracts/geology-model.md`](../../contracts/geology-model.md)
 > Registry：新增 `build_geology_model`（heavy，直接重任务），默认 Registry **16 个算子**（`probe` + 15 个 heavy）。
 
 ## 1. 新增算子：`build_geology_model`（钻孔三维地质建模，heavy）

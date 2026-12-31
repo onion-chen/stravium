@@ -1,11 +1,11 @@
 # 地质模型与配色贴图契约设计说明书
 
-| 项 | 内容 |
+| 属性 | 内容 |
 |---|---|
 | 文档版本 | v1.0 |
-| 编制日期 | 2026-12-22 |
+| 更新日期 | 2026-12-31 |
 | 文档状态 | 已定稿（一期） |
-| 适用范围 | `gis-console-server`（控制面）、`gis-processor`（GDAL/建模计算面）、`gis-map-server`（分发面）、`gis-console-web`（前端控制台） |
+| 适用范围 | `stravium` Monorepo（`services/console-server`、`services/processor`、`services/map-server`、`apps/console-web`） |
 | 参考规范 | GB 50021《岩土工程勘察规范》、DZ/T 0017《工程地质钻探规程》、AGS 4.x、GeoSciML、glTF 2.0 |
 
 > **安全红线**：本文档及下游任务清单严禁写入明文数据库口令、Access Key / Secret Key 或 `JWT_SECRET`；对象存储一律只存相对 Key。
