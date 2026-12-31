@@ -1,0 +1,595 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-31T15:23:00Z",
+  "title": "Design System: GIS 数据处理控制台 (Stravium)",
+  "extensions": {
+    "colorMeta": {
+      "electric-cyan": {
+        "role": "primary",
+        "displayName": "Electric Cyan",
+        "canonical": "#00e5ff",
+        "tonalRamp": [
+          "#042f36",
+          "#084c57",
+          "#066c7c",
+          "#0691a6",
+          "#06b6d4",
+          "#00e5ff",
+          "#67f0ff",
+          "#d4fbff"
+        ]
+      },
+      "electric-cyan-hover": {
+        "role": "primary",
+        "displayName": "Electric Cyan Hover",
+        "canonical": "#38efff",
+        "tonalRamp": [
+          "#053238",
+          "#0b5059",
+          "#0c7180",
+          "#0895aa",
+          "#0dc0da",
+          "#38efff",
+          "#86f6ff",
+          "#e0fcff"
+        ]
+      },
+      "electric-cyan-pressed": {
+        "role": "primary",
+        "displayName": "Electric Cyan Pressed",
+        "canonical": "#06b6d4",
+        "tonalRamp": [
+          "#04272f",
+          "#084452",
+          "#076378",
+          "#0688a4",
+          "#06b6d4",
+          "#22d3ee",
+          "#7ce8f7",
+          "#dcf8fc"
+        ]
+      },
+      "cobalt-signal": {
+        "role": "primary",
+        "displayName": "Cobalt Signal",
+        "canonical": "#2563eb",
+        "tonalRamp": [
+          "#101d45",
+          "#172d6b",
+          "#1c3d94",
+          "#1d4ed8",
+          "#2563eb",
+          "#4f83f1",
+          "#93b4f7",
+          "#e3ecfe"
+        ]
+      },
+      "cobalt-signal-hover": {
+        "role": "primary",
+        "displayName": "Cobalt Signal Hover",
+        "canonical": "#1d4ed8",
+        "tonalRamp": [
+          "#0e1a3d",
+          "#142961",
+          "#18398a",
+          "#1d4ed8",
+          "#3568e3",
+          "#648ef0",
+          "#a1bcf7",
+          "#e8effe"
+        ]
+      },
+      "aurora-indigo": {
+        "role": "secondary",
+        "displayName": "Aurora Indigo",
+        "canonical": "#6366f1",
+        "tonalRamp": [
+          "#191842",
+          "#28276b",
+          "#3a3999",
+          "#4f46e5",
+          "#6366f1",
+          "#818cf8",
+          "#b4bdfc",
+          "#e8ebff"
+        ]
+      },
+      "sky-telemetry": {
+        "role": "secondary",
+        "displayName": "Sky Telemetry",
+        "canonical": "#38bdf8",
+        "tonalRamp": [
+          "#082c42",
+          "#0c4669",
+          "#0e6496",
+          "#0284c7",
+          "#0ea5e9",
+          "#38bdf8",
+          "#8bd8fc",
+          "#e0f5fe"
+        ]
+      },
+      "obsidian-void": {
+        "role": "neutral",
+        "displayName": "Obsidian Void",
+        "canonical": "#040711",
+        "tonalRamp": [
+          "#040711",
+          "#0b1122",
+          "#141f38",
+          "#223152",
+          "#35476e",
+          "#556890",
+          "#8e9db8",
+          "#dce2ed"
+        ]
+      },
+      "deep-space-surface": {
+        "role": "neutral",
+        "displayName": "Deep Space Surface",
+        "canonical": "#070d1c",
+        "tonalRamp": [
+          "#070d1c",
+          "#0f1930",
+          "#192848",
+          "#263a62",
+          "#39507d",
+          "#58709b",
+          "#8ea1c2",
+          "#dde4f0"
+        ]
+      },
+      "hud-slate": {
+        "role": "neutral",
+        "displayName": "HUD Slate",
+        "canonical": "#0b1426",
+        "tonalRamp": [
+          "#0b1426",
+          "#13213c",
+          "#1d3054",
+          "#2a4270",
+          "#3e598c",
+          "#5d77a8",
+          "#91a6c9",
+          "#dee6f2"
+        ]
+      },
+      "hud-elevated": {
+        "role": "neutral",
+        "displayName": "HUD Elevated",
+        "canonical": "#101d35",
+        "tonalRamp": [
+          "#101d35",
+          "#192b4c",
+          "#243b66",
+          "#324f82",
+          "#47669e",
+          "#6784b8",
+          "#9bb0d4",
+          "#e1e8f5"
+        ]
+      },
+      "table-row-dark": {
+        "role": "neutral",
+        "displayName": "Table Row Dark",
+        "canonical": "#0a1326",
+        "tonalRamp": [
+          "#0a1326",
+          "#12203b",
+          "#1c2f53",
+          "#29416e",
+          "#3c588a",
+          "#5c76a6",
+          "#91a6c9",
+          "#dfe6f2"
+        ]
+      },
+      "table-row-hover-dark": {
+        "role": "neutral",
+        "displayName": "Table Row Hover Dark",
+        "canonical": "#0d233a",
+        "tonalRamp": [
+          "#0d233a",
+          "#143454",
+          "#1d466f",
+          "#295b8c",
+          "#3c73a8",
+          "#5d90c2",
+          "#94b8db",
+          "#e1ecf7"
+        ]
+      },
+      "lab-porcelain": {
+        "role": "neutral",
+        "displayName": "Lab Porcelain",
+        "canonical": "#f4f7fb",
+        "tonalRamp": [
+          "#1e2633",
+          "#364152",
+          "#516075",
+          "#6e7f96",
+          "#93a3b8",
+          "#bac6d6",
+          "#dbe2ec",
+          "#f4f7fb"
+        ]
+      },
+      "pure-lab-white": {
+        "role": "neutral",
+        "displayName": "Pure Lab White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#24272c",
+          "#3f444c",
+          "#5d646e",
+          "#7d8591",
+          "#9fa7b2",
+          "#c2c8d1",
+          "#e1e5eb",
+          "#ffffff"
+        ]
+      },
+      "frost-white": {
+        "role": "neutral",
+        "displayName": "Frost White",
+        "canonical": "#f8fafc",
+        "tonalRamp": [
+          "#1d2530",
+          "#334155",
+          "#4c5c73",
+          "#6b7d94",
+          "#90a0b5",
+          "#b7c4d4",
+          "#dbe2eb",
+          "#f8fafc"
+        ]
+      },
+      "slate-mist": {
+        "role": "neutral",
+        "displayName": "Slate Mist",
+        "canonical": "#94a3b8",
+        "tonalRamp": [
+          "#1f2937",
+          "#334155",
+          "#4b5c73",
+          "#667991",
+          "#94a3b8",
+          "#b1bccb",
+          "#cfd7e2",
+          "#edf1f5"
+        ]
+      },
+      "slate-muted": {
+        "role": "neutral",
+        "displayName": "Slate Muted",
+        "canonical": "#64748b",
+        "tonalRamp": [
+          "#1b2430",
+          "#2f3c4e",
+          "#44546a",
+          "#64748b",
+          "#7f8ea3",
+          "#9eaaba",
+          "#c3ccd6",
+          "#eaedf1"
+        ]
+      },
+      "ink-navy": {
+        "role": "neutral",
+        "displayName": "Ink Navy",
+        "canonical": "#0f172a",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#314159",
+          "#485b75",
+          "#657994",
+          "#899ab0",
+          "#b6c2d1",
+          "#e4e9ef"
+        ]
+      },
+      "ink-slate": {
+        "role": "neutral",
+        "displayName": "Ink Slate",
+        "canonical": "#475569",
+        "tonalRamp": [
+          "#17202c",
+          "#2a3545",
+          "#3d4a5e",
+          "#475569",
+          "#69778a",
+          "#8e99a8",
+          "#b9c0ca",
+          "#e6e9ed"
+        ]
+      },
+      "signal-emerald": {
+        "role": "semantic",
+        "displayName": "Signal Emerald",
+        "canonical": "#10b981",
+        "tonalRamp": [
+          "#063324",
+          "#065239",
+          "#057550",
+          "#059669",
+          "#10b981",
+          "#34d399",
+          "#86e8c2",
+          "#dcfbf0"
+        ]
+      },
+      "signal-amber": {
+        "role": "semantic",
+        "displayName": "Signal Amber",
+        "canonical": "#fbbf24",
+        "tonalRamp": [
+          "#3d2805",
+          "#664207",
+          "#945f08",
+          "#b45309",
+          "#d97706",
+          "#fbbf24",
+          "#fcd977",
+          "#fef3d1"
+        ]
+      },
+      "signal-crimson": {
+        "role": "semantic",
+        "displayName": "Signal Crimson",
+        "canonical": "#f43f5e",
+        "tonalRamp": [
+          "#400a17",
+          "#6b1126",
+          "#991736",
+          "#be123c",
+          "#e11d48",
+          "#f43f5e",
+          "#fa8ea1",
+          "#fde2e7"
+        ]
+      },
+      "obsidian-ink": {
+        "role": "neutral",
+        "displayName": "Obsidian Ink",
+        "canonical": "#03121c",
+        "tonalRamp": [
+          "#03121c",
+          "#0c2536",
+          "#173c54",
+          "#245473",
+          "#386f94",
+          "#598fb3",
+          "#91b8d1",
+          "#dce9f2"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "页面主标题与关键统计大数字。"
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "模块分区标题与弹窗标题。"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "卡片标题与侧栏分组头。"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "正文说明、表单字段与列表内容。"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "状态徽章、按钮文案、表头与操作标签。"
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "坐标系 EPSG 码、延迟毫秒数、版本号、URL 与 JSON 预览。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "hud-shadow-dark",
+        "value": "inset 0 1px 0 rgba(125, 211, 252, 0.12), 0 12px 32px -14px rgba(0, 0, 0, 0.78)",
+        "purpose": ".hud-card 深色模式常态内高光与低扩散阴影。"
+      },
+      {
+        "name": "hud-glow-dark",
+        "value": "inset 0 1px 0 rgba(103, 232, 249, 0.22), 0 14px 40px -14px rgba(0, 229, 255, 0.28)",
+        "purpose": ".hud-card-hover:hover 深色模式悬停柔光。"
+      },
+      {
+        "name": "hud-shadow-light",
+        "value": "inset 0 1px 0 #ffffff, 0 8px 26px -14px rgba(15, 23, 42, 0.14), 0 2px 6px -2px rgba(37, 99, 235, 0.06)",
+        "purpose": "浅色模式卡片常态轻阴影。"
+      },
+      {
+        "name": "hud-glow-light",
+        "value": "inset 0 1px 0 #ffffff, 0 14px 34px -12px rgba(37, 99, 235, 0.2), 0 4px 12px -4px rgba(6, 182, 212, 0.12)",
+        "purpose": "浅色模式卡片悬停柔光。"
+      },
+      {
+        "name": "map-control-shadow-dark",
+        "value": "0 8px 24px rgba(0, 0, 0, 0.55)",
+        "purpose": "深色地图浮动控件阴影。"
+      },
+      {
+        "name": "map-control-shadow-light",
+        "value": "0 8px 24px -4px rgba(15, 23, 42, 0.08), 0 2px 6px -1px rgba(15, 23, 42, 0.04)",
+        "purpose": "浅色地图浮动控件阴影。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "通用减速曲线（--gis-ease-out）。"
+      },
+      {
+        "name": "ease-spring",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "卡片与角标弹性阻尼曲线（--gis-ease-spring）。"
+      },
+      {
+        "name": "ease-in-out",
+        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "对称过渡曲线（--gis-ease-in-out）。"
+      },
+      {
+        "name": "dur-fast",
+        "value": "160ms",
+        "purpose": "微小悬停反馈（--gis-dur-fast）。"
+      },
+      {
+        "name": "dur-base",
+        "value": "240ms",
+        "purpose": "卡片、边框与角标状态切换（--gis-dur-base）。"
+      },
+      {
+        "name": "dur-panel",
+        "value": "340ms",
+        "purpose": "面板与弹窗入场过渡（--gis-dur-panel）。"
+      },
+      {
+        "name": "stagger-step",
+        "value": "55ms",
+        "purpose": "列表交错入场步长（--gis-stagger-step）。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "narrow-sider",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "2xl",
+        "value": "1536px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button (Dark)",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "深色主题主操作按钮，电光青实底配深墨文字。",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">发布服务</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(0, 229, 255, 0.75); background: #00e5ff; color: #03121c; font-family: 'Inter', 'Noto Sans SC', sans-serif; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: #38efff; } .ds-btn-primary:active { background: #06b6d4; transform: translateY(1px); } .ds-btn-primary:focus-visible { outline: 2px solid #67e8f9; outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button (Light)",
+      "kind": "button",
+      "refersTo": "button-primary-light",
+      "description": "浅色主题（晨光实验室）主操作按钮，钴蓝实底配纯白文字。",
+      "html": "<button class=\"ds-btn-primary-light\" type=\"button\">发布服务</button>",
+      "css": ".ds-btn-primary-light { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 16px; border-radius: 8px; border: 1px solid #2563eb; background: #2563eb; color: #ffffff; font-family: 'Inter', 'Noto Sans SC', sans-serif; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary-light:hover { background: #1d4ed8; } .ds-btn-primary-light:active { background: #1e40af; transform: translateY(1px); } .ds-btn-primary-light:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }"
+    },
+    {
+      "name": "HUD Frosted Card",
+      "kind": "card",
+      "refersTo": "hud-card",
+      "description": "控制台核心磨砂面板，附带左上与右下精密角标。",
+      "html": "<div class=\"ds-hud-card\"><div class=\"ds-hud-title\">已发布图层</div><div class=\"ds-hud-value\">24</div><div class=\"ds-hud-sub\">矢量 · 栅格 · 地形 · 三维</div></div>",
+      "css": ".ds-hud-card { position: relative; padding: 16px 20px; border-radius: 12px; border: 1px solid rgba(56, 189, 248, 0.16); background: linear-gradient(165deg, rgba(16, 29, 53, 0.86) 0%, rgba(7, 13, 28, 0.92) 100%); box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.12), 0 12px 32px -14px rgba(0, 0, 0, 0.78); color: #f8fafc; font-family: 'Inter', 'Noto Sans SC', sans-serif; transition: border-color 240ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1), transform 240ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-hud-card::before, .ds-hud-card::after { content: ''; position: absolute; width: 11px; height: 11px; border: solid rgba(0, 229, 255, 0.62); pointer-events: none; transition: width 240ms cubic-bezier(0.16, 1, 0.3, 1), height 240ms cubic-bezier(0.16, 1, 0.3, 1), border-color 240ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-hud-card::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 12px; } .ds-hud-card::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; border-bottom-right-radius: 12px; } .ds-hud-card:hover { border-color: rgba(0, 229, 255, 0.48); box-shadow: inset 0 1px 0 rgba(103, 232, 249, 0.22), 0 14px 40px -14px rgba(0, 229, 255, 0.28); transform: translateY(-2px); } .ds-hud-card:hover::before, .ds-hud-card:hover::after { width: 18px; height: 18px; border-color: #00e5ff; } .ds-hud-title { font-size: 12px; font-weight: 600; color: #94a3b8; } .ds-hud-value { margin-top: 6px; font-family: 'Space Grotesk', 'Inter', sans-serif; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-hud-sub { margin-top: 4px; font-size: 12px; color: #64748b; }"
+    },
+    {
+      "name": "Recessed Dark Input",
+      "kind": "input",
+      "refersTo": "input-dark",
+      "description": "深色沉降式文本输入框，用于检索与表单参数录入。",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"搜索数据集名称或编码…\" />",
+      "css": ".ds-input { height: 34px; width: 100%; max-width: 280px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(56, 189, 248, 0.16); background: #060d1b; color: #f8fafc; font-family: 'Inter', 'Noto Sans SC', sans-serif; font-size: 14px; outline: none; transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-input::placeholder { color: #64748b; } .ds-input:hover { border-color: rgba(56, 189, 248, 0.34); } .ds-input:focus-visible { border-color: #00e5ff; box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.18); }"
+    },
+    {
+      "name": "Active Sidebar Nav Item",
+      "kind": "nav",
+      "refersTo": "menu-item-active",
+      "description": "左侧导航菜单当前激活项，半透明青色胶囊背景。",
+      "html": "<a class=\"ds-nav-active\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><polygon points=\"12 2 2 7 12 12 22 7 12 2\"/><polyline points=\"2 17 12 22 22 17\"/><polyline points=\"2 12 12 17 22 12\"/></svg><span>图层管理</span></a>",
+      "css": ".ds-nav-active { display: inline-flex; align-items: center; gap: 10px; min-width: 180px; padding: 8px 12px; border-radius: 8px; background: rgba(0, 229, 255, 0.11); color: #00e5ff; font-family: 'Inter', 'Noto Sans SC', sans-serif; font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-nav-active:hover { background: rgba(0, 229, 255, 0.16); color: #67e8f9; } .ds-nav-active:focus-visible { outline: 2px solid #00e5ff; outline-offset: 2px; } .ds-nav-active:active { background: rgba(0, 229, 255, 0.22); }"
+    },
+    {
+      "name": "StatusBadge Pill",
+      "kind": "chip",
+      "refersTo": "status-badge",
+      "description": "统一语义状态标签，全圆角无边框设计。",
+      "html": "<span class=\"ds-badge-ok\">就绪</span>",
+      "css": ".ds-badge-ok { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 9999px; background: rgba(16, 185, 129, 0.12); color: #6ee7b7; font-family: 'Inter', 'Noto Sans SC', sans-serif; font-size: 12px; font-weight: 600; line-height: 1.4; }"
+    },
+    {
+      "name": "Topbar Health Pill",
+      "kind": "custom",
+      "refersTo": "health-pill",
+      "description": "顶栏三服务连通性状态胶囊，点击查看延迟明细并重新探测。",
+      "html": "<button class=\"ds-health-pill\" type=\"button\"><span class=\"ds-health-dot\"></span><span>三服务正常</span></button>",
+      "css": ".ds-health-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 9999px; border: 1px solid rgba(16, 185, 129, 0.42); background: #070d1c; color: #f8fafc; font-family: 'Inter', 'Noto Sans SC', sans-serif; font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-health-pill:hover { border-color: #10b981; background: rgba(16, 185, 129, 0.12); } .ds-health-pill:focus-visible { outline: 2px solid #34d399; outline-offset: 2px; } .ds-health-pill:active { transform: translateY(1px); } .ds-health-dot { width: 7px; height: 7px; border-radius: 9999px; background: #10b981; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Precision Geospatial Observatory（精密空间观测站）",
+    "overview": "本控制台服务于高频空间数据工程与运维工作，整体气质追求克制、精确、仪器感强。界面以精密坐标网格底板（44px 单元格）为空间基准，在其上铺陈半透明磨砂面板与克制的青蓝信号色，让矢量、栅格、地形、三维模型、重力场与地质模型六大空间资产的状态、参数与预览始终占据视觉中心。\n\n系统原生提供双极性主题：默认深色模式（Obsidian Void + Electric Cyan）用于长时间值守与 2D/3D 地图场景对比；浅色模式（Lab Porcelain + Cobalt Signal，晨光实验室）用于高亮度办公环境。两套主题共享同一套圆角阶梯、间距节奏与交互反馈，避免视觉割裂。我们明确拒绝炫技大屏式的五彩霓虹堆砌、无主次装饰与过度游戏化光效——一切高亮、角标与动效都必须指向可操作的控件或实时状态。",
+    "keyCharacteristics": [
+      "以精密坐标网格底板与磨砂玻璃卡片构成层次，视觉克制、扫读高效。",
+      "深色（深空黑曜石 + 电光青蓝）与浅色（晨光瓷白 + 钴蓝信号）双主题严格对齐语义角色。",
+      "数字、延迟、坐标、版本号统一采用等宽字体并开启等宽数字（`tabular-nums`）。",
+      "交互反馈集中在 160ms–340ms 阻尼曲线区间，并完整支持 `prefers-reduced-motion` 降级。"
+    ],
+    "rules": [
+      {
+        "name": "The Dark Ink on Cyan Rule",
+        "body": "深色主题下所有使用 Electric Cyan (`#00e5ff`) 实底的主按钮必须搭配 Obsidian Ink (`#03121c`) 文字，禁止使用纯白文字导致对比度不足。",
+        "section": "colors"
+      },
+      {
+        "name": "The Opaque Table Row Rule",
+        "body": "所有数据表格行（含固定列）必须使用不透明实色 Token（深色 `#0a1326` / 悬停 `#0d233a`，浅色 `#ffffff` / 悬停 `#eff6ff`），防止横向滚动时底层文字穿透重叠。",
+        "section": "colors"
+      },
+      {
+        "name": "The Dual-Polarity Parity Rule",
+        "body": "新增页面与自定义组件必须同时引用 `--gis-*` CSS 变量或成对适配 `html.light`，严禁硬编码单一深色色值破坏晨光实验室模式。",
+        "section": "colors"
+      },
+      {
+        "name": "The Corner Bracket Hierarchy Rule",
+        "body": "仅对承载核心状态或可交互模块的 `.hud-card` 使用 `11px` 角标（悬停延展至 `18px` 并轻微脉动）；普通表单分区与嵌套子容器不得叠加角标，避免“框中框”视觉噪音。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do 在深色主题主按钮（`#00e5ff`）上使用 Obsidian Ink（`#03121c`）文字以保证可读性。",
+      "Do 对表格行与固定列统一使用 `--gis-table-td-bg` 等不透明实色 Token，避免横向滚动透字。",
+      "Do 对所有数值统计、延迟毫秒数、EPSG 编码与版本号应用 `font-mono-code` 或 `tabular-nums`。",
+      "Do 让所有 `NModal` 统一继承 `src/assets/main.css` 的全局动效，并保留 `prefers-reduced-motion` 降级。",
+      "Do 在界面提示、空状态与报错文案中使用简洁自然的简体中文大白话，不暴露内部技术术语。"
+    ],
+    "donts": [
+      "Don't 在单组件内覆盖 `.n-modal` 的 `::before` / `::after` 或重复实现弹窗入场动效。",
+      "Don't 在已经处于 `.hud-card` 内部的子容器上再嵌套带角标的 `.hud-card`，避免视觉噪音与框中框。",
+      "Don't 在面向用户的文案中暴露 `metaJson`、`style_json`、`styleVersion`、`Mapnik XML`、`RustFS`、`heavy 队列` 等内部字段或组件名。",
+      "Don't 硬编码仅适配深色模式的静态颜色（必须成对支持 `html.light` 或使用 `--gis-*` 变量）。",
+      "Don't 引入炫技大屏式的五彩霓虹渐变、无意义发光边框或长时间循环弹跳动效。"
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "06a694e9d778256b0d3b73ee873c08fc5cb4a092bd978b9be22729e4e20603ef"
+  }
+}
