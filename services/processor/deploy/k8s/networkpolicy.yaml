@@ -1,0 +1,67 @@
+# gis-processor 的网络隔离策略（单条策略同时声明 Ingress 与 Egress，未列出的流量一律拒绝）。
+#
+# 前提假设（与 configmap.yaml 一致）：
+#   - Prometheus 位于带 kubernetes.io/metadata.name=monitoring 标签的命名空间；
+#   - PostgreSQL / RustFS / RabbitMQ 位于 gis-system，端口分别为 5432 / 9000 / 5672；
+#   - 集群 DNS 位于 kube-system，端口 53。
+# 如实际环境不同，请按注释调整；若依赖在集群外（云 RDS、S3、独立 MQ 等），
+# 需要把对应规则的 namespaceSelector 换成 ipBlock（或放行出站到实际 CIDR）。
+#
+# 说明：
+# - 只允许 monitoring 命名空间访问 TCP 9090（/metrics、/healthz、/readyz），
+#   不开放任何业务入站端口（本服务也没有业务 HTTP API）。
+# - 按 Kubernetes NetworkPolicy 语义，Pod 所在节点与 Pod 之间的流量不受策略限制，
+#   kubelet 发起的 HTTP 探针通常可正常工作；如所用 CNI 行为不同或探针失败，
+#   请额外放行节点 CIDR 到 9090 的入站流量。
+# - 临时排障若使用 kubectl port-forward 被拦截，可 kubectl exec 进入 Pod 后
+#   访问 http://127.0.0.1:9090/readyz 验证。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gis-processor
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/part-of: gis-platform
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gis-processor
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # 仅监控命名空间可抓取 /metrics 和访问探针端点。
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9090
+  egress:
+    # DNS。若使用 NodeLocal DNSCache 或 CoreDNS 不在 kube-system，请相应调整
+    # （例如额外允许到 169.254.20.10/32 或节点 IP 的 UDP/TCP 53）。
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # 同命名空间的 PostgreSQL / RustFS / RabbitMQ。
+    # 若依赖位于其他命名空间，请把 gis-system 改为对应命名空间标签，或使用 ipBlock。
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gis-system
+      ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 9000
+        - protocol: TCP
+          port: 5672

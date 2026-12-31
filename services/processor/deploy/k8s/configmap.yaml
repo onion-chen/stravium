@@ -1,0 +1,91 @@
+# gis-processor 非敏感配置。敏感值（DB_PASSWORD / S3_ACCESS_KEY /
+# S3_SECRET_KEY / RABBITMQ_PASSWORD）不在此处，由 Secret gis-processor-secrets 注入。
+#
+# 注意：
+# - 这里的 DB_HOST / S3_ENDPOINT_URL / RABBITMQ_HOST 假设三个依赖与 Worker 同处
+#   gis-system 命名空间，Service 名分别为 postgres / rustfs / rabbitmq；
+#   如果依赖在别的命名空间或使用云托管服务，请一并修改 ConfigMap 与 networkpolicy.yaml。
+# - 两个 Deployment 会用 env 覆盖 WORKER_QUEUES / WORKER_CONCURRENCY / GDAL_NUM_THREADS /
+#   GDAL_CACHE_MAX_MB 等池相关参数，这里的值是公共默认值。
+# - 不设置 WORKER_ID：两个 Deployment 都通过 Downward API 注入 Pod 名称。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gis-processor-config
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/component: config
+    app.kubernetes.io/part-of: gis-platform
+data:
+  # ---- 服务与内部探针 ----
+  SERVICE_NAME: "gis-processor"
+  LOG_LEVEL: "INFO"
+  METRICS_HOST: "0.0.0.0"
+  METRICS_PORT: "9090"
+
+  # ---- 队列与并发（池级覆盖见 Deployment） ----
+  QUEUE_BACKEND: "rabbitmq"
+  WORKER_QUEUES: "light,heavy"
+  WORKER_CONCURRENCY: "1"
+  PG_POLL_INTERVAL_SECONDS: "0.5"
+  RECOVERY_CHECK_INTERVAL_SECONDS: "5"
+  RABBITMQ_BUSY_RETRY_SECONDS: "0.5"
+  RABBITMQ_BUSY_RETRY_MAX_SECONDS: "2"
+  STARTUP_RETRY_SECONDS: "2"
+
+  # ---- 任务生命周期与安全限额 ----
+  WORK_DIR: "/app/work"
+  MAX_RETRIES: "3"
+  # LEASE_TTL_SECONDS 必须 >= 2 * HEARTBEAT_INTERVAL_SECONDS。
+  LEASE_TTL_SECONDS: "60"
+  HEARTBEAT_INTERVAL_SECONDS: "10"
+  # 必须小于 Pod 的 terminationGracePeriodSeconds（90s）并留出收尾余量。
+  GRACEFUL_SHUTDOWN_SECONDS: "60"
+  TASK_TIMEOUT_SECONDS: "1800"
+  ERROR_MESSAGE_MAX_LENGTH: "2000"
+  MAX_ZIP_FILES: "1000"
+  MAX_EXTRACT_BYTES: "1073741824"
+  MAX_TERRAIN_ZOOM: "12"
+  MAX_TERRAIN_TILES: "1024"
+
+  # ---- GDAL 子进程（池级覆盖见 Deployment） ----
+  GDAL_COMMAND_POLL_SECONDS: "0.2"
+  GDAL_CACHE_MAX_MB: "512"
+  GDAL_NUM_THREADS: "2"
+
+  # ---- PostgreSQL / PostGIS ----
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DB_NAME: "gis_console"
+  DB_USER: "gis_processor"
+  # 按集群数据库 TLS 配置调整；生产建议 require 或 verify-full。
+  DB_SSLMODE: "prefer"
+  DB_POOL_MIN_SIZE: "1"
+  DB_POOL_MAX_SIZE: "5"
+  DB_CONNECT_TIMEOUT_SECONDS: "10"
+
+  # ---- RustFS / S3 ----
+  S3_ENDPOINT_URL: "http://rustfs:9000"
+  S3_REGION: "us-east-1"
+  S3_RAW_BUCKET: "gis-raw"
+  S3_COG_BUCKET: "gis-cog"
+  S3_TERRAIN_BUCKET: "gis-terrain"
+  S3_MODELS_BUCKET: "gis-models"
+  # gis-styles 为控制面/地图服务专用，本服务无权限且不访问。
+  S3_UPLOAD_CONCURRENCY: "4"
+  S3_PATH_STYLE: "true"
+  S3_CONNECT_TIMEOUT_SECONDS: "10"
+  S3_READ_TIMEOUT_SECONDS: "120"
+  S3_MAX_ATTEMPTS: "3"
+
+  # ---- RabbitMQ ----
+  RABBITMQ_HOST: "rabbitmq"
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_VHOST: "/"
+  RABBITMQ_USER: "gis"
+  RABBITMQ_HEARTBEAT_SECONDS: "30"
+  RABBITMQ_PREFETCH_COUNT: "1"
+  RABBITMQ_RECONNECT_DELAY_SECONDS: "5"
+  RABBITMQ_CONNECTION_TIMEOUT_SECONDS: "10"

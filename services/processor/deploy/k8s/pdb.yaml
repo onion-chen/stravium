@@ -1,0 +1,19 @@
+# 单一 PDB 覆盖两个池：整应用至少保留 1 个 Pod，保证滚动/节点维护时仍有 Worker 在消费。
+# 任务本身持久化在 gis_jobs（RabbitMQ 模式下另有未确认消息），Pod 被驱逐不会丢任务。
+# 如需“每个池至少 1 个”，可拆成两个 PDB；注意 heavy 默认只有 1 副本时，
+# 单独的 minAvailable: 1 PDB 会阻止所有自愿驱逐（节点 drain 会一直等待）。
+# 本 PDB 不阻止 light 与 heavy 之间各自被驱逐，只要全局仍有 1 个就绪 Pod。
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gis-processor
+  namespace: gis-system
+  labels:
+    app.kubernetes.io/name: gis-processor
+    app.kubernetes.io/instance: gis-processor
+    app.kubernetes.io/part-of: gis-platform
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gis-processor

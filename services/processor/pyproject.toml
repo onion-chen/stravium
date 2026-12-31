@@ -1,0 +1,70 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gis-processor"
+version = "0.1.0"
+description = "Asynchronous geospatial compute plane powered by GDAL, PostGIS, RustFS and RabbitMQ."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "gis-processor maintainers" }]
+dependencies = [
+    "boto3>=1.35,<2",
+    "laspy[lazrs]>=2.5,<3",
+    "netCDF4>=1.7,<2",
+    "numpy>=1.26,<3",
+    "Pillow>=10,<13",
+    "pika>=1.3,<2",
+    "prometheus-client>=0.21,<1",
+    "psycopg[binary]>=3.2,<4",
+    "psycopg-pool>=3.2,<4",
+    "pydantic-settings>=2.7,<3",
+    "pyproj>=3.6,<4",
+    "structlog>=24.4,<27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<10",
+    "ruff>=0.8,<1",
+]
+
+[project.scripts]
+gis-processor = "gis_processor.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gis_processor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+pythonpath = ["tests"]
+markers = [
+    "integration: requires external PostgreSQL/RabbitMQ services",
+]
+filterwarnings = [
+    "ignore:BlockingConnection is deprecated:DeprecationWarning",
+    "ignore:Duplicate name:UserWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".venv", "work"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B011", "SIM117"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

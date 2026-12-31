@@ -1,0 +1,14 @@
+{
+  "name": "gis-processor-toolbox-node",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source Node helpers for gis-processor toolbox operators (OSGB and 3D Tiles post-processing).",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0 <25"
+  },
+  "dependencies": {
+    "@haot/osgb-converter": "0.2.2",
+    "3d-tiles-tools": "0.5.4"
+  }
+}
