@@ -32,6 +32,17 @@ const props = defineProps<{
   metaJson?: string | null
 }>()
 
+const INTERPOLATION_LABELS: Record<string, string> = {
+  kriging: '克里金',
+  rbf: '径向基',
+  idw: '反距离加权',
+}
+
+function interpolationLabel(value: string | null): string {
+  if (!value) return '—'
+  return INTERPOLATION_LABELS[value.trim().toLowerCase()] ?? value
+}
+
 const isModel3d = computed(() => props.category === 'model_3d')
 const isGravityField = computed(() => props.category === 'gravity_field')
 const isGeology = computed(() => props.category === 'geology')
@@ -817,9 +828,9 @@ function formatOptionalText(value: string | null): string {
         <span
           class="meta-cell__value font-mono-code"
           :class="{ 'is-missing': geologyMeta.interpolation === null }"
-          :title="geologyMeta.interpolation ?? '未提供'"
+          :title="interpolationLabel(geologyMeta.interpolation)"
         >
-          {{ geologyMeta.interpolation ?? '—' }}
+          {{ interpolationLabel(geologyMeta.interpolation) }}
         </span>
       </div>
 

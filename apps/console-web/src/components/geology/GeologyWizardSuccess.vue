@@ -60,7 +60,7 @@ function statusLabel(status: string): string {
       <div class="geo-success__kicker">提交成功</div>
       <h3 class="geo-success__title">建模任务已提交</h3>
       <p class="geo-success__desc">
-        钻孔地质建模任务正在等待处理。完成后会生成三维地层模型（地层 GLB 和钻孔柱），届时可在「地质模型数据集」中发布地质模型图层。
+        钻孔地质建模任务正在等待处理。完成后会生成三维地层模型与钻孔柱，届时可在「地质模型」工作区发布地质模型图层。
       </p>
 
       <dl class="geo-success__meta">

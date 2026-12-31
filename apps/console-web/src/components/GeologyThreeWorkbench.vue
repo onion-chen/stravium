@@ -324,7 +324,7 @@ const schemeSourceLabel = computed(() => geologySchemeSourceLabel(schemeSource.v
 const modeNote = computed(() =>
   mode.value === 'scheme'
     ? '按配色方案显示纯色、贴图或底色加花纹；贴图缺失或加载失败时改用纯色。'
-    : '不显示贴图和花纹，所有地层统一使用方案颜色或兜底纯色。',
+    : '不显示贴图和花纹，所有地层统一使用方案颜色或默认底色。',
 )
 
 const boreholeStatusLabel = computed(() => {
@@ -426,7 +426,7 @@ function rowStatusLabel(row: StratumRow): string {
     case 'matched':
       return '方案匹配'
     default:
-      return '兜底色'
+      return '默认底色'
   }
 }
 
@@ -2022,7 +2022,7 @@ async function fetchJsonResource(
   signal: AbortSignal,
   kind: 'manifest' | 'boreholes',
 ): Promise<unknown> {
-  const label = kind === 'manifest' ? '地质模型清单' : '钻孔数据'
+  const label = kind === 'manifest' ? '模型数据' : '钻孔数据'
   let response: Response
   try {
     response = await layerFetch(url, {
@@ -2035,7 +2035,7 @@ async function fetchJsonResource(
     throw new GeologyFetchError(
       'network',
       kind === 'manifest'
-        ? '无法获取地质模型清单：网络异常或服务暂不可用，请稍后重试。'
+        ? '无法获取模型数据：网络异常或服务暂不可用，请稍后重试。'
         : '无法获取钻孔数据：网络异常或服务暂不可用，请稍后重试。',
     )
   }
@@ -2044,7 +2044,7 @@ async function fetchJsonResource(
       throw new GeologyFetchError(
         'http-404',
         kind === 'manifest'
-          ? '地质模型清单不存在或模型尚未发布（HTTP 404）。'
+          ? '模型数据不存在或模型尚未发布，请确认图层已发布后重试。'
           : '钻孔数据文件不存在（HTTP 404）。',
       )
     }
@@ -2066,7 +2066,7 @@ async function fetchJsonResource(
     throw new GeologyFetchError(
       'parse',
       kind === 'manifest'
-        ? '地质模型清单无法解析，请检查模型数据文件是否完整。'
+        ? '模型数据无法解析，请检查模型数据文件是否完整。'
         : '钻孔数据无法解析，请检查数据文件是否完整。',
     )
   }
@@ -2300,7 +2300,7 @@ async function loadStratum(order: number, seq: number): Promise<void> {
   const runtime = runtimeByOrder.get(order)
   if (!row || !runtime) return
   if (!row.glbUrl) {
-    markStratumFailed(order, '模型清单未提供地层模型地址')
+    markStratumFailed(order, '模型数据未提供地层模型地址')
     return
   }
   glbRequests.value += 1
@@ -2448,7 +2448,7 @@ async function startLoad(): Promise<void> {
 
   try {
     if (!isRecord(raw)) {
-      throw new GeologyFetchError('parse', '地质模型清单内容格式无效。')
+      throw new GeologyFetchError('parse', '模型数据格式无效，请检查数据文件。')
     }
     const normalized = normalizeGeologyManifest(prepareManifestRaw(raw), url)
     manifest.value = normalized
@@ -3069,7 +3069,7 @@ defineExpose({
                   <div class="g3-pick-style-row">
                     <span class="g3-pick-key">当前填充</span>
                     <span class="g3-pick-pill" data-geology-pick-fill-mode>
-                      {{ pick.fillModeLabel }}（{{ pick.fillMode }}）
+                      {{ pick.fillModeLabel }}
                     </span>
                   </div>
                   <div class="g3-pick-style-row">
@@ -3082,7 +3082,7 @@ defineExpose({
                   <div class="g3-pick-style-row">
                     <span class="g3-pick-key">规则命中</span>
                     <span class="g3-pick-pill" :class="pick.matched ? 'is-ok' : 'is-fallback'">
-                      {{ pick.matched ? '已匹配方案' : '未命中 · 兜底色' }}
+                      {{ pick.matched ? '已匹配方案' : '未匹配 · 默认底色' }}
                     </span>
                   </div>
                   <div v-if="pick.degraded" class="g3-pick-degraded" data-geology-pick-degraded>
@@ -3591,7 +3591,7 @@ defineExpose({
                 <div class="g3-stratum-meta">
                   <span class="g3-stratum-meta-item">填充 <b>{{ geologyFillModeLabel(row.fillMode) }}</b></span>
                   <span v-if="row.matched" class="g3-meta-ok">方案规则</span>
-                  <span v-else class="g3-meta-fallback">兜底色</span>
+                  <span v-else class="g3-meta-fallback">默认底色</span>
                   <span class="g3-stratum-rule" :title="row.ruleSummary">{{ row.ruleSummary }}</span>
                 </div>
                 <div
@@ -3669,8 +3669,8 @@ defineExpose({
               <span class="g3-meta-val" data-geology-scheme-source>{{ schemeSourceLabel }}</span>
               <span class="g3-meta-key">配色方案</span>
               <span class="g3-meta-val">{{ schemeName || '—' }}</span>
-              <span class="g3-meta-key">兜底状态</span>
-              <span class="g3-meta-val">{{ usingFallback ? '使用内置兜底方案' : '未使用兜底' }}</span>
+              <span class="g3-meta-key">默认方案</span>
+              <span class="g3-meta-val">{{ usingFallback ? '使用内置默认方案' : '已使用配色方案' }}</span>
             </div>
           </section>
         </div>

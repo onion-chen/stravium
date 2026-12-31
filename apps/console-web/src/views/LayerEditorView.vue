@@ -1284,7 +1284,7 @@ onMounted(async () => {
                     :options="geologySchemeOptions"
                     :loading="geologySchemeLoading"
                     filterable
-                    placeholder="选择配色方案（默认使用默认方案）"
+                    placeholder="选择配色方案（未选时使用默认方案）"
                     data-geology-scheme-select
                     @update:value="
                       (value) => {
@@ -1330,7 +1330,7 @@ onMounted(async () => {
               </NFormItem>
 
               <div class="layer-hint layer-hint--inline">
-                <strong>显示模式：</strong>「跟随方案」按方案规则渲染；「纯色」让全部地层使用规则底色或兜底色，适合低性能设备或对比查看。
+                <strong>显示模式：</strong>「跟随方案」按方案规则渲染；「纯色」让全部地层使用规则底色或默认底色，适合低性能设备或对比查看。
                 <strong>垂直夸张：</strong>沿垂直方向缩放地层与钻孔柱，1.0 为原始比例。
               </div>
 
@@ -1563,7 +1563,7 @@ onMounted(async () => {
             Three.js 模型预览已启用：支持 GLB / GLTF / OBJ / FBX / STL / PLY，可切换网格、坐标轴、线框与自动旋转，支持 glTF 动画与模型统计。
           </span>
           <span v-else-if="savedLayer.serviceType === 'geology_model'" class="text-xs">
-            Three.js 地质模型预览已启用：加载地层模型与钻孔柱，支持方案/纯色切换、贴图失败自动降级、单层显隐与透明度、垂直爆炸、Z-Scale 与点击查看分层属性。
+            Three.js 地质模型预览已启用：加载地层模型与钻孔柱，支持方案/纯色切换、贴图失败时改用纯色、单层显隐与透明度、垂直爆炸、Z-Scale 与点击查看分层属性。
           </span>
           <span v-else class="text-xs">
             当前服务类型不是 Three.js 模型，请切换到推荐引擎查看。

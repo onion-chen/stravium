@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
   NAlert,
@@ -283,7 +283,7 @@ async function handleSubmit() {
       throw err
     }
 
-    statusText.value = '正在上传文件...'
+    statusText.value = '正在上传文件…'
     await uploadToPresignedUrl(
       presign.uploadUrl,
       file,

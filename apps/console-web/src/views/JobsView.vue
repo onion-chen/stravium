@@ -898,7 +898,7 @@ onMounted(async () => {
             <code class="font-mono-code">interpolation</code> 可选 kriging / rbf / idw（默认 kriging），
             <code class="font-mono-code">gridSize</code> 可选 10–500 的整数（默认 100），
             <code class="font-mono-code">bufferRatio</code> 可选 0–1 的数值（默认 0.1），
-            <code class="font-mono-code">schemeId</code> 可选正整数（绑定配色方案，默认使用默认方案）。
+            <code class="font-mono-code">schemeId</code> 可选正整数（绑定配色方案，未选时使用默认方案）。
             提交后数据集状态变为处理中，完成后变为就绪，可在「地质模型」查看元数据。
             推荐在「数据集管理 → 地质模型」的「地质建模」页签完成上传、质检与建模。
             <div class="mt-1.5">

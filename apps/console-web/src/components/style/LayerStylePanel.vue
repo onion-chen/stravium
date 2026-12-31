@@ -708,7 +708,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
             </div>
           </div>
           <div v-else class="style-inline-hint">
-            {{ templatesLoading ? '正在加载模板...' : '暂无影像模板，可将当前配色存为模板复用。' }}
+            {{ templatesLoading ? '正在加载模板…' : '暂无影像模板，可将当前配色存为模板复用。' }}
           </div>
         </div>
       </div>

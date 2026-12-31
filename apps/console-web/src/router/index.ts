@@ -204,7 +204,7 @@ router.beforeEach(async (to) => {
   authStore.syncFromStorage()
 
   if (to.meta.title) {
-    document.title = `${String(to.meta.title)} - GIS 控制台`
+    document.title = `${String(to.meta.title)} - GIS 数据处理控制台`
   }
 
   if (to.path === '/login' && authStore.isAuthenticated) {

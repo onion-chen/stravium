@@ -809,7 +809,7 @@ async function handleSubmit(): Promise<void> {
     resetForm()
   } catch {
     // 具体失败原因已由全局提示展示；这里给出留在表单里的补救提示。
-    submitError.value = '提交失败，请检查填写内容后重试。'
+    submitError.value = '提交失败，请检查填写内容，并查看页面提示后重试。'
   } finally {
     submitting.value = false
   }

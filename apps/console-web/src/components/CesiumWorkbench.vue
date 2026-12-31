@@ -391,9 +391,9 @@ interface GeologyDebugApi {
 const GEOLOGY_SOURCE_LABELS: Record<string, string> = {
   layer: '图层样式',
   admin: '管理端图层样式',
-  manifest: '模型内嵌样式',
+  manifest: '模型自带样式',
   api: '方案库',
-  fallback: '内置兜底',
+  fallback: '内置默认方案',
 }
 
 const geologyManifest = shallowRef<GeologyManifest | null>(null)
@@ -4819,7 +4819,7 @@ defineExpose({
             </span>
           </div>
           <div class="gis-gravity-sub mt-0.5 text-[11px] leading-relaxed">
-            {{ gravityLayerName || gravityManifest.name || '重力数据' }} · {{ gravityManifest.fieldType }} · v{{ gravityManifest.schemaVersion }}
+            {{ gravityLayerName || gravityManifest.name || '重力数据' }} · 版本 v{{ gravityManifest.schemaVersion }}
           </div>
           <div class="gis-gravity-meta mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px]">
             <span>网格 <b class="font-mono-code" data-gravity-grid>{{ gravityManifest.grid.width }} × {{ gravityManifest.grid.height }}</b></span>
@@ -5314,7 +5314,7 @@ defineExpose({
                   <div class="gis-geology-stratum-meta flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px]">
                     <span>{{ GEOLOGY_FILL_MODE_LABELS[stratum.requestedFillMode] }}</span>
                     <span v-if="stratum.matched">· {{ stratum.ruleLabel }}</span>
-                    <span v-else>· 兜底色</span>
+                    <span v-else>· 默认底色</span>
                     <span v-if="stratum.degraded" class="gis-geology-warn" :title="stratum.degradedReason">· 已改用纯色</span>
                     <span v-if="stratum.pending" class="gis-geology-muted">· 加载中…</span>
                     <span v-else-if="stratum.error" class="gis-geology-error-text" :title="stratum.error">· 加载失败</span>
@@ -5567,8 +5567,7 @@ defineExpose({
           <div class="gis-geology-popup-row">
             <span class="gis-geology-popup-label">配色规则</span>
             <span class="gis-geology-popup-value">
-              {{ geologyPick.rule ? geologyRuleLabel(geologyPick.rule) : '兜底调色板' }}
-              <span v-if="geologyPick.rule" class="gis-geology-muted font-mono-code"> · {{ geologyPick.rule.fillMode }}</span>
+              {{ geologyPick.rule ? geologyRuleLabel(geologyPick.rule) : '默认配色' }}
             </span>
           </div>
           <div v-if="geologyPick.degraded" class="gis-geology-popup-row">

@@ -1503,9 +1503,9 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
 
   if (style.renderMode === 'categorized') {
     const field = style.categorized.field.trim()
-    if (!field) return '请选择分类字段，再点击「一键分类」'
+    if (!field) return '请选择分类字段，再点击「生成图例」'
     if (!STYLE_FIELD_RE.test(field)) return `分类${FIELD_NAME_HINT}`
-    if (style.categorized.items.length === 0) return '请先点击「一键分类」生成分类图例'
+    if (style.categorized.items.length === 0) return '请先点击「生成图例」生成分类图例'
     for (let i = 0; i < style.categorized.items.length; i += 1) {
       const item = style.categorized.items[i]
       const color = symbolMainColor(item.symbol, null, style)
@@ -1524,9 +1524,9 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
 
   if (style.renderMode === 'graduated') {
     const field = style.graduated.field.trim()
-    if (!field) return '请选择数值字段，再点击「自动分级」'
+    if (!field) return '请选择数值字段，再点击「生成区间」'
     if (!STYLE_FIELD_RE.test(field)) return `分级${FIELD_NAME_HINT}`
-    if (style.graduated.breaks.length === 0) return '请先点击「自动分级」生成分级区间'
+    if (style.graduated.breaks.length === 0) return '请先点击「生成区间」生成分级区间'
     for (let i = 0; i < style.graduated.breaks.length; i += 1) {
       const br = style.graduated.breaks[i]
       if (br.min === null && br.max === null) {

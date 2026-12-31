@@ -342,10 +342,10 @@ export const JOB_TYPE_SHORT_LABELS: Record<string, string> = {
   convert_model_3d: '三维模型格式转换',
   ingest_three_model: '导入单体模型',
   ingest_gravity_field: '导入重力数据',
-  build_geology_model: '三维地质建模',
+  build_geology_model: '钻孔地质建模',
   reproject: '坐标系重投影',
   simplify: '矢量抽稀简化',
-  contour: '提取等高线',
+  contour: 'DEM 提取等高线',
   clip: '空间裁剪',
   buffer: '缓冲区分析',
 }

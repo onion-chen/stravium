@@ -1779,22 +1779,22 @@ onBeforeUnmount(() => {
           <div class="geo-metric" data-summary-boreholes>
             <span class="geo-metric__label">钻孔数</span>
             <span class="geo-metric__value is-accent">{{ summaryStats.boreholeCount }}</span>
-            <span class="geo-metric__code">boreholeCount</span>
+            <span class="geo-metric__code">个</span>
           </div>
           <div class="geo-metric" data-summary-strata-rows>
             <span class="geo-metric__label">分层记录</span>
             <span class="geo-metric__value">{{ summaryStats.strataRowCount }}</span>
-            <span class="geo-metric__code">strataRowCount</span>
+            <span class="geo-metric__code">条</span>
           </div>
           <div class="geo-metric" data-summary-strata-count>
             <span class="geo-metric__label">地层类型</span>
             <span class="geo-metric__value">{{ summaryStats.stratumCount }}</span>
-            <span class="geo-metric__code">stratumCount</span>
+            <span class="geo-metric__code">种</span>
           </div>
           <div class="geo-metric" data-summary-format>
             <span class="geo-metric__label">数据格式</span>
             <span class="geo-metric__value is-text">{{ summaryStats.formatShort }}</span>
-            <span class="geo-metric__code">sourceFormat · {{ summaryStats.formatRaw }}</span>
+            <span class="geo-metric__code">{{ summaryStats.formatRaw }}</span>
           </div>
         </div>
 

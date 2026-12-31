@@ -1684,7 +1684,7 @@ const emptyStateHint = computed(() => {
             </NCollapse>
           </section>
         </div>
-        <div v-else-if="detailLoading" class="text-sm text-slate-500">加载中...</div>
+        <div v-else-if="detailLoading" class="text-sm text-slate-500">加载中…</div>
       </NDrawerContent>
     </NDrawer>
   </div>

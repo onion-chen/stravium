@@ -139,7 +139,7 @@ const CATEGORY_META: {
   { key: 'terrain', label: '地形数据', tone: 'text-emerald-600 dark:text-emerald-300', barClass: 'bg-emerald-400' },
   { key: 'model_3d', label: '3D 模型', tone: 'text-violet-600 dark:text-sky-300', barClass: 'bg-sky-400', hint: '3D Tiles 与单体模型' },
   { key: 'gravity_field', label: '重力数据', tone: 'text-amber-600 dark:text-rose-300', barClass: 'bg-rose-400' },
-  { key: 'geology', label: '地质模型', tone: 'text-rose-600 dark:text-indigo-300', barClass: 'bg-indigo-400', hint: '钻孔插值 · 地层 GLB' },
+  { key: 'geology', label: '地质模型', tone: 'text-rose-600 dark:text-indigo-300', barClass: 'bg-indigo-400', hint: '钻孔插值 · 地层模型' },
 ]
 
 function categorySharePercent(key: OverviewCategory): number {
@@ -584,7 +584,7 @@ onMounted(() => {
             <div class="dash-metric__extra dash-metric__extra--note">
               <span>3D 模型含 3D Tiles 与单体模型</span>
               <span class="dash-metric__sep" aria-hidden="true">·</span>
-              <span>地质模型含钻孔插值与地层 GLB</span>
+              <span>地质模型含钻孔插值与地层模型</span>
               <span class="dash-metric__sep" aria-hidden="true">·</span>
               <span :class="datasetStats?.processing == null ? 'text-slate-500' : ''">
                 处理中 {{ displayCount(datasetStats?.processing) }}
