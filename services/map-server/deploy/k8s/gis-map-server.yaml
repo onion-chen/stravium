@@ -1,0 +1,201 @@
+# 无状态只读渲染平面：Deployment + ClusterIP Service + HPA + PDB。
+# 使用前：
+#   1) 构建并推送镜像，替换 registry.example.com/gis/gis-map-server:1.0.0；
+#   2) 根据实际内网服务名调整 PgBouncer / RustFS / Redis 地址；
+#   3) 创建 Secret：
+#      kubectl create secret generic gis-map-server-secrets \
+#        --from-literal=PG_READ_PASSWORD='***' \
+#        --from-literal=S3_ACCESS_KEY='***' \
+#        --from-literal=S3_SECRET_KEY='***' \
+#        --from-literal=REDIS_URL='redis://:***@redis.gis.svc.cluster.local:6379/0'
+#   4) 集群已安装 metrics-server（HPA v2 的 Resource 指标依赖它）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gis-map-server
+  labels:
+    app.kubernetes.io/name: gis-map-server
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gis-map-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gis-map-server
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gis-map-server
+          image: registry.example.com/gis/gis-map-server:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - secretRef:
+                name: gis-map-server-secrets
+          env:
+            - name: APP_ENV
+              value: production
+            - name: PG_READ_HOST
+              value: pgbouncer.gis.svc.cluster.local
+            - name: PG_READ_PORT
+              value: "6432"
+            - name: PG_READ_DB
+              value: gis_console
+            - name: PG_READ_USER
+              value: gis_map_ro
+            - name: PG_READ_SSLMODE
+              value: require
+            - name: S3_ENDPOINT
+              value: http://rustfs.gis.svc.cluster.local:9000
+            - name: S3_PATH_STYLE
+              value: "true"
+            - name: S3_STYLES_BUCKET
+              value: gis-styles
+            - name: S3_COG_BUCKET
+              value: gis-cog
+            - name: S3_TILES_BUCKET
+              value: gis-tiles
+            - name: S3_TERRAIN_BUCKET
+              value: gis-terrain
+            - name: S3_MODELS_BUCKET
+              value: gis-models
+            - name: METADATA_CACHE_BACKEND
+              value: redis
+            - name: TILE_CACHE_BACKEND
+              value: s3
+            # 每个 Pod 内 2 个 Worker；HPA 通过增加 Pod 副本扩展。按内存/CPU 调整。
+            - name: GUNICORN_WORKERS
+              value: "2"
+            - name: FONT_DIRECTORY
+              value: /usr/share/fonts
+            - name: STYLE_CACHE_DIR
+              value: /var/cache/gis-map-server/styles
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: /tmp/gis-map-server-prometheus
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 5"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: style-cache
+              mountPath: /var/cache/gis-map-server
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        - name: style-cache
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gis-map-server
+  labels:
+    app.kubernetes.io/name: gis-map-server
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gis-map-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gis-map-server
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: gis-map-server
+  minReplicas: 2
+  maxReplicas: 10
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      selectPolicy: Max
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 60
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Percent
+          value: 25
+          periodSeconds: 60
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gis-map-server
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gis-map-server

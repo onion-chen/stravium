@@ -1,0 +1,95 @@
+# 本机联调常驻编排（仅 map-server 容器）：
+#   - 复用 gis-console-server/deploy/docker-compose.dev.yml 启动的 gis-dev-postgis/
+#     gis-dev-rustfs/gis-dev-redis（通过共享外部网络 deploy_default 内的服务名访问）；
+#   - 映射 127.0.0.1:8082，与前端 Vite 代理 /tiles、/ogc、/terrain、/3dtiles 对齐；
+#   - restart: unless-stopped 负责 Docker/主机重启后的常驻；容器内 dev_supervisor.py
+#     轮询 bind mount 的 src 代码变化并自动重启 Gunicorn，崩溃时退避重拉。
+# 用法：docker compose -f docker-compose.local.yml up -d --build
+name: gis-map-server-local
+
+services:
+  map-server:
+    container_name: gis-map-server
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # 本机 Docker Hub 网络受限时复用已缓存的 Ubuntu 24.04 基础镜像（GDAL 镜像同为 noble）。
+      args:
+        BASE_IMAGE: ${MAP_SERVER_BASE_IMAGE:-ghcr.io/osgeo/gdal:ubuntu-small-3.10.2}
+        APT_MIRROR: ${MAP_SERVER_APT_MIRROR:-mirrors.ustc.edu.cn}
+    image: gis-map-server:local
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 45s
+    environment:
+      APP_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_ACCESS: "true"
+      PG_READ_HOST: postgis
+      PG_READ_PORT: "5432"
+      PG_READ_DB: ${PG_READ_DB:-gis_console}
+      PG_READ_USER: ${PG_READ_USER:-gis_map_ro}
+      PG_READ_PASSWORD: ${PG_READ_PASSWORD:?set PG_READ_PASSWORD in .env}
+      PG_READ_SSLMODE: disable
+      PG_READ_POOL_MIN_SIZE: "1"
+      PG_READ_POOL_MAX_SIZE: "8"
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      S3_PATH_STYLE: "true"
+      S3_STYLES_BUCKET: ${S3_STYLES_BUCKET:-gis-styles}
+      S3_COG_BUCKET: ${S3_COG_BUCKET:-gis-cog}
+      S3_TILES_BUCKET: ${S3_TILES_BUCKET:-gis-tiles}
+      S3_TERRAIN_BUCKET: ${S3_TERRAIN_BUCKET:-gis-terrain}
+      S3_MODELS_BUCKET: ${S3_MODELS_BUCKET:-gis-models}
+      TILE_CACHE_BACKEND: ${TILE_CACHE_BACKEND:-none}
+      METADATA_CACHE_BACKEND: ${METADATA_CACHE_BACKEND:-redis}
+      REDIS_URL: redis://redis:6379/0
+      STYLE_CACHE_DIR: /var/cache/gis-map-server/styles
+      FONT_DIRECTORY: /usr/share/fonts
+      PROMETHEUS_MULTIPROC_DIR: /tmp/gis-map-server-prometheus
+      PYTHONPATH: /app/src
+      PORT: "8082"
+      GUNICORN_BIND: 0.0.0.0:8082
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      DEV_WATCH_DIR: /app/src
+      DEV_APP_DIR: /app
+    ports:
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - ./src:/app/src:ro
+      - ./deploy/local:/app/deploy/local:ro
+    command: ["python", "/app/deploy/local/dev_supervisor.py"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /var/cache/gis-map-server:size=512m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/healthz', timeout=2).read()",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - dev
+
+networks:
+  dev:
+    name: deploy_default
+    external: true
