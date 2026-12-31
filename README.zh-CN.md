@@ -75,7 +75,7 @@ flowchart TB
 通过单一 Nginx 入口 `http://127.0.0.1:8080` 启动全栈体验：
 
 ```bash
-git clone https://github.com/<your-org>/stravium.git
+git clone https://github.com/onion-chen/stravium.git
 cd stravium
 docker compose -f deploy/docker-compose.yml up --build -d
 ```

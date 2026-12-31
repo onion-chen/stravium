@@ -10,7 +10,7 @@
 
 Please **do not** report security vulnerabilities through public GitHub issues.
 
-Instead, report them privately via **GitHub Security Advisories** (`https://github.com/<your-org>/stravium/security/advisories/new`) with:
+Instead, report them privately via **GitHub Security Advisories** (`https://github.com/onion-chen/stravium/security/advisories/new`) with:
 
 - A clear description of the vulnerability and affected service (`console-server`, `map-server`, `processor`, or `console-web`).
 - Minimal steps to reproduce or a proof of concept.
