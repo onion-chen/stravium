@@ -3666,6 +3666,7 @@ defineExpose({
   position: relative;
   width: 100%;
   min-height: 360px;
+  container-type: inline-size;
   overflow: hidden;
   border-radius: 10px;
   border: 1px solid var(--g3-border);
@@ -4154,7 +4155,7 @@ defineExpose({
 .gis-geology-error {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: 15;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5009,7 +5010,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   width: min(390px, calc(100% - 344px));
-  max-height: calc(100% - 140px);
+  max-height: min(440px, calc(100% - 204px));
   overflow: hidden;
   border: 1px solid var(--g3-border-strong);
   border-radius: 12px;
@@ -5405,7 +5406,7 @@ defineExpose({
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 332px);
   padding: 5px;
   border: 1px solid var(--g3-border);
   border-radius: 12px;
@@ -5484,7 +5485,17 @@ defineExpose({
 
 /* ---------------- 响应式：≤860px 面板移至舞台下方 ---------------- */
 
+@container (max-width: 860px) {
+  .gis-geology-toolbar {
+    max-width: calc(100% - 24px);
+  }
+}
+
 @media (max-width: 860px) {
+  .gis-geology-toolbar {
+    max-width: calc(100% - 24px);
+  }
+
   .gis-geology-shell {
     display: flex;
     flex-direction: column;

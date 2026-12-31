@@ -1179,7 +1179,7 @@ defineExpose({
     <!-- 右上：模型统计 HUD -->
     <div class="gis-three-topright">
       <div
-        v-if="hasModelLayers"
+        v-if="hasModelLayers && !error"
         class="gis-three-stats"
         data-three-stats
         role="group"
@@ -1209,7 +1209,7 @@ defineExpose({
             <span class="stat-value" data-three-stats-animations :data-value="animationNames.length">{{ animationNames.length }}</span>
           </div>
         </div>
-        <div class="stats-anim">
+        <div v-if="animationNames.length > 0" class="stats-anim">
           <div class="stats-anim-row">
             <span class="stats-anim-key">动画列表</span>
             <span class="stats-anim-val" :title="animationNamesText">{{ animationNamesText }}</span>
@@ -1321,7 +1321,7 @@ defineExpose({
 
     <!-- 底部工具条 -->
     <div
-      v-if="hasModelLayers"
+      v-if="hasModelLayers && !error"
       class="gis-three-toolbar"
       data-three-toolbar
       role="toolbar"
@@ -1409,9 +1409,9 @@ defineExpose({
         </button>
       </div>
 
-      <span class="tool-divider" aria-hidden="true" />
+      <span v-if="animationNames.length > 0" class="tool-divider" aria-hidden="true" />
 
-      <div class="tool-group tool-group--anim">
+      <div v-if="animationNames.length > 0" class="tool-group tool-group--anim">
         <button
           type="button"
           class="tool-btn"
@@ -1494,6 +1494,7 @@ defineExpose({
   position: relative;
   width: 100%;
   min-height: 320px;
+  container-type: inline-size;
   overflow: hidden;
   border-radius: 10px;
   border: 1px solid var(--t3-border);
@@ -2229,13 +2230,13 @@ defineExpose({
 
 /* ---------------- 响应式 ---------------- */
 
-@media (max-width: 900px) {
+@container (max-width: 980px) {
   .gis-three-hint {
     display: none;
   }
 }
 
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .gis-three-shell {
     border-radius: 8px;
   }

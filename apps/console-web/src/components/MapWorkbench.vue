@@ -25,6 +25,7 @@ import type { AreaUnit, DistanceUnit, MapToolId, MapToolResultItem } from '@/typ
 import MapToolDock from '@/components/mapTools/MapToolDock.vue'
 import { OlMeasureEngine, type OlMeasureToolId } from '@/utils/mapTools/olMeasureEngine'
 import { useTheme } from '@/composables/useTheme'
+import { message } from '@/utils/discrete'
 import { buildTileUrl, buildWmsEndpointBase, copyText } from '@/utils/format'
 import { hasGisStylePayload, resolveGisStyleConfig, type ResolvedGisStyleConfig } from '@/utils/gisStyle'
 import { buildOpenLayersStyleFunction } from '@/utils/gisStyleOpenLayers'
@@ -1151,6 +1152,10 @@ async function queryFeatureInfo(coordinate: number[]) {
   if (seq !== featureQuerySeq) return
   featureInfoEntries.value = results
   featureInfoLoading.value = false
+  if (results.length > 0 && results.every((entry) => entry.isEmpty && !entry.isError)) {
+    featureInfoOpen.value = false
+    message.info('当前位置未查到要素')
+  }
 }
 
 /** 横向标准属性表：取要素在指定字段列的值；该要素缺少此字段时返回空值占位单元格。 */
@@ -1480,10 +1485,10 @@ defineExpose({
       </NButton>
     </div>
 
-    <!-- 2D 量测工具箱（右上角） -->
+    <!-- 2D 量测工具箱（右上角，避开缩放按钮） -->
     <MapToolDock
       mode="2d"
-      position-class="top-3 right-3"
+      position-class="top-3 right-[52px]"
       :active-tool="activeMapTool"
       :hint="mapToolHint"
       :results="mapToolResults"
@@ -1683,9 +1688,9 @@ defineExpose({
       </div>
     </div>
 
-    <!-- Bottom-right WGS84 coordinate readout -->
+    <!-- Bottom-center WGS84 coordinate readout (clears ScaleLine & LegendCard) -->
     <div
-      class="absolute bottom-2 right-2 z-10 max-w-[calc(100%-130px)] truncate rounded bg-[#0b1120]/90 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-mono-code text-cyan-300 shadow-lg border border-cyan-500/25"
+      class="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-260px)] truncate rounded bg-[#0b1120]/90 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-mono-code text-cyan-300 shadow-lg border border-cyan-500/25"
     >
       <template v-if="cursorCoord">
         <span class="hidden sm:inline">WGS84 // </span>{{ cursorCoord.lng.toFixed(5) }}, {{ cursorCoord.lat.toFixed(5) }}

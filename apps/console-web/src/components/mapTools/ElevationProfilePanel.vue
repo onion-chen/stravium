@@ -9,9 +9,11 @@ const props = withDefaults(
   defineProps<{
     data: ProfileResultData
     distanceUnit?: DistanceUnit
+    bottomClass?: string
   }>(),
   {
     distanceUnit: 'auto',
+    bottomClass: 'bottom-3',
   },
 )
 
@@ -121,7 +123,8 @@ function onSvgLeave() {
 
 <template>
   <div
-    class="gis-profile-panel absolute bottom-3 left-1/2 z-30 w-[min(720px,calc(100%-24px))] -translate-x-1/2 overflow-hidden rounded-lg border shadow-2xl backdrop-blur"
+    class="gis-profile-panel absolute left-1/2 z-30 w-[min(720px,calc(100%-24px))] -translate-x-1/2 overflow-hidden rounded-lg border shadow-2xl backdrop-blur"
+    :class="bottomClass || 'bottom-3'"
     role="region"
     aria-label="地形高程剖面图"
   >

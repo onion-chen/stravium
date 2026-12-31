@@ -97,24 +97,6 @@ function swatchStyle(item: GisLayerLegendItem): Record<string, string> {
 
 <template>
   <div v-if="legendEntries.length > 0" class="legend-widget" data-preview-legend>
-    <button
-      type="button"
-      class="legend-toggle"
-      :aria-expanded="expanded ? 'true' : 'false'"
-      @click="expanded = !expanded"
-    >
-      <NIcon size="14" aria-hidden="true"><ListOutline /></NIcon>
-      <span>图例</span>
-      <NIcon
-        v-if="expanded"
-        size="13"
-        class="legend-chevron"
-        aria-hidden="true"
-      >
-        <ChevronDownOutline />
-      </NIcon>
-    </button>
-
     <div v-if="expanded" class="legend-panel">
       <div
         v-for="entry in legendEntries"
@@ -136,6 +118,24 @@ function swatchStyle(item: GisLayerLegendItem): Record<string, string> {
         </div>
       </div>
     </div>
+
+    <button
+      type="button"
+      class="legend-toggle"
+      :aria-expanded="expanded ? 'true' : 'false'"
+      @click="expanded = !expanded"
+    >
+      <NIcon size="14" aria-hidden="true"><ListOutline /></NIcon>
+      <span>图例</span>
+      <NIcon
+        v-if="expanded"
+        size="13"
+        class="legend-chevron"
+        aria-hidden="true"
+      >
+        <ChevronDownOutline />
+      </NIcon>
+    </button>
   </div>
 </template>
 
@@ -182,8 +182,8 @@ function swatchStyle(item: GisLayerLegendItem): Record<string, string> {
 }
 
 .legend-panel {
-  width: min(230px, 42vw);
-  max-height: 260px;
+  width: min(240px, 42vw);
+  max-height: min(260px, calc(100vh - 220px));
   overflow-y: auto;
   padding: 10px;
   border-radius: 10px;

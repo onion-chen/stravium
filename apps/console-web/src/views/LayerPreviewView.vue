@@ -1695,33 +1695,49 @@ onBeforeUnmount(() => {
     <!-- 右侧：工具栏 + 地图 -->
     <main class="preview-main">
       <div class="preview-toolbar" data-preview-toolbar>
-        <div
-          class="engine-group"
-          role="group"
-          aria-label="三引擎预览切换"
-          data-tour="preview-engine-bar"
-          data-preview-engine-bar
-          :data-active-engine="activeEngine"
-          :data-recommended-engine="recommendedEngine"
-        >
-          <NButton
-            v-for="option in engineOptions"
-            :key="option.value"
-            size="small"
-            round
-            class="engine-btn whitespace-nowrap"
-            :class="{
-              'engine-btn--active': activeEngine === option.value,
-              'engine-btn--active-light': activeEngine === option.value && isLight,
-            }"
-            :type="activeEngine === option.value ? 'primary' : 'default'"
-            :quaternary="activeEngine !== option.value"
-            :title="`${option.hint}（当前范围可用 ${option.count} 个）`"
-            :aria-pressed="activeEngine === option.value ? 'true' : 'false'"
-            :data-preview-engine="option.value"
-            :data-engine-count="option.count"
-            @click="selectEngine(option.value)"
-          >{{ option.label }} ({{ option.count }})</NButton>
+        <div class="preview-toolbar__left">
+          <button
+            v-if="sidebarCollapsed"
+            ref="expandPillRef"
+            type="button"
+            class="expand-pill"
+            data-sidebar-expand
+            title="展开图层侧栏"
+            :aria-label="`展开图层侧栏，当前引擎可用 ${engineAvailableCount} 个图层`"
+            @click="expandSidebar"
+          >
+            <NIcon size="15" aria-hidden="true"><LayersOutline /></NIcon>
+            <span>图层 ({{ engineAvailableCount }})</span>
+          </button>
+
+          <div
+            class="engine-group"
+            role="group"
+            aria-label="三引擎预览切换"
+            data-tour="preview-engine-bar"
+            data-preview-engine-bar
+            :data-active-engine="activeEngine"
+            :data-recommended-engine="recommendedEngine"
+          >
+            <NButton
+              v-for="option in engineOptions"
+              :key="option.value"
+              size="small"
+              round
+              class="engine-btn whitespace-nowrap"
+              :class="{
+                'engine-btn--active': activeEngine === option.value,
+                'engine-btn--active-light': activeEngine === option.value && isLight,
+              }"
+              :type="activeEngine === option.value ? 'primary' : 'default'"
+              :quaternary="activeEngine !== option.value"
+              :title="`${option.hint}（当前范围可用 ${option.count} 个）`"
+              :aria-pressed="activeEngine === option.value ? 'true' : 'false'"
+              :data-preview-engine="option.value"
+              :data-engine-count="option.count"
+              @click="selectEngine(option.value)"
+            >{{ option.label }} ({{ option.count }})</NButton>
+          </div>
         </div>
 
         <div class="preview-toolbar__meta">
@@ -1791,20 +1807,6 @@ onBeforeUnmount(() => {
           data-preview-canvas-blank
           aria-hidden="true"
         />
-
-        <button
-          v-if="sidebarCollapsed"
-          ref="expandPillRef"
-          type="button"
-          class="expand-pill"
-          data-sidebar-expand
-          title="展开图层侧栏"
-          :aria-label="`展开图层侧栏，当前引擎可用 ${engineAvailableCount} 个图层`"
-          @click="expandSidebar"
-        >
-          <NIcon size="15" aria-hidden="true"><LayersOutline /></NIcon>
-          <span>图层 ({{ engineAvailableCount }})</span>
-        </button>
 
         <LayerLegendCard :layers="activeLegendLayers" />
       </div>
@@ -2890,6 +2892,14 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(18px);
 }
 
+.preview-toolbar__left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .engine-group {
   display: inline-flex;
   flex: none;
@@ -2972,15 +2982,12 @@ onBeforeUnmount(() => {
 }
 
 .expand-pill {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 40;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--pv-border-strong);
   border-radius: 999px;
   background: var(--pv-panel-bg);
@@ -2991,8 +2998,6 @@ onBeforeUnmount(() => {
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
   box-shadow: var(--pv-shadow);
   transition:
     border-color 0.16s ease,
@@ -3087,7 +3092,7 @@ onBeforeUnmount(() => {
     top: 0;
     bottom: 0;
     left: 0;
-    z-index: 20;
+    z-index: 45;
     width: min(100%, 360px) !important;
     min-width: 0;
     max-width: 100%;

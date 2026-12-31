@@ -799,12 +799,61 @@ function applyBasemap() {
 
 function resetCamera() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
-  // 地质模型激活时，「重置视角」回到当前地质体适配视角（倾斜俯视、可看地下）
+  // 1. 地质模型激活时回到适配视角
   if (geologyManifest.value && geologyOrigin) {
-    // 用户主动重置视角属于明确操作，不应被 focusBbox 的自动取景保护拦住
     fitGeologyCamera(true, true)
     return
   }
+  // 2. 3D Tiles 激活时缩放至首个瓦片集
+  if (tilesetMap.size > 0) {
+    const firstTileset = tilesetMap.values().next().value
+    if (firstTileset) {
+      void viewer.zoomTo(firstTileset).catch(() => {})
+      viewer.scene.requestRender()
+      return
+    }
+  }
+  // 3. 重力场激活时回到重力场适配视角
+  if (gravityManifest.value) {
+    fitGravityCamera(true, true)
+    return
+  }
+  // 4. 地形图层有范围时飞行至地形范围
+  const terrainLayer = visible3dLayers.value.find((layer) => layer.serviceType === 'terrain')
+  const terrainBbox = normalizedBboxForCamera(terrainLayer?.bbox)
+  if (terrainBbox) {
+    flyToBbox(terrainBbox)
+    return
+  }
+  // 5. WMS/WFS 可见时计算并飞行至联合范围
+  if (visibleWmsLayers.value.length || visibleWfsLayers.value.length) {
+    const bboxes = [...visibleWmsLayers.value, ...visibleWfsLayers.value]
+      .map((layer) => normalizedBboxForCamera(layer.bbox))
+      .filter((bbox): bbox is BboxTuple => bbox !== null)
+    if (bboxes.length) {
+      let west = Infinity
+      let south = Infinity
+      let east = -Infinity
+      let north = -Infinity
+      for (const [w, s, e, n] of bboxes) {
+        west = Math.min(west, w)
+        south = Math.min(south, s)
+        east = Math.max(east, e)
+        north = Math.max(north, n)
+      }
+      if ([west, south, east, north].every((value) => Number.isFinite(value))) {
+        flyToBbox([west, south, east, north])
+        return
+      }
+    }
+  }
+  // 6. 显式 focusBbox 回退
+  const focus = normalizedFocusBbox(props.focusBbox)
+  if (focus) {
+    flyToBbox(focus)
+    return
+  }
+  // 7. 无资产时的默认全球视角
   viewer.camera.setView({
     destination: Cesium.Cartesian3.fromDegrees(105, 30, 19_500_000),
     orientation: {
@@ -4565,6 +4614,7 @@ defineExpose({
       v-if="activeProfileData"
       :data="activeProfileData"
       :distance-unit="mapDistanceUnit"
+      :bottom-class="gravityTimeVarying && gravityManifest ? 'bottom-[86px]' : 'bottom-3'"
       @close="handleCloseProfile"
       @hover="(pt) => cesiumToolEngine?.setProfileHoverPoint(pt)"
     />
@@ -4580,8 +4630,7 @@ defineExpose({
     <!-- Layer/terrain loading warnings -->
     <div
       v-if="loadErrors.length"
-      class="gis-scene-load-errors absolute top-14 z-20 max-w-md"
-      :class="{ 'gis-scene-load-errors--with-geology': showGeologyUi }"
+      class="gis-scene-load-errors absolute z-20"
     >
       <NAlert type="warning">
         <template #icon><NIcon><WarningOutline /></NIcon></template>
@@ -6133,13 +6182,10 @@ html.light .gis-gravity-state.is-ready {
 }
 
 .gis-scene-load-errors {
-  left: 12px;
-  right: 56px;
-}
-
-.gis-scene-load-errors--with-geology {
-  left: 304px;
-  right: 12px;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(448px, calc(100% - 24px));
 }
 
 .gis-gravity-legend-title {
@@ -6806,13 +6852,13 @@ html.light .gis-geology-warnings {
   line-height: 1.55;
 }
 
-/* 点查卡片：默认在右侧（与左侧地质面板错开）；重力面板可见时居中于两面板之间 */
+/* 点查卡片：默认在右侧（位于工具按钮下方，避开 MapToolDock 与左侧地质面板）；重力面板可见时居中于两面板之间 */
 .gis-geology-pick {
-  top: 52px;
+  top: 90px;
   right: 12px;
   width: 284px;
   max-width: calc(100% - 24px);
-  max-height: calc(100% - 70px);
+  max-height: calc(100% - 108px);
   border-color: var(--gg-panel-border);
   background: var(--gg-panel-bg);
   color: var(--gg-text);
@@ -6958,10 +7004,6 @@ html.light .gis-geology-warnings {
   }
   .gis-gravity-legend--with-geology {
     display: none;
-  }
-  .gis-scene-load-errors--with-geology {
-    left: 8px;
-    right: 8px;
   }
   .gis-geology-pick,
   .gis-geology-pick--with-gravity {
