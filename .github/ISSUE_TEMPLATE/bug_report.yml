@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a reproducible bug in Stravium
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: service
+    attributes:
+      label: Affected Service
+      options:
+        - apps/console-web
+        - services/console-server
+        - services/map-server
+        - services/processor
+        - deploy / docker-compose
+        - docs
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      placeholder: What happened vs. what you expected?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      placeholder: OS, deployment mode (Docker Compose / local), versions

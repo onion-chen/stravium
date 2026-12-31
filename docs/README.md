@@ -23,13 +23,9 @@ docs/
 │   ├── map-server.md          # 出图与分发面接口契约
 │   ├── processor.md           # 异步计算面与数据工坊契约
 │   └── geology-model.md       # 地质模型与配色贴图专题契约
-├── adr/
-│   ├── README.md              # 架构决策记录（ADR）索引
-│   └── ADR-001 ~ ADR-006      # 关键架构取舍记录
-└── archive/                   # 历史完工记录归档（只读快照）
-    ├── console-web/
-    ├── map-server/
-    └── processor/
+└── adr/
+    ├── README.md              # 架构决策记录（ADR）索引
+    └── ADR-001 ~ ADR-006      # 关键架构取舍记录
 ```
 
 ## 阅读导航
@@ -53,4 +49,4 @@ docs/
    - **架构决策**：`docs/adr/`。
    - **活跃待办**：`docs/TASKS.md`（完成后直接删除，不再堆积历史记录）。
 3. **顶部元信息表**：所有现行技术文档统一包含 `文档版本 / 更新日期 / 文档状态 / 适用范围`。
-4. **安全与路径红线**：严禁写入明文口令、Access/Secret Key 或 `JWT_SECRET`；文档内跨文件引用一律使用相对路径，禁止出现合仓前的本机绝对路径（如 `E:\projects\gis-*`）。
+4. **安全与路径红线**：严禁写入明文口令、Access/Secret Key 或 `JWT_SECRET`；文档内跨文件引用一律使用相对路径，禁止出现本机绝对路径。

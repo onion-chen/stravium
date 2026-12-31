@@ -64,7 +64,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_DATA_DIR = Path(r"E:\projects\gis-console-server\data\toolbox")
+DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "console-server" / "data" / "toolbox"
 STATE_FILE = REPO_ROOT / "work" / "e2e_toolbox_last.json"
 REPORT_DIR = REPO_ROOT / "work"
 

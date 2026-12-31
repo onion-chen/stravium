@@ -1,0 +1,167 @@
+# Full-stack quick-start Docker Compose for local evaluation (single entry at http://127.0.0.1:8080).
+# For local development with host-run services, use deploy/docker-compose.dev.yml instead.
+# DEMO DEFAULTS ONLY: Override all passwords and JWT_SECRET via deploy/.env before any non-local deployment.
+
+services:
+  postgis:
+    image: postgis/postgis:18-3.7
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-gis_console}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-stravium_demo_change_me}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-gis_console}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rustfs:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin123}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/health || exit 0"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-guest}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  console-server:
+    build:
+      context: ../services/console-server
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8081"
+      DB_HOST: postgis
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-gis_console}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-stravium_demo_change_me}
+      FLYWAY_ENABLED: "true"
+      JWT_SECRET: ${JWT_SECRET:-replace-with-a-random-secret-at-least-32-chars}
+      ADMIN_INIT_USERNAME: ${ADMIN_INIT_USERNAME:-admin}
+      ADMIN_INIT_PASSWORD: ${ADMIN_INIT_PASSWORD:-StraviumDemo!2026}
+      STORAGE_TYPE: s3
+      S3_ENDPOINT: http://rustfs:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin123}
+      S3_PATH_STYLE: "true"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      RATE_LIMIT_STORE: redis
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-postgres}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      TOOLBOX_DATA_DIR: /app/data/toolbox
+    volumes:
+      - toolbox-data:/app/data/toolbox
+
+  map-server:
+    build:
+      context: ../services/map-server
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    environment:
+      PORT: "8082"
+      PG_READ_HOST: postgis
+      PG_READ_PORT: "5432"
+      PG_READ_DB: ${DB_NAME:-gis_console}
+      PG_READ_USER: ${DB_USER:-postgres}
+      PG_READ_PASSWORD: ${DB_PASSWORD:-stravium_demo_change_me}
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin123}
+      S3_REGION: us-east-1
+      S3_FORCE_PATH_STYLE: "true"
+
+  processor:
+    build:
+      context: ../services/processor
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgis
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-gis_console}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-stravium_demo_change_me}
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin123}
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-postgres}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: "5672"
+      RABBITMQ_USER: ${RABBITMQ_USER:-guest}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      TOOLBOX_DATA_DIR: /app/toolbox
+    volumes:
+      - toolbox-data:/app/toolbox
+
+  console-web:
+    build:
+      context: ../apps/console-web
+    restart: unless-stopped
+    depends_on:
+      - console-server
+      - map-server
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  pgdata:
+  rustfs-data:
+  redis-data:
+  rabbitmq-data:
+  toolbox-data:

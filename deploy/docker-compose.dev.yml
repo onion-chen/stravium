@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-gis_console}
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-onion}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-stravium_dev_change_me}
     volumes:
       - gis-dev-pgdata:/var/lib/postgresql
     healthcheck:

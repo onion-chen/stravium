@@ -17,6 +17,13 @@
   <name>gis-console-server</name>
   <description>GIS data management platform control plane (vector, imagery, terrain, 3D models)</description>
 
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
   <properties>
     <java.version>25</java.version>
     <mybatis-plus.version>3.5.18</mybatis-plus.version>

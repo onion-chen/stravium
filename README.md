@@ -1,53 +1,117 @@
-# GIS 地理信息管理平台（stravium）
+<p align="center">
+  <img src="docs/design/brand/gis-console-mark.svg" alt="Stravium" width="84" />
+</p>
 
-| 属性 | 内容 |
-|---|---|
-| 文档版本 | v1.0 |
-| 更新日期 | 2026-12-31 |
-| 文档状态 | 现行真源 |
-| 适用范围 | `stravium` 统一 Monorepo |
+<h1 align="center">Stravium</h1>
 
-本仓库为 GIS 地理信息管理平台统一 Monorepo，**物理合仓、逻辑与部署仍严格保持三后端 + 单前端解耦**，统一管理矢量、栅格、地形、三维模型、重力场与地质模型六大空间资产。
+<p align="center">
+  An open-source, decoupled geospatial data management platform for vectors, imagery, terrain, 3D models, gravity fields, and borehole geology models.
+</p>
 
-## 目录结构
+<p align="center">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
 
-```text
-stravium/
-├── AGENTS.md                 # 全平台总控规范 + Skill 路由表
-├── README.md                 # 项目总览与快速入口
-├── docs/                     # 全平台唯一文档真源（总索引见 docs/README.md）
-├── deploy/                   # 本机前置基础设施编排（PostGIS / RustFS / Redis / RabbitMQ）
-├── scripts/                  # 本机联调与冒烟检查脚本（dev-status.ps1）
-├── apps/
-│   └── console-web/          # 前端控制台（Vue 3 / TS / Vite / Naive UI / OL / Cesium / Three）
-└── services/
-    ├── console-server/       # 控制面（Java 25 / Spring Boot 4.2 / MyBatis-Plus / Flyway）
-    ├── map-server/           # 出图与 3D/地形分发面（Python / FastAPI / Gunicorn / Mapnik）
-    └── processor/            # 异步计算面（Python / GDAL / uv）
+<p align="center">
+  <img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0" />
+  <img src="https://img.shields.io/badge/Java-25-orange.svg" alt="Java 25" />
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB.svg" alt="Python 3.12" />
+  <img src="https://img.shields.io/badge/Vue-3-42b883.svg" alt="Vue 3" />
+</p>
+
+---
+
+## Overview
+
+**Stravium** is structured as a single monorepo while keeping four independently deployable services strictly decoupled across build, runtime, and scaling boundaries:
+
+| Service | Directory | Role | Stack | Local Port |
+|---|---|---|---|---|
+| **Control Plane** | `services/console-server` | Auth, API Keys, metadata, styles, job/outbox orchestration | Java 25 / Spring Boot 4.2 / MyBatis-Plus / Flyway | `8081` |
+| **Serving Plane** | `services/map-server` | Stateless read-only XYZ/WMS/WFS/MVT, terrain, 3D Tiles, models, gravity & geology delivery | Python 3.12 / FastAPI / Gunicorn / Mapnik | `8082` |
+| **Compute Plane** | `services/processor` | Async GDAL/Python/Node processing worker (no public HTTP API) | Python 3.12 / GDAL / Node 24 | `9090` (probes only) |
+| **Console Web** | `apps/console-web` | Unified admin console & 3-engine spatial preview | Vue 3 / TypeScript / Vite / Naive UI / OL / Cesium / Three | `5173` |
+
+## Six Spatial Asset Categories
+
+| Category | Typical Formats | Standardized Storage | Publishable Services |
+|---|---|---|---|
+| `vector` | Shapefile ZIP, GeoJSON, GPKG | PostGIS `gis_data.layer_<id>` (EPSG:4326 + GIST) | `wms_wmts`, `wfs`, `mvt` |
+| `imagery` | GeoTIFF, pre-tiled ZIP | S3 `gis-cog` (COG or XYZ tiles) | `wms_wmts` |
+| `terrain` | DEM GeoTIFF, pre-tiled terrain ZIP | S3 `gis-terrain` (Quantized-Mesh / Terrain-RGB) | `terrain` |
+| `model_3d` | 3D Tiles, glTF/GLB, OBJ, FBX, STL, PLY, OSGB | S3 `gis-models` | `3dtiles`, `three_model` |
+| `gravity_field` | NetCDF, GeoTIFF, `.gfc`/`.shc`, CSV/JSON | S3 `gis-cog` (`gravity/<id>/`) | `gravity_field` |
+| `geology` | Dual-table borehole ZIP / XLSX / CSV | S3 `gis-models` (`geology/<id>/`) | `geology_model` |
+
+## Architecture
+
+```mermaid
+flowchart TB
+  Client["Console Web / QGIS / ArcGIS / Cesium"]
+  GW["Nginx / APISIX / Ingress"]
+  API["console-server :8081"]
+  MAP["map-server :8082"]
+  PROC["processor :9090"]
+  PG[("PostgreSQL 18 + PostGIS 3.7")]
+  S3[("RustFS (S3): raw / cog / terrain / models / styles")]
+  MQ[("RabbitMQ / PG polling")]
+
+  Client --> GW
+  GW -->|"/api/v1/**"| API
+  GW -->|"/tiles /ogc /mvt /terrain /3dtiles /models /gravity /geology /styles"| MAP
+  GW -. "auth_request" .-> API
+  API --> PG
+  API --> MQ
+  API --> S3
+  MQ --> PROC
+  PROC --> PG
+  PROC --> S3
+  MAP --> PG
+  MAP --> S3
 ```
 
-## 文档入口
+## Quick Start (Docker Compose)
 
-- **文档中心总索引**：[docs/README.md](docs/README.md)
-- **平台总体架构**：[docs/architecture/overview.md](docs/architecture/overview.md)
-- **接口与专题契约**：[console-web](docs/contracts/console-web.md) · [map-server](docs/contracts/map-server.md) · [processor](docs/contracts/processor.md) · [geology-model](docs/contracts/geology-model.md)
-- **领域术语表**：[docs/GLOSSARY.md](docs/GLOSSARY.md)
-- **架构决策记录**：[docs/adr/README.md](docs/adr/README.md)
-- **活跃待办清单**：[docs/TASKS.md](docs/TASKS.md)
+Run the full evaluation stack behind a single Nginx entry point at `http://127.0.0.1:8080`:
 
-## 子服务文档
+```bash
+git clone https://github.com/<your-org>/stravium.git
+cd stravium
+docker compose -f deploy/docker-compose.yml up --build -d
+```
 
-- [apps/console-web/README.md](apps/console-web/README.md)（前端控制台 `:5173`）
-- [services/console-server/README.md](services/console-server/README.md)（控制面 `:8081`）
-- [services/map-server/README.md](services/map-server/README.md)（出图分发面 `:8082`）
-- [services/processor/README.md](services/processor/README.md)（异步计算面 `:9090`）
+> **Note**: `deploy/docker-compose.yml` uses demo defaults strictly for local evaluation. Before any shared or production deployment, create `deploy/.env` and replace all passwords and `JWT_SECRET`.
 
-## 本机状态与冒烟检查
+## Local Development
+
+Start only the prerequisite infrastructure (PostGIS, RustFS, Redis, RabbitMQ):
+
+```bash
+docker compose -f deploy/docker-compose.dev.yml up -d
+```
+
+Then check service health and run the read-only smoke test on Windows PowerShell:
 
 ```powershell
-# 查看前置容器与四服务健康状态
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-status.ps1
-
-# 追加执行最小契约冒烟检查（失败返回退出码 1）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-status.ps1 -Smoke
 ```
+
+Per-service guides: [console-web](apps/console-web/README.md) · [console-server](services/console-server/README.md) · [map-server](services/map-server/README.md) · [processor](services/processor/README.md)
+
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [Architecture Overview](docs/architecture/overview.md)
+- [Contracts](docs/contracts/console-web.md) (`console-web`, `map-server`, `processor`, `geology-model`)
+- [Domain Glossary](docs/GLOSSARY.md)
+- [Architecture Decision Records (ADRs)](docs/adr/README.md)
+- [Active Tasks](docs/TASKS.md)
+
+## Contributing & Security
+
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a Pull Request.
+- Please report security vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](./LICENSE).

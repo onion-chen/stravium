@@ -8,7 +8,7 @@
   /app/work and /tmp, cap-drop ALL, no-new-privileges, network deploy_default, 127.0.0.1:9090) and adds
   the data workshop wiring:
 
-    -v E:\projects\gis-console-server\data\toolbox:/app/toolbox
+    -v <repo>/services/console-server/data/toolbox:/app/toolbox
     -e TOOLBOX_DATA_DIR=/app/toolbox
     -e TOOLBOX_NODE_MODULES=/opt/toolbox-node/node_modules
 
@@ -51,7 +51,7 @@ param(
     [string]$Network = 'deploy_default',
     [string]$DbHost = 'gis-dev-postgis',
     [string]$S3Endpoint = 'http://gis-dev-rustfs:9000',
-    [string]$DataDir = 'E:\projects\gis-console-server\data\toolbox',
+    [string]$DataDir = (Join-Path $PSScriptRoot '..\..\console-server\data\toolbox'),
     [string]$PipIndexUrl = '',
     [switch]$NoBuild,
     [switch]$KeepPreview,
