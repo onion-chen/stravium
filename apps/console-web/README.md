@@ -22,7 +22,8 @@
 
 ```bash
 corepack pnpm dev        # 启动本地开发服务（5173）
-corepack pnpm test       # 运行 Vitest 单元测试
+corepack pnpm check:copy # 扫描用户可见文案中的内部术语
+corepack pnpm test       # 执行文案扫描与 Vitest 单元测试
 corepack pnpm typecheck  # TypeScript 类型检查（vue-tsc --noEmit）
 corepack pnpm build      # 同步 Cesium 资源、类型检查与生产构建
 ```

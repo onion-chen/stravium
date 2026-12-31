@@ -11,7 +11,8 @@
     "dev:watch": "node scripts/dev-server.mjs",
     "copy:cesium": "node scripts/copy-cesium-assets.mjs",
     "typecheck": "vue-tsc --noEmit",
-    "test": "vitest run",
+    "check:copy": "node scripts/check-user-copy.mjs",
+    "test": "node scripts/check-user-copy.mjs && vitest run",
     "prebuild": "node scripts/copy-cesium-assets.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview"
