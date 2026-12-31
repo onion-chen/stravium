@@ -16,6 +16,7 @@ docs/
 ├── README.md                  # 文档中心总索引与维护规范
 ├── GLOSSARY.md                # 全平台唯一领域术语表
 ├── TASKS.md                   # 全平台唯一活跃待办清单（≤ 120 行）
+├── agent-skills.md            # 开发使用的 Agent Skill 清单与安装约定
 ├── architecture/
 │   └── overview.md            # 平台总体架构与核心设计真源
 ├── contracts/
@@ -33,6 +34,7 @@ docs/
 | 角色 / 场景 | 推荐阅读入口 |
 |---|---|
 | **新成员上手** | 根 [README.md](../README.md) → [平台总体架构](./architecture/overview.md) → [领域术语表](./GLOSSARY.md) |
+| **开发环境与 Agent Skill** | [Agent Skills 使用说明](./agent-skills.md) |
 | **前端 / 控制面联调** | [前端接口契约](./contracts/console-web.md) · [console-web README](../apps/console-web/README.md) · [console-server README](../services/console-server/README.md) |
 | **出图 / 3D 分发对接** | [出图分发面契约](./contracts/map-server.md) · [map-server README](../services/map-server/README.md) |
 | **异步计算 / 数据工坊** | [计算面契约](./contracts/processor.md) · [processor README](../services/processor/README.md) |

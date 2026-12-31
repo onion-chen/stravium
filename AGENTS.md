@@ -42,3 +42,5 @@
 | 架构取舍拍板 | `architecture-decision-records` | 在 `docs/adr/` 新增 ADR |
 | 新增或统一领域名词 | `domain-modeling` | 更新 `docs/GLOSSARY.md` |
 | 复杂需求/大改前对齐思路 | `grilling`（或 `/grill-me`） | 访谈消解模糊假设后再动代码 |
+
+> 第三方全局 Skill 不随仓库分发；安装、版本与仓库内对应上下文约定见 [docs/agent-skills.md](docs/agent-skills.md)。

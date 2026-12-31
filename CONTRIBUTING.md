@@ -6,6 +6,7 @@ Thank you for your interest in contributing to **Stravium**!
 
 1. Fork the repository and create a branch from `main` (e.g. `feat/style-legend` or `fix/wms-bbox`).
 2. Keep changes focused and respect service boundaries defined in [AGENTS.md](./AGENTS.md).
+   Agent Skill 清单与安装约定见 [docs/agent-skills.md](./docs/agent-skills.md)。
 3. Run the relevant checks before opening a Pull Request:
    - **Frontend (`apps/console-web`)**: `corepack pnpm test` and `corepack pnpm build`
    - **Control Plane (`services/console-server`)**: `mvn test`
