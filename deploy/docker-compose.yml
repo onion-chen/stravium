@@ -96,6 +96,8 @@ services:
       RABBITMQ_PORT: "5672"
       RABBITMQ_USER: ${RABBITMQ_USER:-guest}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-guest}
+      GDAL_HEALTH_URL: http://processor:9090/readyz
+      MAPNIK_HEALTH_URL: http://map-server:8082/readyz
       TOOLBOX_DATA_DIR: /app/data/toolbox
     volumes:
       - toolbox-data:/app/data/toolbox
@@ -116,11 +118,11 @@ services:
       PG_READ_DB: ${DB_NAME:-gis_console}
       PG_READ_USER: ${DB_USER:-postgres}
       PG_READ_PASSWORD: ${DB_PASSWORD:-stravium_demo_change_me}
-      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ENDPOINT: http://rustfs:9000
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin123}
       S3_REGION: us-east-1
-      S3_FORCE_PATH_STYLE: "true"
+      S3_PATH_STYLE: "true"
 
   processor:
     build:

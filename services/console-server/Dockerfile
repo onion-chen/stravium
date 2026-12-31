@@ -7,7 +7,10 @@ COPY src ./src
 RUN mvn -B package -DskipTests
 
 FROM eclipse-temurin:25-jre
-RUN groupadd -r app && useradd -r -g app -m app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r app && useradd -r -g app -m app
 WORKDIR /app
 COPY --from=builder /build/target/*.jar /app/app.jar
 RUN mkdir -p /app/data/storage /app/data/toolbox && chown -R app:app /app
