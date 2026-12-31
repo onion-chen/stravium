@@ -48,6 +48,7 @@ import type {
 } from '@/types/geology'
 import type { WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import { useTheme } from '@/composables/useTheme'
+import { hasModifierKey, isEditableTarget } from '@/utils/shortcuts'
 import { loadCesium, type CesiumModule } from '@/utils/cesiumLoader'
 import { buildTileUrl, copyText, toAbsoluteUrl } from '@/utils/format'
 import { formatServiceVersionLabel } from '@/utils/gisMeta'
@@ -1062,6 +1063,7 @@ function clearHighlight() {
 function applyHighlight(feature: import('@/utils/sceneFeatures').TilesFeatureLike) {
   if (!Cesium) return
   if (highlightedFeature === feature) return
+  window.removeEventListener('keydown', handleCesiumKeydown)
   clearHighlight()
   try {
     const currentColor = (feature as { color?: unknown }).color
@@ -1115,7 +1117,8 @@ function handlePicked(picked: unknown) {
       | undefined
     const wfsLayer = owner?.__gisWfsLayer
     if (Cesium && entity && wfsLayer) {
-      clearHighlight()
+      window.removeEventListener('keydown', handleCesiumKeydown)
+  clearHighlight()
       const rawProps = entity.properties?.getValue?.(Cesium.JulianDate.now())
       const properties =
         rawProps && typeof rawProps === 'object' && !Array.isArray(rawProps)
@@ -1151,7 +1154,8 @@ function handlePicked(picked: unknown) {
       viewer?.scene.requestRender()
       return
     }
-    clearHighlight()
+    window.removeEventListener('keydown', handleCesiumKeydown)
+  clearHighlight()
     closeFeaturePopup()
     viewer?.scene.requestRender()
     return
@@ -1262,6 +1266,7 @@ async function refreshSceneLayers() {
 
   layerLoading.value = true
   loadErrors.value = []
+  window.removeEventListener('keydown', handleCesiumKeydown)
   clearHighlight()
   closeFeaturePopup()
   disposeTilesets()
@@ -2455,6 +2460,7 @@ function tryGravityPickAt(position: import('cesium').Cartesian2): boolean {
     quantity: manifest.quantity,
     unit: manifest.unit,
   }
+  window.removeEventListener('keydown', handleCesiumKeydown)
   clearHighlight()
   closeFeaturePopup()
   viewer?.scene.requestRender()
@@ -2555,6 +2561,7 @@ function applyGeologySceneOverrides(): void {
       globe.translucency.backFaceAlpha = alpha
       // 允许透过地表看到地下地质体 / 钻孔柱（仅地质激活期间关闭，清理时恢复）
       globe.depthTestAgainstTerrain = false
+      depthTestEnabled.value = false
     }
     viewer.scene.screenSpaceCameraController.enableCollisionDetection = false
   } catch {
@@ -3745,6 +3752,7 @@ function tryGeologyPickAt(position: import('cesium').Cartesian2): boolean {
   if (!result.hit) return false
   geologyPick.value = result.hit
   gravityPick.value = null
+  window.removeEventListener('keydown', handleCesiumKeydown)
   clearHighlight()
   closeFeaturePopup()
   viewer?.scene.requestRender()
@@ -4348,8 +4356,44 @@ function handleCopy3dToolResult(item: MapToolResultItem) {
   void copyText(item.copyText, `已复制${item.title}`)
 }
 
+const gravityPanelCollapsed = ref(false)
+const geologyPanelCollapsed = ref(false)
+
+const isSceneFeatureWfs = computed(() =>
+  Boolean(sceneFeatureEntry.value?.protocolLabel?.toUpperCase().includes('WFS')),
+)
+
+function handleCesiumKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (sceneFeatureOpen.value) {
+      closeFeaturePopup()
+      return
+    }
+    if (gravityPick.value) {
+      gravityPick.value = null
+      return
+    }
+    if (geologyPick.value) {
+      geologyPick.value = null
+      return
+    }
+    if (activeProfileData.value) {
+      handleCloseProfile()
+    }
+    return
+  }
+  if (isEditableTarget(event.target) || hasModifierKey(event)) return
+  if (event.key === 'r' || event.key === 'R') {
+    resetCamera()
+  } else if (event.key === ' ' && gravityTimeVarying.value && gravityManifest.value) {
+    event.preventDefault()
+    toggleGravityPlay()
+  }
+}
+
 onMounted(() => {
   void initScene()
+  window.addEventListener('keydown', handleCesiumKeydown)
 })
 
 function getComponentState() {
@@ -4467,6 +4511,7 @@ onBeforeUnmount(() => {
   wfsDataSourceMap.clear()
   loadedWmsCount.value = 0
   loadedWfsCount.value = 0
+  window.removeEventListener('keydown', handleCesiumKeydown)
   clearHighlight()
   removeGeologyDebugHandle()
   teardownGeology()
@@ -4562,7 +4607,7 @@ defineExpose({
       <div class="gis-scene-basemap-switch rounded-md border border-cyan-500/25 bg-[#0b1120]/90 p-0.5 shadow-lg backdrop-blur">
         <NRadioGroup v-model:value="basemapMode" size="small">
           <NRadioButton value="blank">无底图</NRadioButton>
-          <NRadioButton value="osm">OSM</NRadioButton>
+          <NRadioButton value="osm">在线底图</NRadioButton>
         </NRadioGroup>
       </div>
       <NButton
@@ -4579,7 +4624,13 @@ defineExpose({
     <!-- 3D 量测与空间分析工具箱 -->
     <MapToolDock
       mode="3d"
-      :position-class="showGravityUi ? 'top-12 right-[288px]' : 'top-12 right-3'"
+      :position-class="
+        showGravityUi
+          ? gravityPanelCollapsed
+            ? 'top-12 right-[108px]'
+            : 'top-12 right-[288px]'
+          : 'top-12 right-3'
+      "
       :active-tool="activeMapTool"
       :hint="mapToolHint"
       :results="mapToolResults"
@@ -4659,16 +4710,25 @@ defineExpose({
         class="gis-switch-openlayers-btn !h-7 !px-2.5 !text-xs"
         data-cesium-switch-openlayers
         data-switch-openlayers
-        title="切回 OpenLayers 2D 地图"
+        title="切回二维地图"
         @click="emit('switch-open-layers')"
       >
-        切回 OpenLayers
+        切回二维地图
       </button>
     </div>
 
     <!-- 重力数据控制面板 -->
+    <button
+      v-if="showGravityUi && gravityPanelCollapsed"
+      type="button"
+      class="gis-panel-expand-pill absolute right-3 top-12 z-20 inline-flex items-center gap-1.5 rounded-full border border-cyan-500/35 bg-[#0b1120]/90 px-3 py-1.5 text-xs font-medium text-cyan-200 shadow-lg backdrop-blur hover:border-cyan-400"
+      data-gravity-panel-expand
+      @click="gravityPanelCollapsed = false"
+    >
+      重力控制
+    </button>
     <aside
-      v-if="showGravityUi"
+      v-if="showGravityUi && !gravityPanelCollapsed"
       class="gis-gravity-panel absolute right-3 top-12 z-20 flex max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-lg border shadow-xl backdrop-blur"
       :class="{
         'gis-gravity-panel--with-player': gravityTimeVarying,
@@ -4686,18 +4746,27 @@ defineExpose({
             {{ gravityLayerName || gravityManifest?.name || '重力数据' }}
           </div>
         </div>
-        <span
-          v-if="gravityReady"
-          class="gis-gravity-state is-ready mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
-        >READY</span>
-        <span
-          v-else-if="gravityError"
-          class="gis-gravity-state is-error mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
-        >ERROR</span>
-        <span
-          v-else
-          class="gis-gravity-state mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
-        >LOADING</span>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span
+            v-if="gravityReady"
+            class="gis-gravity-state is-ready mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+          >就绪</span>
+          <span
+            v-else-if="gravityError"
+            class="gis-gravity-state is-error mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+          >异常</span>
+          <span
+            v-else
+            class="gis-gravity-state mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+          >加载中</span>
+          <button
+            type="button"
+            class="gis-gravity-close text-[11px]"
+            title="收起重力控制面板"
+            aria-label="收起重力控制面板"
+            @click="gravityPanelCollapsed = true"
+          >收起</button>
+        </div>
       </div>
 
       <!-- 轻量 loading（manifest / 新帧） -->
@@ -4923,8 +4992,17 @@ defineExpose({
     </aside>
 
     <!-- 地质模型控制面板（左侧；重力面板固定在右侧，二者互不遮挡） -->
+    <button
+      v-if="showGeologyUi && geologyPanelCollapsed"
+      type="button"
+      class="gis-panel-expand-pill absolute left-3 top-12 z-20 inline-flex items-center gap-1.5 rounded-full border border-cyan-500/35 bg-[#0b1120]/90 px-3 py-1.5 text-xs font-medium text-cyan-200 shadow-lg backdrop-blur hover:border-cyan-400"
+      data-geology-panel-expand
+      @click="geologyPanelCollapsed = false"
+    >
+      地质控制
+    </button>
     <aside
-      v-if="showGeologyUi"
+      v-if="showGeologyUi && !geologyPanelCollapsed"
       class="gis-geology-panel absolute left-3 top-12 z-20 flex max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-lg border shadow-xl backdrop-blur"
       :class="{
         'gis-geology-panel--with-gravity': showGravityUi,
@@ -4944,18 +5022,27 @@ defineExpose({
             {{ geologyLayerName || geologyManifest?.name || '地质模型' }}
           </div>
         </div>
-        <span
-          v-if="geologyReady"
-          class="gis-geology-state is-ready mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
-        >READY</span>
-        <span
-          v-else-if="geologyError"
-          class="gis-geology-state is-error mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
-        >ERROR</span>
-        <span
-          v-else
-          class="gis-geology-state mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
-        >LOADING</span>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span
+            v-if="geologyReady"
+            class="gis-geology-state is-ready mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+          >就绪</span>
+          <span
+            v-else-if="geologyError"
+            class="gis-geology-state is-error mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+          >异常</span>
+          <span
+            v-else
+            class="gis-geology-state mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono-code text-[9px]"
+          >加载中</span>
+          <button
+            type="button"
+            class="gis-geology-close text-[11px]"
+            title="收起地质控制面板"
+            aria-label="收起地质控制面板"
+            @click="geologyPanelCollapsed = true"
+          >收起</button>
+        </div>
       </div>
 
       <div
@@ -5061,7 +5148,7 @@ defineExpose({
           <!-- Z-Scale 与分层剥离 -->
           <div class="gis-geology-section">
             <div class="gis-geology-section-head">
-              <span>Z-Scale 垂直放大</span>
+              <span>垂向拉伸</span>
               <span class="gis-geology-muted font-mono-code text-[10px]" data-geology-zscale-value>{{ geologyZScale.toFixed(2) }}×</span>
             </div>
             <input
@@ -5071,7 +5158,7 @@ defineExpose({
               :min="GEOLOGY_ZSCALE_MIN"
               :max="GEOLOGY_ZSCALE_MAX"
               step="0.05"
-              aria-label="Z-Scale 垂直放大"
+              aria-label="垂向拉伸"
               :value="geologyZScale"
               @input="onGeologyZScaleInput"
             >
@@ -5637,7 +5724,7 @@ defineExpose({
     >
       <div class="flex items-center gap-2 rounded-md border border-cyan-500/25 bg-[#0b1120]/90 px-3 py-2 text-xs text-cyan-200 shadow-xl">
         <NSpin size="small" />
-        <span>{{ engineLoading ? '正在加载 Cesium 三维引擎…' : '正在加载地形与 3D Tiles…' }}</span>
+        <span>{{ engineLoading ? '正在加载三维地球引擎…' : '正在加载三维场景数据…' }}</span>
       </div>
     </div>
 
@@ -5656,7 +5743,7 @@ defineExpose({
     >
       <div class="gis-feature-popup-header flex items-center justify-between gap-2 border-b border-cyan-500/20 bg-[#111d35] px-3 py-2">
         <span class="truncate font-mono-code text-sm font-semibold text-cyan-200">
-          白模要素属性 · {{ sceneFeatureEntry.layerName }}
+          {{ isSceneFeatureWfs ? '矢量要素属性' : '三维模型属性' }} · {{ sceneFeatureEntry.layerName }}
         </span>
         <NButton
           text
@@ -5675,7 +5762,7 @@ defineExpose({
               <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-code text-xs">
                 <span class="font-medium text-cyan-200">{{ sceneFeatureEntry.layerName }}</span>
                 <span class="text-cyan-300/90">{{ sceneFeatureEntry.protocolLabel }}</span>
-                <span class="text-amber-300/90">白模高亮要素</span>
+                <span class="text-amber-300/90">{{ isSceneFeatureWfs ? '高亮矢量要素' : '高亮模型要素' }}</span>
               </div>
             </div>
             <div class="gis-feature-head-actions flex items-center gap-2">
@@ -5685,7 +5772,7 @@ defineExpose({
               <button
                 type="button"
                 class="gis-copy-btn"
-                title="复制全部命中白模要素属性表（TSV）"
+                title="复制全部命中要素属性表"
                 @click="copySceneTable"
               >复制整表</button>
             </div>
@@ -5763,7 +5850,7 @@ defineExpose({
               @click="sceneFeatureEntry.debugOpen = !sceneFeatureEntry.debugOpen"
             >
               <span class="gis-debug-caret">{{ sceneFeatureEntry.debugOpen ? '▾' : '▸' }}</span>
-              查看原始 JSON / 模型服务 URL
+              查看调试详情
             </button>
             <div v-if="sceneFeatureEntry.debugOpen" class="gis-feature-debug-body mt-2">
               <div class="mb-2 flex items-center justify-between gap-2">

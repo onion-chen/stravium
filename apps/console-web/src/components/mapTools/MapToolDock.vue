@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   NButton,
   NIcon,
@@ -114,8 +114,26 @@ function handleToolClick(id: MapToolId) {
     emit('cancel-tool')
   } else {
     emit('select-tool', id)
+    // Auto-collapse drawer for canvas-drawing tools so the panel doesn't block clicks.
+    if (id !== 'shadow' && id !== 'flood') {
+      expanded.value = false
+    }
   }
 }
+
+function handleDockKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value && !props.activeTool) {
+    expanded.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleDockKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleDockKeydown)
+})
 
 function toggleDetail(id: string) {
   const next = new Set(expandedResultIds.value)
@@ -293,7 +311,7 @@ function toggleFloodPlay() {
         <!-- 深度检测开关（仅 3D） -->
         <section v-if="mode === '3d'" class="gis-tool-param rounded border px-2.5 py-2">
           <div class="flex items-center justify-between gap-2 text-[11px]">
-            <span class="font-medium">深度检测</span>
+            <span class="font-medium">地形遮挡检测</span>
             <NSwitch
               size="small"
               :value="depthTestEnabled"

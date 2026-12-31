@@ -17,6 +17,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { BboxTuple } from '@/types/domain'
 import type { WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import { useTheme } from '@/composables/useTheme'
+import { hasModifierKey, isEditableTarget } from '@/utils/shortcuts'
 import type {
   GeologyBoreholeStratum,
   GeologyBoreholesData,
@@ -1046,7 +1047,16 @@ function computeGeometryBox(): THREE.Box3 | null {
   return has ? box : null
 }
 
-function frameCamera(box: THREE.Box3): void {
+const panelCollapsed = ref(false)
+type GeologyCameraPreset = 'iso' | 'front' | 'top' | 'side'
+const GEOLOGY_CAMERA_PRESETS: Record<GeologyCameraPreset, THREE.Vector3> = {
+  iso: CAMERA_DIRECTION.clone(),
+  front: new THREE.Vector3(0, 0, 1),
+  top: new THREE.Vector3(0, 1, 0.001).normalize(),
+  side: new THREE.Vector3(1, 0, 0),
+}
+
+function frameCamera(box: THREE.Box3, direction: THREE.Vector3 = GEOLOGY_CAMERA_PRESETS.iso): void {
   if (!camera || !controls || box.isEmpty()) return
   const center = box.getCenter(new THREE.Vector3())
   const size = box.getSize(new THREE.Vector3())
@@ -1057,7 +1067,7 @@ function frameCamera(box: THREE.Box3): void {
   controls.enableDamping = dampingWasEnabled
 
   const fit = computeCameraFit(radius, camera.aspect > 0 ? camera.aspect : 1, camera.fov, 1.35)
-  camera.position.copy(center).addScaledVector(CAMERA_DIRECTION, fit.distance)
+  camera.position.copy(center).addScaledVector(direction, fit.distance)
   camera.near = fit.near
   camera.far = fit.far
   camera.updateProjectionMatrix()
@@ -1070,11 +1080,12 @@ function frameCamera(box: THREE.Box3): void {
 
 function resetView(): void {
   if (!camera || !controls) return
+  if (autoRotate.value) toggleAutoRotate()
   userMovedCamera = false
   const box = computeGeometryBox() ?? manifestFitBox(manifest.value)
   if (box && !box.isEmpty()) {
     currentFitBox = box.clone()
-    frameCamera(box)
+    frameCamera(box, GEOLOGY_CAMERA_PRESETS.iso)
     return
   }
   controls.enableDamping = false
@@ -1087,6 +1098,16 @@ function resetView(): void {
   controls.target.set(0, 0, 0)
   controls.update()
   renderNow()
+}
+
+function setCameraPreset(preset: GeologyCameraPreset): void {
+  if (!camera || !controls) return
+  if (autoRotate.value) toggleAutoRotate()
+  userMovedCamera = false
+  const box = computeGeometryBox() ?? manifestFitBox(manifest.value)
+  if (!box || box.isEmpty()) return
+  currentFitBox = box.clone()
+  frameCamera(box, GEOLOGY_CAMERA_PRESETS[preset])
 }
 
 function finalizeGeometryView(): void {
@@ -2744,13 +2765,26 @@ watch(isLight, () => {
   applyTheme()
 })
 
+function handleGeologyKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    if (pick.value) closePick()
+    return
+  }
+  if (isEditableTarget(event.target) || hasModifierKey(event)) return
+  if (event.key === 'r' || event.key === 'R') {
+    resetView()
+  }
+}
+
 onMounted(() => {
   mounted = true
+  window.addEventListener('keydown', handleGeologyKeydown)
   installDebugHandle()
   if (hasGeologyLayers.value) void startLoad()
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleGeologyKeydown)
   unmounted = true
   mounted = false
   loadSeq += 1
@@ -2771,7 +2805,7 @@ defineExpose({
   <section
     ref="shellRef"
     class="gis-geology-shell"
-    :class="{ 'is-light': isLight }"
+    :class="{ 'is-light': isLight, 'is-panel-collapsed': panelCollapsed }"
     data-geology-workbench
     data-three-geology-root
     data-geology-engine="three"
@@ -2816,7 +2850,7 @@ defineExpose({
       </div>
       <h3 class="g3-empty-title">暂无可预览的地质模型</h3>
       <p class="g3-empty-desc">
-        当前没有可见的 <code>geology_model</code> 图层。请先在图层面板中勾选地质模型图层，再查看地层与钻孔的三维预览。
+        当前没有可见的地质模型图层。请先在图层面板中勾选地质模型图层，再查看地层与钻孔的三维预览。
       </p>
       <div v-if="showSwitchOpenLayers" class="g3-empty-actions">
         <button
@@ -2824,10 +2858,10 @@ defineExpose({
           class="gis-geology-action-btn"
           data-geology-switch-openlayers
           data-switch-openlayers
-          title="切回 OpenLayers 2D 地图"
+          title="切回二维地图"
           @click="emit('switch-open-layers')"
         >
-          切回 OpenLayers
+          切回二维地图
         </button>
       </div>
       <div class="g3-empty-hint">地层 GLB · 3D 钻孔柱 · 方案 / 纯色切换 · 贴图失败自动降级</div>
@@ -2836,7 +2870,7 @@ defineExpose({
     <template v-else>
       <div ref="stageRef" class="gis-geology-stage" data-geology-stage>
         <!-- WebGL 画布：Three 渲染器挂载于此 -->
-        <div ref="viewportRef" class="gis-geology-viewport" data-geology-viewport />
+        <div ref="viewportRef" class="gis-geology-viewport" data-geology-viewport @dblclick="resetView" />
 
         <!-- 左上：图层标识 / 多图层切换 / 统计 -->
         <div class="gis-geology-topbar">
@@ -2852,9 +2886,7 @@ defineExpose({
                 {{ activeLayerName || '地质模型预览' }}
               </span>
               <span class="brand-sub">
-                <span class="brand-engine">THREE.JS</span>
-                <span class="brand-sep" aria-hidden="true">/</span>
-                <span class="brand-kind">GEOLOGY</span>
+                <span class="brand-engine">三维地质</span>
                 <template v-if="error">
                   <span class="brand-sep" aria-hidden="true">/</span>
                   <span class="brand-state brand-state--err"><i class="brand-dot" aria-hidden="true" />加载失败</span>
@@ -3222,6 +3254,10 @@ defineExpose({
               </svg>
               <span>重置视角</span>
             </button>
+            <button type="button" class="g3-tool-btn" @click="setCameraPreset('iso')">等轴</button>
+            <button type="button" class="g3-tool-btn" @click="setCameraPreset('front')">正面</button>
+            <button type="button" class="g3-tool-btn" @click="setCameraPreset('top')">俯视</button>
+            <button type="button" class="g3-tool-btn" @click="setCameraPreset('side')">侧面</button>
             <button
               type="button"
               class="g3-tool-btn"
@@ -3299,25 +3335,43 @@ defineExpose({
       </div>
 
       <!-- 右侧（窄屏为下方）样式 / 地层控制面板 -->
+      <button
+        v-if="!error && panelCollapsed"
+        type="button"
+        class="g3-panel-expand-pill"
+        data-geology-panel-expand
+        @click="panelCollapsed = false"
+      >
+        地层与显示
+      </button>
       <aside
-        v-if="!error"
+        v-if="!error && !panelCollapsed"
         class="gis-geology-panel"
         data-geology-controls
         aria-label="地质模型样式与地层控制"
       >
         <header class="g3-panel-head">
           <div class="g3-panel-heading">
-            <span class="g3-panel-eyebrow">GEOLOGY WORKBENCH</span>
+            <span class="g3-panel-eyebrow">地质工作台</span>
             <span class="g3-panel-title">地层与显示</span>
           </div>
-          <span class="g3-panel-count" data-geology-panel-count>{{ loadedStrata }}/{{ strataCount }} 层</span>
+          <div class="g3-panel-head-right">
+            <span class="g3-panel-count" data-geology-panel-count>{{ loadedStrata }}/{{ strataCount }} 层</span>
+            <button
+              type="button"
+              class="g3-panel-collapse-btn"
+              title="收起面板"
+              aria-label="收起地层与显示面板"
+              @click="panelCollapsed = true"
+            >收起</button>
+          </div>
         </header>
 
         <div class="g3-panel-body">
           <section class="g3-section">
             <div class="g3-section-head">
               <span class="g3-section-title">显示模式</span>
-              <span class="g3-section-hint">切换不重载 GLB</span>
+              <span class="g3-section-hint">实时切换，无需重新加载</span>
             </div>
             <div class="g3-mode-switch" role="group" aria-label="显示模式">
               <button
@@ -3334,7 +3388,6 @@ defineExpose({
                   <path d="M4.3 7.6 12 11.8l7.7-4.2M12 11.8v8.8" opacity=".6" />
                 </svg>
                 <span class="g3-mode-cn">跟随方案</span>
-                <span class="g3-mode-code">scheme</span>
               </button>
               <button
                 type="button"
@@ -3350,7 +3403,6 @@ defineExpose({
                   <path d="M8.2 12h7.6" opacity=".65" />
                 </svg>
                 <span class="g3-mode-cn">强制纯色</span>
-                <span class="g3-mode-code">solid</span>
               </button>
             </div>
             <p class="g3-mode-note">{{ modeNote }}</p>
@@ -3441,7 +3493,7 @@ defineExpose({
 
           <section class="g3-section">
             <div class="g3-section-head">
-              <span class="g3-section-title">Z-Scale 垂向夸张</span>
+              <span class="g3-section-title">垂向拉伸</span>
               <span class="g3-value" data-geology-zscale-value>{{ zScale.toFixed(2) }}×</span>
             </div>
             <input
@@ -3452,7 +3504,7 @@ defineExpose({
               step="0.1"
               :value="zScale"
               data-geology-zscale
-              aria-label="Z-Scale 垂向夸张"
+              aria-label="垂向拉伸"
               @input="onZScaleInput"
               @change="onZScaleInput"
             />
@@ -3522,19 +3574,19 @@ defineExpose({
                     >
                       {{ rowStatusLabel(row) }}
                     </span>
-                    <button
-                      v-if="rows.length > 1"
-                      type="button"
-                      class="g3-solo-btn"
-                      :class="{ 'is-active': isStratumSolo(row.order) }"
-                      :data-geology-stratum-solo="row.code"
-                      :title="isStratumSolo(row.order) ? '恢复显示全部地层' : '仅显示此地层'"
-                      :aria-pressed="isStratumSolo(row.order) ? 'true' : 'false'"
-                      @click.stop.prevent="toggleStratumSolo(row.order)"
-                    >
-                      独显
-                    </button>
                   </label>
+                  <button
+                    v-if="rows.length > 1"
+                    type="button"
+                    class="g3-solo-btn"
+                    :class="{ 'is-active': isStratumSolo(row.order) }"
+                    :data-geology-stratum-solo="row.code"
+                    :title="isStratumSolo(row.order) ? '恢复显示全部地层' : '仅显示此地层'"
+                    :aria-pressed="isStratumSolo(row.order) ? 'true' : 'false'"
+                    @click="toggleStratumSolo(row.order)"
+                  >
+                    独显
+                  </button>
                 </div>
                 <div class="g3-stratum-meta">
                   <span class="g3-stratum-meta-item">填充 <b>{{ geologyFillModeLabel(row.fillMode) }}</b></span>
@@ -3587,7 +3639,7 @@ defineExpose({
             </div>
             <p class="g3-range-desc">
               <template v-if="boreholesState === 'ready'">
-                已加载 {{ boreholeCount }} 个钻孔、{{ boreholeSegmentsCount }} 段分层；<code>depthTest=false</code>
+                已加载 {{ boreholeCount }} 个钻孔、{{ boreholeSegmentsCount }} 段分层；透视显示（不被地层遮挡）
                 透视显示，随地层显隐 / 透明度 / Z-Scale 联动，不参与分层剥离。
               </template>
               <template v-else-if="boreholesState === 'loading'">正在加载钻孔数据…</template>
@@ -4694,16 +4746,68 @@ defineExpose({
 }
 
 .g3-stratum-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
 .g3-stratum-check {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 7px;
   min-width: 0;
   margin: 0;
   cursor: pointer;
+}
+
+.g3-panel-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.g3-panel-collapse-btn {
+  padding: 2px 6px;
+  border: 1px solid var(--g3-border-soft);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--g3-text-dim);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.g3-panel-collapse-btn:hover {
+  color: var(--g3-text);
+  border-color: var(--g3-border-strong);
+}
+
+.g3-panel-expand-pill {
+  position: absolute;
+  top: 64px;
+  right: 12px;
+  z-index: 32;
+  padding: 6px 12px;
+  border: 1px solid var(--g3-border);
+  border-radius: 999px;
+  background: var(--g3-panel);
+  color: var(--g3-text);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--g3-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+}
+
+.gis-geology-shell.is-panel-collapsed .gis-geology-toolbar {
+  max-width: calc(100% - 24px);
+}
+
+.gis-geology-shell.is-panel-collapsed .gis-geology-pick {
+  width: min(420px, calc(100% - 24px));
 }
 
 .g3-check-input {

@@ -25,6 +25,7 @@ import type { AreaUnit, DistanceUnit, MapToolId, MapToolResultItem } from '@/typ
 import MapToolDock from '@/components/mapTools/MapToolDock.vue'
 import { OlMeasureEngine, type OlMeasureToolId } from '@/utils/mapTools/olMeasureEngine'
 import { useTheme } from '@/composables/useTheme'
+import { hasModifierKey, isEditableTarget } from '@/utils/shortcuts'
 import { message } from '@/utils/discrete'
 import { buildTileUrl, buildWmsEndpointBase, copyText } from '@/utils/format'
 import { hasGisStylePayload, resolveGisStyleConfig, type ResolvedGisStyleConfig } from '@/utils/gisStyle'
@@ -1136,7 +1137,7 @@ async function queryFeatureInfo(coordinate: number[]) {
         return {
           ...base,
           rawContent: '',
-          content: `无法连接 OGC 查询服务（${
+          content: `无法连接要素查询服务（${
             err instanceof Error && err.message ? err.message : '网络异常'
           }）。请稍后重试，或检查数据服务是否可用。`,
           features: [] as FeatureInfoFeatureView[],
@@ -1365,11 +1366,24 @@ function refreshThemeVisuals() {
   map?.render()
 }
 
+function handleWorkbenchKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (featureInfoOpen.value) featureInfoOpen.value = false
+    return
+  }
+  if (isEditableTarget(event.target) || hasModifierKey(event)) return
+  if (event.key === 'r' || event.key === 'R') {
+    fitAllLayers()
+  }
+}
+
 onMounted(() => {
   createMapInstance()
+  window.addEventListener('keydown', handleWorkbenchKeydown)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleWorkbenchKeydown)
   destroyMap()
 })
 
@@ -1470,7 +1484,7 @@ defineExpose({
         <NRadioGroup v-model:value="basemapMode" size="small">
           <NRadioButton value="blank">网格底图</NRadioButton>
           <NRadioButton v-if="customBasemapUrl" value="custom">自定义底图</NRadioButton>
-          <NRadioButton value="osm">OSM</NRadioButton>
+          <NRadioButton value="osm">在线底图</NRadioButton>
         </NRadioGroup>
       </div>
       <NButton
@@ -1565,7 +1579,7 @@ defineExpose({
                 <button
                   type="button"
                   class="gis-copy-btn"
-                  title="复制全部命中要素属性表（TSV）"
+                  title="复制全部命中要素属性表"
                   @click="copyFeatureTable(entry)"
                 >复制整表</button>
               </div>
@@ -1660,7 +1674,7 @@ defineExpose({
                 @click="entry.debugOpen = !entry.debugOpen"
               >
                 <span class="gis-debug-caret">{{ entry.debugOpen ? '▾' : '▸' }}</span>
-                查看原始 JSON / 请求 URL
+                查看调试详情
               </button>
               <div v-if="entry.debugOpen" class="gis-feature-debug-body">
                 <div class="flex items-center justify-between gap-2">
@@ -1693,9 +1707,9 @@ defineExpose({
       class="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 max-w-[calc(100%-260px)] truncate rounded bg-[#0b1120]/90 px-2 sm:px-2.5 py-1 text-[10px] sm:text-[11px] font-mono-code text-cyan-300 shadow-lg border border-cyan-500/25"
     >
       <template v-if="cursorCoord">
-        <span class="hidden sm:inline">WGS84 // </span>{{ cursorCoord.lng.toFixed(5) }}, {{ cursorCoord.lat.toFixed(5) }}
+        <span class="hidden sm:inline">经纬度 </span>{{ cursorCoord.lng.toFixed(5) }}, {{ cursorCoord.lat.toFixed(5) }}
       </template>
-      <template v-else><span class="hidden sm:inline">WGS84 // </span>--.-----, --.-----</template>
+      <template v-else><span class="hidden sm:inline">经纬度 </span>--.-----, --.-----</template>
     </div>
   </div>
 </template>

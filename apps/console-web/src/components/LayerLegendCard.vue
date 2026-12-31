@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import { ChevronDownOutline, ListOutline } from '@vicons/ionicons5'
 import { getLayerLegend } from '@/api/layers'
@@ -15,6 +15,20 @@ const props = defineProps<{
 const expanded = ref(false)
 const cache = reactive<Record<string, GisLayerLegendView | null>>({})
 let requestToken = 0
+
+function handleLegendKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value) {
+    expanded.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleLegendKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleLegendKeydown)
+})
 
 const candidateLayers = computed(() =>
   props.layers.filter(

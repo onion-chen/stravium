@@ -17,6 +17,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { BboxTuple } from '@/types/domain'
 import type { WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import { useTheme } from '@/composables/useTheme'
+import { hasModifierKey, isEditableTarget } from '@/utils/shortcuts'
 import { toAbsoluteUrl } from '@/utils/format'
 import {
   THREE_MODEL_FORMATS_LABEL,
@@ -111,10 +112,18 @@ const THEME_LIGHT: ThreeThemePalette = {
   exposure: 1.05,
 }
 
+const statsCollapsed = ref(false)
 const CAMERA_DIRECTION = new THREE.Vector3(0.95, 0.72, 1.25).normalize()
+type ThreeCameraPreset = 'iso' | 'front' | 'top' | 'side'
+const CAMERA_PRESETS: Record<ThreeCameraPreset, THREE.Vector3> = {
+  iso: CAMERA_DIRECTION.clone(),
+  front: new THREE.Vector3(0, 0, 1),
+  top: new THREE.Vector3(0, 1, 0.001).normalize(),
+  side: new THREE.Vector3(1, 0, 0),
+}
 const GRID_DIVISIONS = 20
 const ANIMATION_AUTO_ROTATE_SPEED = 1.8
-const WEBGL_ERROR_MESSAGE = '当前浏览器环境无法初始化 WebGL 渲染上下文，请检查浏览器图形加速设置后重试。'
+const WEBGL_ERROR_MESSAGE = '当前浏览器不支持三维图形渲染（WebGL 不可用），请检查浏览器图形加速设置后重试。'
 const DURATION_TEXT = (seconds: number): string => {
   const value = Number.isFinite(seconds) && seconds > 0 ? seconds : 0
   return `${value >= 10 ? value.toFixed(1) : value.toFixed(2)}s`
@@ -382,9 +391,17 @@ function bindViewportIsolation(host: HTMLElement, orbit: OrbitControls): void {
     host.addEventListener('pointerup', finishPointer, { signal })
     host.addEventListener('pointercancel', finishPointer, { signal })
   }
-  for (const name of ['click', 'dblclick'] as const) {
+  for (const name of ['click'] as const) {
     host.addEventListener(name, stop, { signal })
   }
+  host.addEventListener(
+    'dblclick',
+    (event: Event) => {
+      event.stopPropagation()
+      if (ready.value) resetView()
+    },
+    { signal },
+  )
   for (const name of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const) {
     host.addEventListener(name, stop, { signal, passive: true })
   }
@@ -612,10 +629,8 @@ function stopLoop(): void {
 
 /* ---------------- 相机适配 ---------------- */
 
-function frameCamera(): void {
+function frameCamera(direction: THREE.Vector3 = CAMERA_PRESETS.iso): void {
   if (!camera || !controls || !currentBounds) return
-  // 先清空拖拽遗留的阻尼/惯性（enableDamping=false 时 update 会归零 sphericalDelta/panOffset），
-  // 再设置适配机位，保证“重置视角”严格回到初始构图。
   const dampingWasEnabled = controls.enableDamping
   controls.enableDamping = false
   controls.update()
@@ -623,7 +638,7 @@ function frameCamera(): void {
 
   const aspect = camera.aspect > 0 ? camera.aspect : 1
   const fit = computeCameraFit(currentBounds.radius, aspect, camera.fov)
-  camera.position.copy(CAMERA_DIRECTION).multiplyScalar(fit.distance)
+  camera.position.copy(direction).multiplyScalar(fit.distance)
   camera.near = fit.near
   camera.far = fit.far
   camera.updateProjectionMatrix()
@@ -634,10 +649,17 @@ function frameCamera(): void {
   renderNow()
 }
 
-/** 重置视角：重新按当前模型包围盒适配相机；不改变线框/网格/动画等开关 */
+/** 重置视角：重新按当前模型包围盒适配相机，并暂停自动旋转 */
 function resetView(): void {
   if (!currentBounds) return
-  frameCamera()
+  if (autoRotate.value) toggleAutoRotate()
+  frameCamera(CAMERA_PRESETS.iso)
+}
+
+function setCameraPreset(preset: ThreeCameraPreset): void {
+  if (!currentBounds) return
+  if (autoRotate.value) toggleAutoRotate()
+  frameCamera(CAMERA_PRESETS[preset])
 }
 
 /* ---------------- 动画 ---------------- */
@@ -872,7 +894,7 @@ async function startLoad(): Promise<void> {
   const rawUrl = activeLayerUrl.value
   if (!rawUrl) {
     errorCode.value = 'empty-url'
-    error.value = `当前图层「${layerName}」未配置模型服务地址（serviceUrl 为空），无法加载模型。`
+    error.value = `当前图层「${layerName}」未配置模型地址，无法加载模型。`
     return
   }
   if (!detectModelFormat(rawUrl)) {
@@ -1019,8 +1041,28 @@ function teardownScene(): void {
   modelRoot = null
 }
 
+function handleThreeKeydown(event: KeyboardEvent): void {
+  if (!hasModelLayers.value || error.value) return
+  if (isEditableTarget(event.target) || hasModifierKey(event)) return
+  const key = event.key.toLowerCase()
+  if (key === 'r') {
+    resetView()
+  } else if (event.key === ' ') {
+    event.preventDefault()
+    if (animationNames.value.length > 0) toggleAnimation()
+    else toggleAutoRotate()
+  } else if (key === 'w') {
+    toggleWireframe()
+  } else if (key === 'g') {
+    toggleGrid()
+  } else if (key === 'a') {
+    toggleAxes()
+  }
+}
+
 onMounted(() => {
   sceneMounted = true
+  window.addEventListener('keydown', handleThreeKeydown)
   if (modelLayers.value.length === 0) return
   initScene()
   if (sceneReady) {
@@ -1032,6 +1074,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleThreeKeydown)
   unmounted = true
   sceneMounted = false
   loadSeq += 1
@@ -1178,8 +1221,17 @@ defineExpose({
 
     <!-- 右上：模型统计 HUD -->
     <div class="gis-three-topright">
+      <button
+        v-if="hasModelLayers && !error && statsCollapsed"
+        type="button"
+        class="tool-btn stats-expand-pill"
+        data-three-stats-expand
+        @click="statsCollapsed = false"
+      >
+        模型统计
+      </button>
       <div
-        v-if="hasModelLayers && !error"
+        v-if="hasModelLayers && !error && !statsCollapsed"
         class="gis-three-stats"
         data-three-stats
         role="group"
@@ -1190,19 +1242,26 @@ defineExpose({
           <span v-if="loading" class="stats-status">解析中…</span>
           <span v-else-if="ready" class="stats-status stats-status--ok">已就绪</span>
           <span v-else class="stats-status stats-status--idle">未加载</span>
+          <button
+            type="button"
+            class="stats-collapse-btn"
+            title="收起统计卡片"
+            aria-label="收起统计卡片"
+            @click="statsCollapsed = true"
+          >收起</button>
         </div>
         <div class="stats-grid">
           <div class="stat-cell">
             <span class="stat-label">顶点</span>
-            <span class="stat-value" data-three-stats-vertices :data-value="stats.vertices">{{ stats.vertices }}</span>
+            <span class="stat-value" data-three-stats-vertices :data-value="stats.vertices">{{ stats.vertices.toLocaleString() }}</span>
           </div>
           <div class="stat-cell">
             <span class="stat-label">三角面</span>
-            <span class="stat-value" data-three-stats-triangles :data-value="stats.triangles">{{ stats.triangles }}</span>
+            <span class="stat-value" data-three-stats-triangles :data-value="stats.triangles">{{ stats.triangles.toLocaleString() }}</span>
           </div>
           <div class="stat-cell">
             <span class="stat-label">网格</span>
-            <span class="stat-value" data-three-stats-meshes :data-value="stats.meshCount">{{ stats.meshCount }}</span>
+            <span class="stat-value" data-three-stats-meshes :data-value="stats.meshCount">{{ stats.meshCount.toLocaleString() }}</span>
           </div>
           <div class="stat-cell">
             <span class="stat-label">动画</span>
@@ -1252,10 +1311,10 @@ defineExpose({
             class="gis-switch-openlayers-btn"
             data-three-switch-openlayers
             data-switch-openlayers
-            title="切回 OpenLayers 2D 地图"
+            title="切回二维地图"
             @click="emit('switch-open-layers')"
           >
-            切回 OpenLayers
+            切回二维地图
           </button>
         </div>
       </template>
@@ -1301,7 +1360,7 @@ defineExpose({
         </button>
       </div>
       <div class="state-hint">
-        支持 {{ formatsLabel }}；失败时请检查模型地址、跨域配置与文件完整性。
+        支持 {{ formatsLabel }}；加载失败时请检查模型文件是否完整或网络是否正常。
       </div>
     </div>
 
@@ -1407,6 +1466,15 @@ defineExpose({
           </svg>
           <span class="tool-label">坐标轴</span>
         </button>
+      </div>
+
+      <span class="tool-divider" aria-hidden="true" />
+
+      <div class="tool-group" role="group" aria-label="常用视角">
+        <button type="button" class="tool-btn" :disabled="!ready" @click="setCameraPreset('iso')">等轴</button>
+        <button type="button" class="tool-btn" :disabled="!ready" @click="setCameraPreset('front')">正面</button>
+        <button type="button" class="tool-btn" :disabled="!ready" @click="setCameraPreset('top')">俯视</button>
+        <button type="button" class="tool-btn" :disabled="!ready" @click="setCameraPreset('side')">侧面</button>
       </div>
 
       <span v-if="animationNames.length > 0" class="tool-divider" aria-hidden="true" />
@@ -1573,6 +1641,32 @@ defineExpose({
   max-width: 100%;
   padding: 8px 12px 8px 9px;
   border-radius: 11px;
+  border: 1px solid var(--t3-border);
+  background: var(--t3-panel);
+  box-shadow: var(--t3-shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: auto;
+}
+
+.stats-collapse-btn {
+  margin-left: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--t3-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--t3-text-faint);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.stats-collapse-btn:hover {
+  color: var(--t3-text);
+  border-color: var(--t3-border-strong);
+}
+
+.stats-expand-pill {
+  pointer-events: auto;
   border: 1px solid var(--t3-border);
   background: var(--t3-panel);
   box-shadow: var(--t3-shadow);

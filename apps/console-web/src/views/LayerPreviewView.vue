@@ -64,6 +64,7 @@ import {
   previewEngineLabel,
   recommendedEngineForLayers,
 } from '@/utils/previewEngine'
+import { hasModifierKey, isEditableTarget } from '@/utils/shortcuts'
 
 const CesiumWorkbench = defineAsyncComponent(() => import('@/components/CesiumWorkbench.vue'))
 const GeologyThreeWorkbench = defineAsyncComponent(
@@ -136,6 +137,7 @@ const sidebarWidth = ref(readStoredSidebarWidth())
 const sidebarResizing = ref(false)
 const collapseButtonRef = ref<HTMLButtonElement | null>(null)
 const expandPillRef = ref<HTMLButtonElement | null>(null)
+const searchInputRef = ref<{ focus?: () => void } | null>(null)
 
 // ---------------------------------------------------------------------------
 // 三引擎独立叠加栈 / 显隐 / 透明度
@@ -300,7 +302,7 @@ function canLocateLayer(layer: GisLayerPreview): boolean {
 
 function locateTitle(layer: GisLayerPreview): string {
   if (activeEngine.value === 'three') {
-    return 'Three.js 模式按模型包围盒自动居中，不支持地理坐标定位'
+    return '三维模型会自动居中展示，无需按地图坐标定位'
   }
   if (!layerBbox(layer)) return '该图层缺少范围信息，无法定位'
   return '定位到图层范围'
@@ -1044,12 +1046,35 @@ watch(layerQueryToken, (token) => {
   void applyLayerQuerySelection(token)
 })
 
+function handlePreviewKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (moreOpenLayerId.value !== null) {
+      moreOpenLayerId.value = null
+    }
+    return
+  }
+  if (isEditableTarget(event.target) || hasModifierKey(event)) return
+  if (event.key === '[') {
+    if (sidebarCollapsed.value) expandSidebar()
+    else collapseSidebar()
+  } else if (event.key === '/') {
+    event.preventDefault()
+    if (sidebarCollapsed.value) expandSidebar()
+    activeTab.value = 'catalog'
+    void nextTick(() => {
+      searchInputRef.value?.focus?.()
+    })
+  }
+}
+
 onMounted(() => {
   void loadLayers()
   void loadFolderTree()
+  window.addEventListener('keydown', handlePreviewKeydown)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handlePreviewKeydown)
   stopSidebarResize()
   locateToken += 1
   queryApplySeq += 1
@@ -1127,6 +1152,7 @@ onBeforeUnmount(() => {
         >
           <div class="catalog-top">
             <NInput
+              ref="searchInputRef"
               v-model:value="searchQuery"
               size="small"
               clearable
@@ -1595,6 +1621,9 @@ onBeforeUnmount(() => {
                           aria-hidden="true"
                         />
                         <span class="stack-row__name" :title="layer.name">{{ layer.name }}</span>
+                        <span class="stack-row__opacity-badge" aria-hidden="true">
+                          {{ Math.round(opacityOf(layer.id) * 100) }}% {{ isOpacityOpen(layer.id) ? '▾' : '▸' }}
+                        </span>
                       </button>
                       <span class="stack-row__actions">
                         <button
@@ -2774,6 +2803,18 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.stack-row__opacity-badge {
+  flex: none;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--pv-text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
 }
 
 .stack-row.is-hidden .stack-row__name {
