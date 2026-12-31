@@ -1,11 +1,11 @@
-# GIS 地理信息管理平台（gis-platform）
+# GIS 地理信息管理平台（stravium）
 
 本仓库为 GIS 地理信息管理平台统一 Monorepo，**物理合仓、逻辑与部署仍严格保持四服务解耦**。
 
 ## 目录结构
 
 ```text
-gis-platform/
+stravium/
 ├── AGENTS.md                 # 全平台总控规范 + Skill 路由表
 ├── docs/                     # 全平台唯一文档真源（架构契约、GLOSSARY、ADR、TASKS）
 ├── deploy/                   # 本机前置基础设施编排（PostGIS / RustFS / Redis / RabbitMQ）

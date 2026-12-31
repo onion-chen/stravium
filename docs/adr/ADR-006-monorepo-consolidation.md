@@ -6,7 +6,7 @@
 原 4 个独立仓库合计仅 601 个受控文件、137+ 次提交，全部托管在本机 Gitea 且无复杂 CI 绑定。物理拆仓导致契约文档四份重复、资产口径漂移、跨仓联动靠复制粘贴 `TASKS.md` 传话。
 
 ## 决策
-保留四仓完整 Git 历史合并为 `gis-platform` Monorepo（SHA-1 格式兼容本机 Gitea）：`apps/console-web` 与 `services/{console-server,map-server,processor}`；文档统一收口于根 `docs/`，规则收口为「1 份根 `AGENTS.md` + 4 份极简子 `AGENTS.md`」。原 4 个独立仓库保留归档只读。
+保留四仓完整 Git 历史合并为 `stravium` Monorepo（SHA-1 格式兼容本机 Gitea）：`apps/console-web` 与 `services/{console-server,map-server,processor}`；文档统一收口于根 `docs/`，规则收口为「1 份根 `AGENTS.md` + 4 份极简子 `AGENTS.md`」。原 4 个独立仓库保留归档只读。
 
 ## 备选方案
 - **继续四仓 + 自动同步脚本**：维护成本高于收益，已否决。

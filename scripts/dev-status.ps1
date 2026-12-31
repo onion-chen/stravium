@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  检查 gis-platform 本机前置容器与四个业务服务的运行状态（只读探活）。
+  检查 stravium 本机前置容器与四个业务服务的运行状态（只读探活）。
 #>
 
 function Test-TcpPort {
