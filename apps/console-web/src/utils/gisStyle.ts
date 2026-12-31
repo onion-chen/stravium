@@ -1,11 +1,16 @@
 import type {
   AssetCategory,
+  FillPattern,
   GisCategorizedItem,
   GisGraduatedBreak,
+  GisRasterColorizer,
   GisStyleConfig,
+  GisStyleRule,
   GisSymbolOverride,
   LineDashStyle,
   PointMarkerShape,
+  RasterColorizerMode,
+  RuleFilterOperator,
   StyleRenderMode,
 } from '@/types/domain'
 
@@ -16,6 +21,33 @@ export const STYLE_RENDER_MODE_OPTIONS: Array<{ label: string; value: StyleRende
   { label: '单一符号', value: 'single' },
   { label: '分类渲染', value: 'categorized' },
   { label: '分级渲染', value: 'graduated' },
+  { label: '规则渲染', value: 'rule_based' },
+]
+
+export const FILL_PATTERN_OPTIONS: Array<{ label: string; value: FillPattern }> = [
+  { label: '纯色填充', value: 'solid' },
+  { label: '正斜线', value: 'hatch_45' },
+  { label: '反斜线', value: 'hatch_135' },
+  { label: '交叉网格', value: 'crosshatch' },
+  { label: '横线', value: 'horizontal' },
+  { label: '竖线', value: 'vertical' },
+  { label: '点阵', value: 'dots' },
+]
+
+export const RULE_FILTER_OPERATOR_OPTIONS: Array<{ label: string; value: RuleFilterOperator }> = [
+  { label: '等于', value: 'eq' },
+  { label: '不等于', value: 'ne' },
+  { label: '大于', value: 'gt' },
+  { label: '大于等于', value: 'gte' },
+  { label: '小于', value: 'lt' },
+  { label: '小于等于', value: 'lte' },
+  { label: '包含于', value: 'in' },
+]
+
+export const RASTER_COLORIZER_MODE_OPTIONS: Array<{ label: string; value: RasterColorizerMode }> = [
+  { label: '线性渐变', value: 'linear' },
+  { label: '离散分级', value: 'discrete' },
+  { label: '精确匹配', value: 'exact' },
 ]
 
 export const POINT_SHAPE_OPTIONS: Array<{ label: string; value: PointMarkerShape }> = [
@@ -207,6 +239,8 @@ export interface ResolvedPointStyle {
   strokeWidth: number
   strokeOpacity: number
   allowOverlap: boolean
+  rotation: number
+  rotationField: string
 }
 
 export interface ResolvedLineStyle {
@@ -228,6 +262,10 @@ export interface ResolvedPolygonStyle {
   strokeWidth: number
   strokeOpacity: number
   strokeDashStyle: LineDashStyle
+  fillPattern: FillPattern
+  patternColor: string
+  patternSpacing: number
+  patternStrokeWidth: number
 }
 
 export interface ResolvedLabelStyle {
@@ -245,6 +283,11 @@ export interface ResolvedLabelStyle {
   minDistance: number
   minZoom: number | null
   maxZoom: number | null
+  template: string
+  wrapWidth: number
+  characterSpacing: number
+  repeatDistance: number
+  rotation: number
 }
 
 export interface ResolvedCategorizedItem {
@@ -278,9 +321,42 @@ export interface ResolvedGraduatedStyle {
   otherSymbol: GisSymbolOverride
 }
 
+export interface ResolvedStyleRule {
+  name: string
+  enabled: boolean
+  filterField: string
+  filterOperator: RuleFilterOperator
+  filterValue: string | number | boolean | Array<string | number | boolean>
+  minZoom: number | null
+  maxZoom: number | null
+  symbol: GisSymbolOverride
+}
+
+export interface ResolvedRuleBasedStyle {
+  rules: ResolvedStyleRule[]
+  showOther: boolean
+  otherLabel: string
+  otherSymbol: GisSymbolOverride
+}
+
+export interface ResolvedRasterColorStop {
+  value: number
+  color: string
+  opacity: number
+  label: string
+}
+
+export interface ResolvedRasterColorizer {
+  mode: RasterColorizerMode
+  defaultColor: string
+  defaultOpacity: number
+  stops: ResolvedRasterColorStop[]
+}
+
 export interface ResolvedRasterStyle {
   opacity: number
   scaling: 'near' | 'bilinear' | 'lanczos'
+  colorizer: ResolvedRasterColorizer | null
 }
 
 export interface ResolvedGisStyleConfig {
@@ -291,6 +367,7 @@ export interface ResolvedGisStyleConfig {
   label: ResolvedLabelStyle
   categorized: ResolvedCategorizedStyle
   graduated: ResolvedGraduatedStyle
+  ruleBased: ResolvedRuleBasedStyle
   raster: ResolvedRasterStyle
 }
 
@@ -306,6 +383,8 @@ export function createDefaultStyleConfig(): ResolvedGisStyleConfig {
       strokeWidth: 1.5,
       strokeOpacity: 1,
       allowOverlap: true,
+      rotation: 0,
+      rotationField: '',
     },
     line: {
       color: '#1D4ED8',
@@ -325,6 +404,10 @@ export function createDefaultStyleConfig(): ResolvedGisStyleConfig {
       strokeWidth: 1.2,
       strokeOpacity: 1,
       strokeDashStyle: 'solid',
+      fillPattern: 'solid',
+      patternColor: '',
+      patternSpacing: 10,
+      patternStrokeWidth: 1.2,
     },
     label: {
       enabled: false,
@@ -341,6 +424,11 @@ export function createDefaultStyleConfig(): ResolvedGisStyleConfig {
       minDistance: 10,
       minZoom: null,
       maxZoom: null,
+      template: '',
+      wrapWidth: 0,
+      characterSpacing: 0,
+      repeatDistance: 0,
+      rotation: 0,
     },
     categorized: {
       field: '',
@@ -358,9 +446,16 @@ export function createDefaultStyleConfig(): ResolvedGisStyleConfig {
       otherLabel: '其他',
       otherSymbol: {},
     },
+    ruleBased: {
+      rules: [],
+      showOther: false,
+      otherLabel: '其他',
+      otherSymbol: {},
+    },
     raster: {
       opacity: 1,
       scaling: 'bilinear',
+      colorizer: null,
     },
   }
 }
@@ -372,6 +467,19 @@ function pickEnum<T extends string>(value: unknown, allowed: readonly T[], fallb
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
+
+const FILL_PATTERNS = [
+  'solid',
+  'hatch_45',
+  'hatch_135',
+  'crosshatch',
+  'horizontal',
+  'vertical',
+  'dots',
+] as const
+
+const RULE_OPERATORS = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in'] as const
+const RASTER_COLORIZER_MODES = ['linear', 'discrete', 'exact'] as const
 
 const STYLE_PAYLOAD_KEYS = [
   'fillColor',
@@ -387,6 +495,7 @@ const STYLE_PAYLOAD_KEYS = [
   'label',
   'categorized',
   'graduated',
+  'ruleBased',
   'raster',
 ]
 
@@ -429,6 +538,14 @@ function normalizeSymbol(raw: unknown): GisSymbolOverride {
       'circle',
     )
   }
+  if (typeof raw.rotation === 'number' && Number.isFinite(raw.rotation)) {
+    sym.rotation = clampNumber(raw.rotation, -360, 360, 0)
+  }
+  if (typeof raw.fillPattern === 'string') {
+    sym.fillPattern = pickEnum(raw.fillPattern, FILL_PATTERNS, 'solid')
+  }
+  const patColor = normalizeHexColor(raw.patternColor, '')
+  if (patColor) sym.patternColor = patColor
   return sym
 }
 
@@ -457,6 +574,7 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
   const labelRaw = isRecord(src.label) ? src.label : {}
   const catRaw = isRecord(src.categorized) ? src.categorized : {}
   const gradRaw = isRecord(src.graduated) ? src.graduated : {}
+  const ruleRaw = isRecord(src.ruleBased) ? src.ruleBased : {}
   const rasterRaw = isRecord(src.raster) ? src.raster : {}
 
   const point: ResolvedPointStyle = {
@@ -478,6 +596,8 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
         : legacyStrokeWidth ?? defaults.point.strokeWidth,
     strokeOpacity: clampNumber(pointRaw.strokeOpacity, 0, 1, defaults.point.strokeOpacity),
     allowOverlap: typeof pointRaw.allowOverlap === 'boolean' ? pointRaw.allowOverlap : true,
+    rotation: clampNumber(pointRaw.rotation, -360, 360, defaults.point.rotation),
+    rotationField: typeof pointRaw.rotationField === 'string' ? pointRaw.rotationField.trim() : '',
   }
 
   const line: ResolvedLineStyle = {
@@ -516,6 +636,15 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
       ['solid', 'dash', 'dot', 'dash_dot', 'long_dash'] as const,
       defaults.polygon.strokeDashStyle,
     ),
+    fillPattern: pickEnum(polygonRaw.fillPattern, FILL_PATTERNS, defaults.polygon.fillPattern),
+    patternColor: normalizeHexColor(polygonRaw.patternColor, ''),
+    patternSpacing: clampNumber(polygonRaw.patternSpacing, 4, 32, defaults.polygon.patternSpacing),
+    patternStrokeWidth: clampNumber(
+      polygonRaw.patternStrokeWidth,
+      0.5,
+      6,
+      defaults.polygon.patternStrokeWidth,
+    ),
   }
 
   const labelFieldFromRaw = typeof labelRaw.field === 'string' ? labelRaw.field.trim() : ''
@@ -547,6 +676,11 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
       optionalNumberClamped(labelRaw.maxZoom, 0, 22) === null
         ? null
         : Math.round(optionalNumberClamped(labelRaw.maxZoom, 0, 22) as number),
+    template: typeof labelRaw.template === 'string' ? labelRaw.template : '',
+    wrapWidth: clampNumber(labelRaw.wrapWidth, 0, 400, defaults.label.wrapWidth),
+    characterSpacing: clampNumber(labelRaw.characterSpacing, 0, 20, defaults.label.characterSpacing),
+    repeatDistance: clampNumber(labelRaw.repeatDistance, 0, 1000, defaults.label.repeatDistance),
+    rotation: clampNumber(labelRaw.rotation, -360, 360, defaults.label.rotation),
   }
 
   const rawCatItems = Array.isArray(catRaw.items) ? catRaw.items.slice(0, 100) : []
@@ -605,6 +739,80 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
     otherSymbol: normalizeSymbol(gradRaw.otherSymbol),
   }
 
+  const rawRules = Array.isArray(ruleRaw.rules) ? ruleRaw.rules.slice(0, 64) : []
+  const ruleBased: ResolvedRuleBasedStyle = {
+    rules: rawRules.filter(isRecord).map((item, index): ResolvedStyleRule => {
+      const op = pickEnum(item.filterOperator, RULE_OPERATORS, 'eq')
+      let filterValue: ResolvedStyleRule['filterValue'] = ''
+      if (op === 'in') {
+        filterValue = Array.isArray(item.filterValue)
+          ? item.filterValue
+              .slice(0, 50)
+              .filter(
+                (v): v is string | number | boolean =>
+                  typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+              )
+          : typeof item.filterValue === 'string' && item.filterValue.trim()
+            ? item.filterValue
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .slice(0, 50)
+            : []
+      } else if (
+        typeof item.filterValue === 'string' ||
+        typeof item.filterValue === 'number' ||
+        typeof item.filterValue === 'boolean'
+      ) {
+        filterValue = item.filterValue
+      }
+      const minZoom = optionalNumberClamped(item.minZoom, 0, 22)
+      const maxZoom = optionalNumberClamped(item.maxZoom, 0, 22)
+      return {
+        name:
+          typeof item.name === 'string' && item.name.trim()
+            ? item.name.trim()
+            : `规则 ${index + 1}`,
+        enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
+        filterField: typeof item.filterField === 'string' ? item.filterField.trim() : '',
+        filterOperator: op,
+        filterValue,
+        minZoom: minZoom === null ? null : Math.round(minZoom),
+        maxZoom: maxZoom === null ? null : Math.round(maxZoom),
+        symbol: normalizeSymbol(item.symbol),
+      }
+    }),
+    showOther: typeof ruleRaw.showOther === 'boolean' ? ruleRaw.showOther : false,
+    otherLabel:
+      typeof ruleRaw.otherLabel === 'string' && ruleRaw.otherLabel.trim()
+        ? ruleRaw.otherLabel.trim()
+        : '其他',
+    otherSymbol: normalizeSymbol(ruleRaw.otherSymbol),
+  }
+
+  let colorizer: ResolvedRasterColorizer | null = null
+  if (isRecord(rasterRaw.colorizer)) {
+    const cz = rasterRaw.colorizer
+    const rawStops = Array.isArray(cz.stops) ? cz.stops.slice(0, 64) : []
+    const stops: ResolvedRasterColorStop[] = rawStops
+      .filter(isRecord)
+      .map((stop) => {
+        const val = typeof stop.value === 'number' ? stop.value : Number(stop.value)
+        return {
+          value: Number.isFinite(val) ? val : 0,
+          color: normalizeHexColor(stop.color, '#3B82F6'),
+          opacity: clampNumber(stop.opacity, 0, 1, 1),
+          label: typeof stop.label === 'string' ? stop.label.trim() : '',
+        }
+      })
+    colorizer = {
+      mode: pickEnum(cz.mode, RASTER_COLORIZER_MODES, 'linear'),
+      defaultColor: normalizeHexColor(cz.defaultColor, '#000000'),
+      defaultOpacity: clampNumber(cz.defaultOpacity, 0, 1, 0),
+      stops,
+    }
+  }
+
   const raster: ResolvedRasterStyle = {
     opacity:
       typeof rasterRaw.opacity === 'number'
@@ -615,11 +823,12 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
       ['near', 'bilinear', 'lanczos'] as const,
       defaults.raster.scaling,
     ),
+    colorizer,
   }
 
   const renderMode = pickEnum(
     src.renderMode,
-    ['single', 'categorized', 'graduated'] as const,
+    ['single', 'categorized', 'graduated', 'rule_based'] as const,
     defaults.renderMode,
   )
 
@@ -631,6 +840,7 @@ export function resolveGisStyleConfig(raw: unknown): ResolvedGisStyleConfig {
     label,
     categorized,
     graduated,
+    ruleBased,
     raster,
   }
 }
@@ -654,6 +864,13 @@ function cleanSymbol(symbol: GisSymbolOverride | undefined): GisSymbolOverride |
     out.pointSize = clampNumber(symbol.pointSize, 2, 64, 8)
   }
   if (symbol.pointShape) out.pointShape = symbol.pointShape
+  if (typeof symbol.rotation === 'number' && Number.isFinite(symbol.rotation)) {
+    out.rotation = clampNumber(symbol.rotation, -360, 360, 0)
+  }
+  if (symbol.fillPattern) out.fillPattern = symbol.fillPattern
+  if (isHexColor(symbol.patternColor)) {
+    out.patternColor = normalizeHexColor(symbol.patternColor, '#1D4ED8')
+  }
   return Object.keys(out).length > 0 ? out : undefined
 }
 
@@ -677,9 +894,41 @@ export function toGisStylePayload(style: ResolvedGisStyleConfig): GisStyleConfig
       ...(symbol ? { symbol } : {}),
     }
   })
+  const rules: GisStyleRule[] = style.ruleBased.rules.map((rule) => {
+    const symbol = cleanSymbol(rule.symbol)
+    return {
+      name: rule.name.trim() || undefined,
+      enabled: rule.enabled,
+      ...(rule.filterField.trim()
+        ? {
+            filterField: rule.filterField.trim(),
+            filterOperator: rule.filterOperator,
+            filterValue: rule.filterValue,
+          }
+        : {}),
+      ...(rule.minZoom === null ? {} : { minZoom: Math.round(rule.minZoom) }),
+      ...(rule.maxZoom === null ? {} : { maxZoom: Math.round(rule.maxZoom) }),
+      ...(symbol ? { symbol } : {}),
+    }
+  })
   const otherCatSymbol = cleanSymbol(style.categorized.otherSymbol)
   const otherGradSymbol = cleanSymbol(style.graduated.otherSymbol)
+  const otherRuleSymbol = cleanSymbol(style.ruleBased.otherSymbol)
   const { minZoom: labelMinZoom, maxZoom: labelMaxZoom, ...labelRest } = style.label
+  const colorizer: GisRasterColorizer | undefined =
+    style.raster.colorizer && style.raster.colorizer.stops.length > 0
+      ? {
+          mode: style.raster.colorizer.mode,
+          defaultColor: normalizeHexColor(style.raster.colorizer.defaultColor, '#000000'),
+          defaultOpacity: clampNumber(style.raster.colorizer.defaultOpacity, 0, 1, 0),
+          stops: style.raster.colorizer.stops.map((stop) => ({
+            value: stop.value,
+            color: normalizeHexColor(stop.color, '#3B82F6'),
+            opacity: clampNumber(stop.opacity, 0, 1, 1),
+            ...(stop.label.trim() ? { label: stop.label.trim() } : {}),
+          })),
+        }
+      : undefined
   return {
     fillColor: style.polygon.fillColor,
     fillOpacity: style.polygon.fillOpacity,
@@ -688,12 +937,21 @@ export function toGisStylePayload(style: ResolvedGisStyleConfig): GisStyleConfig
     labelField: labelField || undefined,
     labelColor: style.label.color,
     renderMode: style.renderMode,
-    point: { ...style.point },
+    point: {
+      ...style.point,
+      rotationField: style.point.rotationField.trim() || undefined,
+    },
     line: { ...style.line },
-    polygon: { ...style.polygon },
+    polygon: {
+      ...style.polygon,
+      patternColor: style.polygon.patternColor.trim()
+        ? normalizeHexColor(style.polygon.patternColor, style.polygon.strokeColor)
+        : undefined,
+    },
     label: {
       ...labelRest,
       field: style.label.field.trim(),
+      template: style.label.template.trim() || undefined,
       ...(labelMinZoom === null ? {} : { minZoom: Math.round(labelMinZoom) }),
       ...(labelMaxZoom === null ? {} : { maxZoom: Math.round(labelMaxZoom) }),
     },
@@ -713,7 +971,17 @@ export function toGisStylePayload(style: ResolvedGisStyleConfig): GisStyleConfig
       otherLabel: style.graduated.otherLabel.trim() || '其他',
       ...(otherGradSymbol ? { otherSymbol: otherGradSymbol } : {}),
     },
-    raster: { ...style.raster },
+    ruleBased: {
+      rules,
+      showOther: style.ruleBased.showOther,
+      otherLabel: style.ruleBased.otherLabel.trim() || '其他',
+      ...(otherRuleSymbol ? { otherSymbol: otherRuleSymbol } : {}),
+    },
+    raster: {
+      opacity: style.raster.opacity,
+      scaling: style.raster.scaling,
+      ...(colorizer ? { colorizer } : {}),
+    },
   }
 }
 
@@ -889,6 +1157,10 @@ export const STYLE_PRESETS: StylePreset[] = [
         strokeWidth: 1.2,
         strokeOpacity: 0.95,
         strokeDashStyle: 'solid',
+        fillPattern: 'solid',
+        patternColor: '',
+        patternSpacing: 10,
+        patternStrokeWidth: 1.2,
       }
     },
   },
@@ -948,6 +1220,8 @@ export const STYLE_PRESETS: StylePreset[] = [
         strokeWidth: 2,
         strokeOpacity: 1,
         allowOverlap: true,
+        rotation: 0,
+        rotationField: '',
       }
     },
   },
@@ -1062,6 +1336,85 @@ export function matchGraduatedBreak(
   return undefined
 }
 
+export function matchRuleBasedSymbol(
+  getFieldValue: (field: string) => unknown,
+  zoom: number | null | undefined,
+  ruleBased: ResolvedRuleBasedStyle,
+): GisSymbolOverride | undefined {
+  for (const rule of ruleBased.rules) {
+    if (!rule.enabled) continue
+    if (zoom !== null && zoom !== undefined && Number.isFinite(zoom)) {
+      if (rule.minZoom !== null && zoom < rule.minZoom) continue
+      if (rule.maxZoom !== null && zoom > rule.maxZoom) continue
+    }
+    const field = rule.filterField.trim()
+    if (!field) return rule.symbol
+    const actual = getFieldValue(field)
+    const target = rule.filterValue
+    let matched = false
+    switch (rule.filterOperator) {
+      case 'eq':
+        matched = actual !== undefined && actual !== null && String(actual) === String(target)
+        break
+      case 'ne':
+        matched = actual === undefined || actual === null || String(actual) !== String(target)
+        break
+      case 'gt': {
+        const a = Number(actual)
+        const b = Number(target)
+        matched = Number.isFinite(a) && Number.isFinite(b) && a > b
+        break
+      }
+      case 'gte': {
+        const a = Number(actual)
+        const b = Number(target)
+        matched = Number.isFinite(a) && Number.isFinite(b) && a >= b
+        break
+      }
+      case 'lt': {
+        const a = Number(actual)
+        const b = Number(target)
+        matched = Number.isFinite(a) && Number.isFinite(b) && a < b
+        break
+      }
+      case 'lte': {
+        const a = Number(actual)
+        const b = Number(target)
+        matched = Number.isFinite(a) && Number.isFinite(b) && a <= b
+        break
+      }
+      case 'in': {
+        const list = Array.isArray(target) ? target : [target]
+        matched =
+          actual !== undefined &&
+          actual !== null &&
+          list.some((item) => String(item) === String(actual))
+        break
+      }
+      default:
+        matched = false
+    }
+    if (matched) return rule.symbol
+  }
+  return ruleBased.showOther ? ruleBased.otherSymbol : undefined
+}
+
+const TEMPLATE_PLACEHOLDER_RE = /\{([^}]+)\}/g
+
+/** 使用要素属性值填充标注拼接模板（如 `{name} ({code})`）。 */
+export function formatLabelTemplate(
+  template: string,
+  getFieldValue: (field: string) => unknown,
+): string {
+  return template.replace(TEMPLATE_PLACEHOLDER_RE, (_match, rawField: string) => {
+    const field = String(rawField).trim()
+    if (!field) return ''
+    const val = getFieldValue(field)
+    if (val === undefined || val === null) return ''
+    return String(val)
+  })
+}
+
 export function defaultLabelPlacement(geometry: StyleGeometryKind | null): 'point' | 'line' | 'interior' {
   if (geometry === 'line') return 'line'
   if (geometry === 'polygon') return 'interior'
@@ -1081,6 +1434,27 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
     if (!Number.isFinite(style.raster.opacity) || style.raster.opacity < 0 || style.raster.opacity > 1) {
       return '影像不透明度需在 0 到 1 之间'
     }
+    if (style.raster.colorizer) {
+      const cz = style.raster.colorizer
+      if (cz.defaultColor && !isHexColor(cz.defaultColor)) {
+        return '无数据默认颜色格式不正确，请重新选择'
+      }
+      if (!Array.isArray(cz.stops) || cz.stops.length < 2 || cz.stops.length > 64) {
+        return '伪彩色色带需要 2 到 64 个颜色断点'
+      }
+      for (let i = 0; i < cz.stops.length; i += 1) {
+        const stop = cz.stops[i]
+        if (!Number.isFinite(stop.value)) {
+          return `第 ${i + 1} 个色带断点的数值不正确`
+        }
+        if (i > 0 && stop.value <= cz.stops[i - 1].value) {
+          return `第 ${i + 1} 个色带断点的数值必须大于上一个（需严格递增）`
+        }
+        if (!isHexColor(stop.color)) {
+          return `第 ${i + 1} 个色带断点的颜色格式不正确，请重新选择`
+        }
+      }
+    }
     return null
   }
 
@@ -1096,6 +1470,9 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
     checkColor(style.polygon.fillColor, '面填充颜色') ||
     checkColor(style.polygon.strokeColor, '面边界颜色')
   if (polygonColorErr) return polygonColorErr
+  if (style.polygon.patternColor && !isHexColor(style.polygon.patternColor)) {
+    return '面填充图案颜色格式不正确，请重新选择'
+  }
   const labelColorErr =
     checkColor(style.label.color, '文字颜色') ||
     checkColor(style.label.haloColor, '文字光晕颜色')
@@ -1103,9 +1480,22 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
 
   if (style.label.enabled) {
     const field = style.label.field.trim()
-    if (!field) return '启用文字标注后，请选择标注字段'
-    if (field.length > 64) return '标注字段名称不能超过 64 个字符'
-    if (!STYLE_FIELD_RE.test(field)) return `标注${FIELD_NAME_HINT}`
+    const template = style.label.template.trim()
+    if (!field && !template) return '启用文字标注后，请选择标注字段或填写拼接模板'
+    if (field) {
+      if (field.length > 64) return '标注字段名称不能超过 64 个字符'
+      if (!STYLE_FIELD_RE.test(field)) return `标注${FIELD_NAME_HINT}`
+    }
+    if (template) {
+      if (template.length > 120) return '标注拼接模板不能超过 120 个字符'
+      const matches = [...template.matchAll(/\{([^}]*)\}/g)]
+      for (const m of matches) {
+        const placeholderField = (m[1] || '').trim()
+        if (!STYLE_FIELD_RE.test(placeholderField)) {
+          return `标注模板中的占位符 {${placeholderField}} 格式不正确，${FIELD_NAME_HINT}`
+        }
+      }
+    }
     if (style.label.minZoom !== null && style.label.maxZoom !== null && style.label.minZoom > style.label.maxZoom) {
       return '标注的最小显示层级不能大于最大显示层级'
     }
@@ -1150,6 +1540,38 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
     }
     if (style.graduated.otherSymbol.fillColor && !isHexColor(style.graduated.otherSymbol.fillColor)) {
       return '「其他」图例颜色格式不正确'
+    }
+  }
+
+  if (style.renderMode === 'rule_based') {
+    const rules = style.ruleBased.rules
+    if (rules.length > 64) return '规则数量不能超过 64 条'
+    const enabledRules = rules.filter((r) => r.enabled)
+    if (enabledRules.length === 0) return '规则渲染至少需要 1 条已启用的规则'
+    for (let i = 0; i < rules.length; i += 1) {
+      const rule = rules[i]
+      const field = rule.filterField.trim()
+      if (field && !STYLE_FIELD_RE.test(field)) {
+        return `第 ${i + 1} 条规则的${FIELD_NAME_HINT}`
+      }
+      if (field && rule.filterOperator === 'in') {
+        const list = Array.isArray(rule.filterValue) ? rule.filterValue : []
+        if (list.length === 0 || list.length > 50) {
+          return `第 ${i + 1} 条规则使用「包含于」条件时，请填写 1 到 50 个取值`
+        }
+      }
+      if (rule.minZoom !== null && rule.maxZoom !== null && rule.minZoom > rule.maxZoom) {
+        return `第 ${i + 1} 条规则的最小缩放层级不能大于最大缩放层级`
+      }
+      if (rule.symbol?.fillColor && !isHexColor(rule.symbol.fillColor)) {
+        return `第 ${i + 1} 条规则的填充颜色格式不正确`
+      }
+      if (rule.symbol?.strokeColor && !isHexColor(rule.symbol.strokeColor)) {
+        return `第 ${i + 1} 条规则的描边颜色格式不正确`
+      }
+    }
+    if (style.ruleBased.otherSymbol.fillColor && !isHexColor(style.ruleBased.otherSymbol.fillColor)) {
+      return '「其他」规则颜色格式不正确'
     }
   }
 

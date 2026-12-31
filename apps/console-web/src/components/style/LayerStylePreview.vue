@@ -49,6 +49,13 @@ interface LegendItem {
 const legendItems = computed<LegendItem[]>(() => {
   const style = props.config
   const geom = props.geometryType
+  if (props.raster && style.raster.colorizer && style.raster.colorizer.stops.length > 0) {
+    return style.raster.colorizer.stops.map((stop, index) => ({
+      key: `cz-${index}-${stop.value}`,
+      label: stop.label.trim() || String(stop.value),
+      color: stop.color,
+    }))
+  }
   if (style.renderMode === 'categorized') {
     const items = style.categorized.items.map((item, index) => ({
       key: `cat-${index}-${String(item.value)}`,
@@ -83,6 +90,23 @@ const legendItems = computed<LegendItem[]>(() => {
     }
     return items
   }
+  if (style.renderMode === 'rule_based') {
+    const items = style.ruleBased.rules
+      .filter((rule) => rule.enabled)
+      .map((rule, index) => ({
+        key: `rule-${index}`,
+        label: rule.name.trim() || `规则 ${index + 1}`,
+        color: symbolMainColor(rule.symbol, geom, style),
+      }))
+    if (style.ruleBased.showOther) {
+      items.push({
+        key: 'rule-other',
+        label: style.ruleBased.otherLabel || '其他',
+        color: symbolMainColor(style.ruleBased.otherSymbol, geom, style),
+      })
+    }
+    return items
+  }
   return []
 })
 
@@ -92,7 +116,46 @@ const legendPreviewItems = computed(() => {
   return legendItems.value.slice(0, max)
 })
 
-const labelText = computed(() => props.config.label.field.trim() || '示例标注')
+const labelText = computed(() => {
+  const template = props.config.label.template.trim()
+  if (template) return template
+  return props.config.label.field.trim() || '示例标注'
+})
+
+const rasterColorizerStops = computed(() => {
+  const cz = props.config.raster.colorizer
+  if (!cz || !Array.isArray(cz.stops) || cz.stops.length < 2) return null
+  const min = cz.stops[0].value
+  const max = cz.stops[cz.stops.length - 1].value
+  const span = max - min || 1
+  return {
+    mode: cz.mode,
+    stops: cz.stops.map((s) => ({
+      offset: `${Math.min(100, Math.max(0, ((s.value - min) / span) * 100)).toFixed(1)}%`,
+      color: s.color,
+      opacity: s.opacity,
+    })),
+  }
+})
+
+const polygonPatternActive = computed(() => props.config.polygon.fillPattern !== 'solid')
+const polygonPatternStroke = computed(
+  () => props.config.polygon.patternColor.trim() || rgbaCache.value.polygonStroke,
+)
+const polygonFillRef = computed(() =>
+  polygonPatternActive.value ? 'url(#style-preview-poly-pattern)' : rgbaCache.value.polygonFill,
+)
+const pointRotationTransform = computed(() => {
+  const deg = props.config.point.rotation
+  if (!deg || !Number.isFinite(deg)) return undefined
+  const cx = previewKind.value === 'mixed' ? 58 : 140
+  return `rotate(${deg} ${cx} 62)`
+})
+const labelRotationTransform = computed(() => {
+  const deg = props.config.label.rotation
+  if (!deg || !Number.isFinite(deg)) return undefined
+  return `rotate(${deg} ${labelPosition.value.x} ${labelPosition.value.y})`
+})
 
 const labelVisible = computed(() => {
   if (props.raster || !props.config.label.enabled) return false
@@ -228,40 +291,62 @@ function legendShape(idx: number) {
       <span class="style-preview-meta">{{ geometryLabel }} · {{ renderModeLabel }}</span>
     </div>
 
-    <!-- 影像图层：展示透明度与棋盘背景 -->
-    <svg
-      v-if="raster"
-      class="style-preview-svg"
-      viewBox="0 0 280 124"
-      role="img"
-      aria-label="影像样式预览"
-    >
-      <defs>
-        <pattern id="style-preview-checker" width="16" height="16" patternUnits="userSpaceOnUse">
-          <rect width="16" height="16" fill="#1e293b" />
-          <rect width="8" height="8" fill="#334155" />
-          <rect x="8" y="8" width="8" height="8" fill="#334155" />
-        </pattern>
-        <linearGradient id="style-preview-raster" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#22d3ee" />
-          <stop offset="45%" stop-color="#34d399" />
-          <stop offset="100%" stop-color="#6366f1" />
-        </linearGradient>
-      </defs>
-      <rect x="22" y="12" width="236" height="100" rx="12" fill="url(#style-preview-checker)" />
-      <rect
-        x="22"
-        y="12"
-        width="236"
-        height="100"
-        rx="12"
-        fill="url(#style-preview-raster)"
-        :fill-opacity="rasterOpacity"
-      />
-      <text x="140" y="118" text-anchor="middle" class="style-preview-caption">
-        不透明度 {{ Math.round(rasterOpacity * 100) }}%
-      </text>
-    </svg>
+    <!-- 影像图层：展示透明度与伪彩色色带 -->
+    <template v-if="raster">
+      <svg
+        class="style-preview-svg"
+        viewBox="0 0 280 124"
+        role="img"
+        aria-label="影像样式预览"
+      >
+        <defs>
+          <pattern id="style-preview-checker" width="16" height="16" patternUnits="userSpaceOnUse">
+            <rect width="16" height="16" fill="#1e293b" />
+            <rect width="8" height="8" fill="#334155" />
+            <rect x="8" y="8" width="8" height="8" fill="#334155" />
+          </pattern>
+          <linearGradient id="style-preview-raster" x1="0" y1="0" x2="1" y2="1">
+            <template v-if="rasterColorizerStops">
+              <stop
+                v-for="(st, i) in rasterColorizerStops.stops"
+                :key="i"
+                :offset="st.offset"
+                :stop-color="st.color"
+                :stop-opacity="st.opacity"
+              />
+            </template>
+            <template v-else>
+              <stop offset="0%" stop-color="#22d3ee" />
+              <stop offset="45%" stop-color="#34d399" />
+              <stop offset="100%" stop-color="#6366f1" />
+            </template>
+          </linearGradient>
+        </defs>
+        <rect x="22" y="12" width="236" height="90" rx="12" fill="url(#style-preview-checker)" />
+        <rect
+          x="22"
+          y="12"
+          width="236"
+          height="90"
+          rx="12"
+          fill="url(#style-preview-raster)"
+          :fill-opacity="rasterOpacity"
+        />
+        <text x="140" y="118" text-anchor="middle" class="style-preview-caption">
+          不透明度 {{ Math.round(rasterOpacity * 100) }}%{{ rasterColorizerStops ? ' · 伪彩色' : '' }}
+        </text>
+      </svg>
+      <div v-if="rasterColorizerStops && legendItems.length > 0" class="style-preview-legend">
+        <div
+          v-for="item in legendItems.slice(0, 12)"
+          :key="item.key"
+          class="style-preview-legend-item"
+        >
+          <span class="style-preview-swatch" :style="{ background: item.color }" />
+          <span class="style-preview-legend-label">{{ item.label }}</span>
+        </div>
+      </div>
+    </template>
 
     <template v-else>
       <!-- 分类 / 分级：色带与符号缩略预览 -->
@@ -303,7 +388,13 @@ function legendShape(idx: number) {
           </template>
           <template v-else>
             <text x="140" y="68" text-anchor="middle" class="style-preview-caption">
-              {{ style.renderMode === 'categorized' ? '点击「一键分类」生成图例' : '点击「自动分级」生成区间' }}
+              {{
+                style.renderMode === 'categorized'
+                  ? '点击「一键分类」生成图例'
+                  : style.renderMode === 'rule_based'
+                    ? '添加并启用规则后在此预览图例'
+                    : '点击「自动分级」生成区间'
+              }}
             </text>
           </template>
         </svg>
@@ -324,8 +415,64 @@ function legendShape(idx: number) {
 
       <!-- 单一符号 -->
       <svg v-else class="style-preview-svg" viewBox="0 0 280 124" role="img" aria-label="符号样式预览">
+        <defs v-if="polygonPatternActive">
+          <pattern
+            id="style-preview-poly-pattern"
+            :width="style.polygon.patternSpacing"
+            :height="style.polygon.patternSpacing"
+            patternUnits="userSpaceOnUse"
+          >
+            <rect width="100%" height="100%" :fill="rgbaCache.polygonFill" />
+            <line
+              v-if="style.polygon.fillPattern === 'hatch_45' || style.polygon.fillPattern === 'crosshatch'"
+              x1="0"
+              :y1="style.polygon.patternSpacing"
+              :x2="style.polygon.patternSpacing"
+              y2="0"
+              :stroke="polygonPatternStroke"
+              :stroke-width="style.polygon.patternStrokeWidth"
+            />
+            <line
+              v-if="style.polygon.fillPattern === 'hatch_135' || style.polygon.fillPattern === 'crosshatch'"
+              x1="0"
+              y1="0"
+              :x2="style.polygon.patternSpacing"
+              :y2="style.polygon.patternSpacing"
+              :stroke="polygonPatternStroke"
+              :stroke-width="style.polygon.patternStrokeWidth"
+            />
+            <line
+              v-if="style.polygon.fillPattern === 'horizontal'"
+              x1="0"
+              :y1="style.polygon.patternSpacing / 2"
+              :x2="style.polygon.patternSpacing"
+              :y2="style.polygon.patternSpacing / 2"
+              :stroke="polygonPatternStroke"
+              :stroke-width="style.polygon.patternStrokeWidth"
+            />
+            <line
+              v-if="style.polygon.fillPattern === 'vertical'"
+              :x1="style.polygon.patternSpacing / 2"
+              y1="0"
+              :x2="style.polygon.patternSpacing / 2"
+              :y2="style.polygon.patternSpacing"
+              :stroke="polygonPatternStroke"
+              :stroke-width="style.polygon.patternStrokeWidth"
+            />
+            <circle
+              v-if="style.polygon.fillPattern === 'dots'"
+              :cx="style.polygon.patternSpacing / 2"
+              :cy="style.polygon.patternSpacing / 2"
+              :r="Math.max(0.8, style.polygon.patternStrokeWidth)"
+              :fill="polygonPatternStroke"
+            />
+          </pattern>
+        </defs>
         <!-- 点 -->
-        <template v-if="previewKind === 'point' || previewKind === 'mixed'">
+        <g
+          v-if="previewKind === 'point' || previewKind === 'mixed'"
+          :transform="pointRotationTransform"
+        >
           <template v-if="previewKind === 'mixed'">
             <circle
               v-if="mixedPointMarker.tag === 'circle'"
@@ -363,7 +510,7 @@ function legendShape(idx: number) {
               :stroke-width="style.point.strokeWidth"
             />
           </template>
-        </template>
+        </g>
 
         <!-- 线 -->
         <template v-if="previewKind === 'line' || previewKind === 'mixed'">
@@ -391,7 +538,7 @@ function legendShape(idx: number) {
         <template v-if="previewKind === 'polygon' || previewKind === 'mixed'">
           <polygon
             points="48,94 92,28 166,22 226,70 184,102 96,104"
-            :fill="rgbaCache.polygonFill"
+            :fill="polygonFillRef"
             :stroke="rgbaCache.polygonStroke"
             :stroke-width="style.polygon.strokeWidth"
             :stroke-dasharray="lineDashArray(style.polygon.strokeDashStyle)"
@@ -410,6 +557,7 @@ function legendShape(idx: number) {
             :fill="rgbaCache.labelFill"
             :stroke="style.label.haloRadius > 0 ? rgbaCache.labelStroke : undefined"
             :stroke-width="style.label.haloRadius > 0 ? style.label.haloRadius * 2 : undefined"
+            :transform="labelRotationTransform"
             paint-order="stroke"
           >
             {{ labelText }}

@@ -33,6 +33,7 @@ import {
 import { fetchFolderTree } from '@/api/folders'
 import { listPreviewLayers } from '@/api/layers'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
+import LayerLegendCard from '@/components/LayerLegendCard.vue'
 import { useTheme } from '@/composables/useTheme'
 import type {
   BboxTuple,
@@ -642,6 +643,11 @@ function buildWorkbenchItems(engine: PreviewEngine): WorkbenchLayerItem[] {
 const openLayersItems = computed(() => buildWorkbenchItems('openlayers'))
 const cesiumItems = computed(() => buildWorkbenchItems('cesium'))
 const threeItems = computed(() => buildWorkbenchItems('three'))
+const activeLegendLayers = computed<WorkbenchLayerItem[]>(() => {
+  if (activeEngine.value === 'openlayers') return openLayersItems.value
+  if (activeEngine.value === 'cesium') return cesiumItems.value
+  return []
+})
 const hasVisibleGeologyThreeLayers = computed(() =>
   threeItems.value.some((layer) => layer.serviceType === 'geology_model' && layer.visible !== false),
 )
@@ -1799,6 +1805,8 @@ onBeforeUnmount(() => {
           <NIcon size="15" aria-hidden="true"><LayersOutline /></NIcon>
           <span>图层 ({{ engineAvailableCount }})</span>
         </button>
+
+        <LayerLegendCard :layers="activeLegendLayers" />
       </div>
     </main>
   </div>

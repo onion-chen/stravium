@@ -11,8 +11,10 @@ import type {
 import {
   DASH_PATTERNS,
   darkenHexColor,
+  formatLabelTemplate,
   hexToRgba,
   matchCategorizedSymbol,
+  matchRuleBasedSymbol,
   normalizeHexColor,
   type ResolvedGisStyleConfig,
   type StyleGeometryKind,
@@ -80,8 +82,10 @@ function pointImageOf(
   strokeWidth: number,
   strokeOpacity: number,
   allowOverlap: boolean,
+  rotationDeg = 0,
 ) {
   const radius = Math.max(1, size / 2)
+  const rotation = Number.isFinite(rotationDeg) ? (rotationDeg * Math.PI) / 180 : 0
   const fill = new Fill({ color: hexToRgba(fillColor, fillOpacity) })
   const stroke =
     strokeWidth > 0
@@ -91,7 +95,7 @@ function pointImageOf(
   if (shape === 'circle') {
     return new CircleStyle({ radius, fill, stroke, declutterMode })
   }
-  const base = { fill, stroke, radius, declutterMode }
+  const base = { fill, stroke, radius, declutterMode, rotation }
   switch (shape) {
     case 'square':
       return new RegularShape({ ...base, points: 4, angle: Math.PI / 4 })
@@ -114,16 +118,22 @@ function textStyleOf(
   getZoom?: () => number | null,
 ): Text | undefined {
   const label = style.label
-  if (!label.enabled || !label.field.trim()) return undefined
+  const template = label.template.trim()
+  if (!label.enabled || (!label.field.trim() && !template)) return undefined
   const zoom = getZoom?.()
   if (zoom !== undefined && zoom !== null && Number.isFinite(zoom)) {
     if (label.minZoom !== null && zoom < label.minZoom) return undefined
     if (label.maxZoom !== null && zoom > label.maxZoom) return undefined
   }
-  const value = featureValue(feature, label.field)
-  if (value === undefined || value === null || value === '') return undefined
-  const text = String(value).trim()
+  const rawText = template
+    ? formatLabelTemplate(template, (field) => featureValue(feature, field))
+    : (() => {
+        const value = featureValue(feature, label.field)
+        return value === undefined || value === null ? '' : String(value)
+      })()
+  const text = rawText.trim()
   if (!text) return undefined
+  const rotation = Number.isFinite(label.rotation) ? (label.rotation * Math.PI) / 180 : 0
   return new Text({
     text,
     font: `600 ${Math.round(label.size)}px "Microsoft YaHei", system-ui, -apple-system, sans-serif`,
@@ -137,6 +147,7 @@ function textStyleOf(
         : undefined,
     offsetX: label.offsetX,
     offsetY: label.offsetY,
+    rotation,
     placement: label.placement === 'line' ? 'line' : 'point',
     overflow: true,
     declutterMode: label.allowOverlap ? 'none' : 'declutter',
@@ -146,7 +157,16 @@ function textStyleOf(
 function overrideForFeature(
   feature: VectorStyleFeature,
   style: ResolvedGisStyleConfig,
+  getZoom?: () => number | null,
 ) {
+  if (style.renderMode === 'rule_based') {
+    const zoom = getZoom?.()
+    return matchRuleBasedSymbol(
+      (field) => featureValue(feature, field),
+      zoom,
+      style.ruleBased,
+    )
+  }
   if (style.renderMode === 'categorized' && style.categorized.field.trim()) {
     const value = featureValue(feature, style.categorized.field)
     const hit = matchCategorizedSymbol(value, style.categorized.items)
@@ -185,7 +205,7 @@ export function buildOpenLayersStyleFunction(
   }
   return (feature, _resolution) => {
     const kind = geometryKindOf(feature)
-    const override = overrideForFeature(feature, style)
+    const override = overrideForFeature(feature, style, options.getZoom)
     const text = textStyleOf(feature, style, options.getZoom)
 
     if (kind === 'point') {
@@ -197,6 +217,12 @@ export function buildOpenLayersStyleFunction(
       const strokeColor = normalizeHexColor(override?.strokeColor, base.strokeColor)
       const strokeWidth = override?.strokeWidth ?? base.strokeWidth
       const strokeOpacity = override?.strokeOpacity ?? base.strokeOpacity
+      const rotationFromField = base.rotationField.trim()
+        ? Number(featureValue(feature, base.rotationField))
+        : NaN
+      const rotationDeg =
+        override?.rotation ??
+        (Number.isFinite(rotationFromField) ? rotationFromField : base.rotation)
       const image = pointImageOf(
         shape,
         size,
@@ -206,6 +232,7 @@ export function buildOpenLayersStyleFunction(
         strokeWidth,
         strokeOpacity,
         base.allowOverlap,
+        rotationDeg,
       )
       return new Style({ image, text })
     }

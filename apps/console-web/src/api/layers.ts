@@ -3,6 +3,7 @@ import type { AxiosRequestConfig } from 'axios'
 import type { PageQuery, PageResult } from '@/types/api'
 import type {
   GisLayer,
+  GisLayerLegendView,
   GisLayerPreview,
   LayerVisibility,
   SaveLayerRequest,
@@ -58,6 +59,14 @@ export function listPreviewLayers(
 
 export function getLayer(id: number, config?: AxiosRequestConfig): Promise<GisLayer> {
   return http.get<GisLayer>(`/api/v1/admin/layers/${id}`, config)
+}
+
+/** 获取图层自动图例（基于控制面已保存的样式配置生成）。 */
+export function getLayerLegend(
+  id: number,
+  config?: AxiosRequestConfig,
+): Promise<GisLayerLegendView> {
+  return http.get<GisLayerLegendView>(`/api/v1/admin/layers/${id}/legend`, config)
 }
 
 export function createLayer(payload: SaveLayerRequest): Promise<GisLayer> {

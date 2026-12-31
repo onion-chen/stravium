@@ -215,10 +215,20 @@ export interface CreateJobRequest {
 
 export type LayerVisibility = 'public' | 'private'
 
-/** 新版受控样式（v1.21）：支持单一符号、分类渲染、分级渲染与文字标注，兼顾旧版 6 个扁平字段。 */
-export type StyleRenderMode = 'single' | 'categorized' | 'graduated'
+/** 新版受控样式（v1.21 / V13）：支持单一符号、分类、分级、规则渲染、面图案填充、点旋转、标注模板与栅格伪彩色。 */
+export type StyleRenderMode = 'single' | 'categorized' | 'graduated' | 'rule_based'
 export type PointMarkerShape = 'circle' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross'
 export type LineDashStyle = 'solid' | 'dash' | 'dot' | 'dash_dot' | 'long_dash'
+export type FillPattern =
+  | 'solid'
+  | 'hatch_45'
+  | 'hatch_135'
+  | 'crosshatch'
+  | 'horizontal'
+  | 'vertical'
+  | 'dots'
+export type RuleFilterOperator = 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'in'
+export type RasterColorizerMode = 'linear' | 'discrete' | 'exact'
 
 export interface GisSymbolOverride {
   fillColor?: string
@@ -229,6 +239,9 @@ export interface GisSymbolOverride {
   dashStyle?: LineDashStyle
   pointSize?: number
   pointShape?: PointMarkerShape
+  rotation?: number
+  fillPattern?: FillPattern
+  patternColor?: string
 }
 
 export interface GisPointStyle {
@@ -241,6 +254,10 @@ export interface GisPointStyle {
   strokeWidth?: number
   strokeOpacity?: number
   allowOverlap?: boolean
+  /** 固定旋转角度（度），范围 -360–360，默认 0 */
+  rotation?: number
+  /** 按属性字段动态旋转角度的字段名，可选 */
+  rotationField?: string
 }
 
 export interface GisLineStyle {
@@ -263,6 +280,14 @@ export interface GisPolygonStyle {
   strokeWidth?: number
   strokeOpacity?: number
   strokeDashStyle?: LineDashStyle
+  /** 面填充图案：solid 纯色（默认）或斜线/网格/横线/竖线/点阵 */
+  fillPattern?: FillPattern
+  /** 图案颜色，十六进制，默认跟随面边界颜色 */
+  patternColor?: string
+  /** 图案间距（像素），范围 4–32，默认 10 */
+  patternSpacing?: number
+  /** 图案线宽或点半径（像素），范围 0.5–6，默认 1.2 */
+  patternStrokeWidth?: number
 }
 
 export interface GisLabelStyle {
@@ -287,6 +312,16 @@ export interface GisLabelStyle {
   minZoom?: number
   /** 0–22，可选 */
   maxZoom?: number
+  /** 标注拼接模板，使用 {字段名} 占位，最长 120 字 */
+  template?: string
+  /** 自动换行宽度（像素），0 表示不换行，范围 0–400，默认 0 */
+  wrapWidth?: number
+  /** 字符间距（像素），范围 0–20，默认 0 */
+  characterSpacing?: number
+  /** 沿线标注重复间距（像素），0 表示不重复，范围 0–1000，默认 0 */
+  repeatDistance?: number
+  /** 标注旋转角度（度），范围 -360–360，默认 0 */
+  rotation?: number
 }
 
 export interface GisCategorizedItem {
@@ -322,9 +357,44 @@ export interface GisGraduatedStyle {
   otherSymbol?: GisSymbolOverride
 }
 
+export interface GisStyleRule {
+  name?: string
+  enabled?: boolean
+  filterField?: string
+  filterOperator?: RuleFilterOperator
+  filterValue?: string | number | boolean | Array<string | number | boolean>
+  minZoom?: number | null
+  maxZoom?: number | null
+  symbol?: GisSymbolOverride
+}
+
+export interface GisRuleBasedStyle {
+  /** ≤64 条，按顺序首次命中生效 */
+  rules: GisStyleRule[]
+  showOther?: boolean
+  otherLabel?: string
+  otherSymbol?: GisSymbolOverride
+}
+
+export interface GisRasterColorStop {
+  value: number
+  color: string
+  opacity?: number
+  label?: string
+}
+
+export interface GisRasterColorizer {
+  mode?: RasterColorizerMode
+  defaultColor?: string
+  defaultOpacity?: number
+  /** 2–64 项，value 严格递增 */
+  stops: GisRasterColorStop[]
+}
+
 export interface GisRasterStyle {
   opacity?: number
   scaling?: 'near' | 'bilinear' | 'lanczos'
+  colorizer?: GisRasterColorizer
 }
 
 export interface GisStyleConfig {
@@ -343,7 +413,61 @@ export interface GisStyleConfig {
   label?: GisLabelStyle
   categorized?: GisCategorizedStyle
   graduated?: GisGraduatedStyle
+  ruleBased?: GisRuleBasedStyle
   raster?: GisRasterStyle
+}
+
+/** 单个自动图例项（GET /api/v1/admin/layers/{id}/legend）。 */
+export interface GisLayerLegendItem {
+  label: string
+  geometryHint: 'polygon' | 'line' | 'point' | 'raster' | string
+  fillColor: string | null
+  fillOpacity: number | null
+  strokeColor: string | null
+  strokeWidth: number | null
+  dashStyle: LineDashStyle | string | null
+  pointShape: PointMarkerShape | string | null
+  pointSize: number | null
+  fillPattern: FillPattern | string | null
+  min: number | null
+  max: number | null
+}
+
+/** 图层自动图例视图（GET /api/v1/admin/layers/{id}/legend）。 */
+export interface GisLayerLegendView {
+  layerId: number
+  slug: string
+  name: string
+  styleVersion: number
+  renderMode: StyleRenderMode | 'raster' | string
+  field: string | null
+  items: GisLayerLegendItem[]
+}
+
+export type StyleTemplateCategory = 'vector' | 'imagery'
+export type StyleTemplateGeometryType = 'point' | 'line' | 'polygon' | 'raster' | 'mixed'
+
+/** 样式模板视图（GET /api/v1/admin/style-templates）。 */
+export interface GisStyleTemplateView {
+  id: number
+  tenantId: number
+  name: string
+  description: string | null
+  category: StyleTemplateCategory | string
+  geometryType: StyleTemplateGeometryType | string
+  styleJson: string
+  isBuiltin: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** 保存或更新样式模板请求体。 */
+export interface GisStyleTemplateSaveRequest {
+  name: string
+  description?: string
+  category: StyleTemplateCategory
+  geometryType: StyleTemplateGeometryType
+  style: GisStyleConfig
 }
 
 /** 旧名称兼容别名（v1.21 起统一使用 GisStyleConfig）。 */
