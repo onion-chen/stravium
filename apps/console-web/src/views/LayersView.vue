@@ -92,8 +92,8 @@ const serviceTypeOptions = (Object.keys(SERVICE_TYPE_LABELS) as ServiceType[]).m
 }))
 
 const visibilityOptions = [
-  { label: '公开 (public)', value: 'public' },
-  { label: '私有 (private)', value: 'private' },
+  { label: '公开', value: 'public' },
+  { label: '私有', value: 'private' },
 ]
 
 const enabledOptions = [
@@ -165,7 +165,7 @@ const columns: DataTableColumns<GisLayer> = [
       ),
   },
   {
-    title: 'slug',
+    title: '服务标识',
     key: 'slug',
     width: 138,
     render: (row) => h('span', { class: 'font-mono-code text-xs text-slate-300' }, row.slug),
@@ -199,7 +199,7 @@ const columns: DataTableColumns<GisLayer> = [
     render: (row) => h('span', { class: 'text-slate-300' }, row.folderName || '未分类'),
   },
   {
-    title: '样式版本',
+    title: '版本',
     key: 'styleVersion',
     width: 80,
     render: (row) =>
@@ -303,7 +303,7 @@ async function loadFolderTree(): Promise<GisFolderTreeResponse | null> {
     return tree
   } catch {
     if (seq === treeRequestSeq) {
-      folderTreeError.value = '图层目录加载失败，请检查网络或稍后重试。'
+      folderTreeError.value = '图层目录加载失败，请检查网络后重试。'
     }
     return null
   } finally {
@@ -442,7 +442,7 @@ async function handleBatchMoveConfirm(targetFolderId: number | null) {
 function confirmDelete(row: GisLayer) {
   dialog.warning({
     title: '确认删除图层',
-    content: `确定删除图层「${row.name} (${row.slug})」吗？删除后对应瓦片与 OGC / 3D 服务将失效。`,
+    content: `确定删除图层「${row.name}（${row.slug}）」吗？删除后对应的瓦片和地图服务将无法访问。`,
     positiveText: '确认删除',
     negativeText: '取消',
     positiveButtonProps: { type: 'error' },
@@ -481,7 +481,7 @@ onMounted(async () => {
         <div class="min-w-0">
           <h2 class="m-0 text-base font-semibold text-slate-100">图层服务</h2>
           <p class="layers-page-head__desc">
-            已发布的地图与模型服务都在这里；点击行内「编辑」或服务名称，即可修改样式、版本与访问范围。
+            已发布的地图与模型服务都在这里；点击行内「编辑」或图层名称，可修改样式、版本与访问范围。
           </p>
         </div>
         <NButton
@@ -514,7 +514,7 @@ onMounted(async () => {
           <NSelect
             v-model:value="query.visibility"
             clearable
-            placeholder="筛选可见性"
+            placeholder="筛选可见范围"
             :options="visibilityOptions"
             class="w-40"
             @update:value="handleFilterChange"
@@ -652,7 +652,7 @@ onMounted(async () => {
         >
           <template #empty>
             <EmptyState
-              text="暂无图层数据"
+              text="暂无图层"
               hint="可调整筛选条件，或点击右上角「新建图层」发布服务"
             />
           </template>

@@ -16,19 +16,19 @@ export const PREVIEW_ENGINE_OPTIONS: PreviewEngineMeta[] = [
     value: 'openlayers',
     label: 'OpenLayers',
     subtitle: '2D 地图 / OGC 瓦片',
-    hint: '叠加 WMS/WMTS、WFS、MVT 与矢量/影像空间范围',
+    hint: '在二维地图上叠加 WMS/WMTS、WFS、MVT 服务，查看矢量与影像范围',
   },
   {
     value: 'cesium',
     label: 'Cesium',
     subtitle: '3D 地球 / 3D Tiles / 重力数据 / 地质模型',
-    hint: '叠加地形、3D Tiles、重力数据、地质模型、白模要素点查与重力数据渲染',
+    hint: '叠加地形、3D Tiles、重力数据与地质模型，支持要素点查',
   },
   {
     value: 'three',
     label: 'Three.js',
     subtitle: '3D 单体模型 / 地质模型 / 动画',
-    hint: '加载 GLB/GLTF/OBJ/FBX/STL/PLY 单体模型，以及钻孔地质模型（地层 GLB、贴图与钻孔柱）',
+    hint: '查看 GLB/GLTF/OBJ/FBX/STL/PLY 单体模型与地质模型（地层、贴图、钻孔柱）',
   },
 ]
 

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
   NAlert,
@@ -70,7 +70,7 @@ const isModel3d = computed(() => props.category === 'model_3d')
 const isGeology = computed(() => props.category === 'geology')
 /**
  * 自动任务提示：
- * - imagery / terrain 按所选文件是否 .zip 分流：预切片瓦片包走入库任务，其余走原始数据处理；
+ * - imagery / terrain 按所选文件是否 .zip 分流：已切好的瓦片包走入库任务，其余走原始数据处理；
  * - model_3d 按文件名后缀在 ingest_three_model / package_3dtiles 间分流；
  * - 以上类别未选文件时返回 null，由提示文案说明两种分支；其余类别沿用固定自动任务。
  */
@@ -101,7 +101,7 @@ const exceedsDirectLimit = computed(() =>
 )
 
 const modeHint = computed(() =>
-  mode.value === 'direct' ? '后端直传（≤100MB）' : '预签名直传（默认）',
+  mode.value === 'direct' ? '普通上传（≤100MB）' : '大文件直传（默认）',
 )
 
 const canSubmit = computed(() => {
@@ -211,7 +211,7 @@ function handleFileChange(options: { fileList: UploadFileInfo[] }) {
 }
 
 async function doDirectUpload(file: File, datasetName: string) {
-  statusText.value = '正在通过后端直传文件...'
+  statusText.value = '正在上传文件…'
   progress.value = 0
   const fd = new FormData()
   fd.append('name', datasetName)
@@ -237,7 +237,7 @@ async function handleSubmit() {
   }
 
   if (mode.value === 'direct' && file.size > MAX_DIRECT_UPLOAD_BYTES) {
-    message.warning('后端直传模式仅支持 ≤100MB 的文件')
+    message.warning('普通上传仅支持 100MB 及以下的文件')
     return
   }
 
@@ -250,7 +250,7 @@ async function handleSubmit() {
   try {
     if (mode.value === 'direct') {
       await doDirectUpload(file, trimmedName)
-      message.success('数据集上传成功，处理任务已自动投递')
+      message.success('数据集上传成功，处理任务已自动提交')
       emit('update:show', false)
       emit('success')
       return
@@ -258,7 +258,7 @@ async function handleSubmit() {
 
     // Presigned direct upload to RustFS/S3: contentType must match PUT Content-Type header
     const contentType = file.type || 'application/octet-stream'
-    statusText.value = '正在签发对象存储预签名地址...'
+    statusText.value = '正在准备上传…'
     let presign
     try {
       presign = await presignDataset({
@@ -268,14 +268,14 @@ async function handleSubmit() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 40001) {
         if (file.size > MAX_DIRECT_UPLOAD_BYTES) {
-          fallbackHint.value = '当前为 local 存储模式，仅支持 ≤100MB 的后端直传'
+          fallbackHint.value = '当前环境不支持大文件直传，请将文件缩小到 100MB 以内后重试。'
           statusText.value = ''
           return
         }
-        fallbackHint.value = '当前后端处于 local 存储模式，不支持预签名直传，已自动降级为后端直传上传。'
+        fallbackHint.value = '当前环境不支持大文件直传，已自动改用普通上传。'
         mode.value = 'direct'
         await doDirectUpload(file, trimmedName)
-        message.success('已降级为后端直传并上传成功，处理任务已自动投递')
+        message.success('已自动改用普通上传，上传成功，处理任务已自动提交')
         emit('update:show', false)
         emit('success')
         return
@@ -293,7 +293,7 @@ async function handleSubmit() {
       { 'Content-Type': contentType },
     )
 
-    statusText.value = '上传完成，正在登记数据集记录...'
+    statusText.value = '上传完成，正在保存数据集信息…'
     await createDataset({
       name: trimmedName,
       category: category.value,
@@ -301,23 +301,23 @@ async function handleSubmit() {
       folderId: props.folderId && props.folderId > 0 ? props.folderId : undefined,
     })
 
-    message.success('数据集上传并登记成功，处理任务已自动投递')
+    message.success('数据集上传成功，处理任务已自动提交')
     emit('update:show', false)
     emit('success')
   } catch (err) {
     errorText.value =
       err instanceof ApiError
         ? err.traceId
-          ? `${err.message}（traceId: ${err.traceId}）`
+          ? `${err.message}（排查编号：${err.traceId}）`
           : err.message
-        : '对象存储直传失败，请检查 CORS 配置或切换为后端直传'
+        : '大文件直传失败，请检查网络后重试，或改用普通上传（仅支持 100MB 以内文件）'
     progress.value = 0
     if (err instanceof ApiError) {
       if (mode.value === 'presign' && err.code !== 40001) {
-        message.error(err.traceId ? `${err.message}（traceId: ${err.traceId}）` : err.message)
+        message.error(err.traceId ? `${err.message}（排查编号：${err.traceId}）` : err.message)
       }
     } else {
-      message.error('对象存储直传失败，请检查 CORS 配置或切换为后端直传')
+      message.error('大文件直传失败，请检查网络后重试，或改用普通上传（仅支持 100MB 以内文件）')
     }
     statusText.value = ''
   } finally {
@@ -346,7 +346,6 @@ async function handleSubmit() {
       <div class="upload-context">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span class="upload-category-pill">{{ CATEGORY_LABELS[category] }}</span>
-          <code class="font-mono-code text-[11px] text-slate-400">{{ category }}</code>
           <span class="text-[11px] text-slate-500">类别由当前数据集页面决定</span>
         </div>
         <div
@@ -362,59 +361,43 @@ async function handleSubmit() {
         </div>
         <p class="upload-context__hint">
           <template v-if="isModel3d">
-            上传登记成功后，控制面按文件后缀自动分流处理任务：
+            上传成功后，会按文件后缀自动提交处理任务：
             <code class="font-mono-code text-cyan-300">{{ modelStandaloneSuffixes }}</code>
-            →
-            <code class="font-mono-code text-cyan-300">ingest_three_model</code>；
-            其余后缀（含 <code class="font-mono-code text-cyan-300">{{ modelPackageSuffixes }}</code>）→
-            <code class="font-mono-code text-cyan-300">package_3dtiles</code>。
+            按单个三维模型入库；其余后缀（含 <code class="font-mono-code text-cyan-300">{{ modelPackageSuffixes }}</code>）打包为 3D Tiles。
             <template v-if="autoJobType">
-              当前文件预计投递
-              <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>。
+              当前文件将自动提交「<code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobLabel }}</code>」任务。
             </template>
             进度可在「任务中心」查看。
           </template>
           <template v-else-if="isGeology">
-            支持 ZIP（collar + strata 双表）、XLSX（双 Sheet）或 CSV（单表）钻孔数据；上传登记成功后自动投递
-            <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
-            进行元数据探测。SRID 需在「地质建模」中显式选择并完成数据校验（质检 / Warning）后再建模。
+            支持 ZIP（collar 和 strata 两张表）、XLSX（两个工作表）或 CSV（单张表）的钻孔数据；上传成功后会自动提交
+            <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobLabel }}</code>
+            任务，解析并检查钻孔数据。请在「地质建模」中选择坐标系并完成质检后再建模。
           </template>
           <template v-else-if="category === 'imagery'">
             <template v-if="autoJobType">
-              栅格数据支持原始影像或预切片瓦片 .zip（{z}/{x}/{y}.png|webp|jpg）。
-              当前文件将自动投递
-              <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
-              （{{ autoJobLabel }}）。进度可在「任务中心」查看。
+              栅格数据支持原始影像或已切好的瓦片包 .zip（{z}/{x}/{y}.png|webp|jpg）。
+              当前文件将自动提交「<code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobLabel }}</code>」任务。
+              进度可在「任务中心」查看。
             </template>
             <template v-else>
-              栅格数据支持原始影像（GeoTIFF / ERDAS IMG）或预切片瓦片 .zip（{z}/{x}/{y}.png|webp|jpg）。
-              上传成功后，预切片瓦片 .zip 自动投递
-              <code class="font-mono-code text-cyan-300">ingest_imagery_tiles</code>
-              （预切片影像入库），原始影像自动投递
-              <code class="font-mono-code text-cyan-300">build_cog</code>
-              （栅格数据优化）。进度可在「任务中心」查看。
+              栅格数据支持原始影像（GeoTIFF / ERDAS IMG）或已切好的瓦片包 .zip（{z}/{x}/{y}.png|webp|jpg）。
+              上传成功后，已切好的瓦片包会入库，原始影像会进行栅格数据优化，并自动提交处理任务。进度可在「任务中心」查看。
             </template>
           </template>
           <template v-else-if="category === 'terrain'">
             <template v-if="autoJobType">
-              地形数据支持原始 DEM 或预切片瓦片 .zip（含 layer.json 与 .terrain / Terrain-RGB 瓦片 png/webp）。
-              当前文件将自动投递
-              <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
-              （{{ autoJobLabel }}）。进度可在「任务中心」查看。
+              地形数据支持原始 DEM 或已切好的瓦片包 .zip（含 layer.json 与 .terrain / Terrain-RGB 瓦片 png/webp）。
+              当前文件将自动提交「<code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobLabel }}</code>」任务。
+              进度可在「任务中心」查看。
             </template>
             <template v-else>
-              地形数据支持原始 DEM 或包含 layer.json 与 .terrain / Terrain-RGB 瓦片（png/webp）的预切片 .zip。
-              上传成功后，预切片瓦片 .zip 自动投递
-              <code class="font-mono-code text-cyan-300">ingest_terrain_tiles</code>
-              （预切片地形入库），原始 DEM 自动投递
-              <code class="font-mono-code text-cyan-300">build_terrain</code>
-              （地形切片）。进度可在「任务中心」查看。
+              地形数据支持原始 DEM，或已切好的瓦片包 .zip（含 layer.json 与 .terrain / Terrain-RGB 瓦片 png/webp）。
+              上传成功后，已切好的瓦片包会入库，原始 DEM 会进行地形切片，并自动提交处理任务。进度可在「任务中心」查看。
             </template>
           </template>
           <template v-else>
-            上传登记成功后自动投递处理任务
-            <code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobType }}</code>
-            ，进度可在「任务中心」查看。
+            上传成功后会自动提交「<code class="font-mono-code text-cyan-300" data-upload-auto-job>{{ autoJobLabel }}</code>」处理任务，进度可在「任务中心」查看。
           </template>
         </p>
       </div>
@@ -438,7 +421,7 @@ async function handleSubmit() {
                   支持 {{ pageMeta.fileHint }}
                 </div>
                 <div v-if="isGeology" class="mt-1 text-[11px] text-slate-500">
-                  ZIP 需包含 collar + strata 双表；XLSX 需双 Sheet；CSV 为单表
+                  ZIP 需包含 collar 和 strata 两张表；XLSX 需包含两个工作表；CSV 为单张表
                 </div>
                 <div v-if="selectedFile" class="mt-2 text-xs text-cyan-300 font-mono-code font-medium">
                   已选择：{{ selectedFile.name }}（{{ formatBytes(selectedFile.size) }}）
@@ -480,7 +463,7 @@ async function handleSubmit() {
       </NAlert>
 
       <div v-if="uploading || progress > 0" class="upload-progress mt-4 space-y-1.5" data-upload-progress>
-        <div class="text-xs text-cyan-300 font-mono-code">{{ statusText || '正在上传...' }}</div>
+        <div class="text-xs text-cyan-300 font-mono-code">{{ statusText || '正在上传…' }}</div>
         <NProgress
           type="line"
           :percentage="progress"
@@ -515,11 +498,11 @@ async function handleSubmit() {
         >
           <div class="mb-1.5 text-xs text-slate-300">上传方式</div>
           <NRadioGroup v-model:value="mode" :disabled="uploading">
-            <NRadioButton value="presign">大文件直传（推荐大文件）</NRadioButton>
+            <NRadioButton value="presign">大文件直传</NRadioButton>
             <NRadioButton value="direct">普通上传（≤100MB）</NRadioButton>
           </NRadioGroup>
           <p class="upload-advanced-hint">
-            大文件推荐使用直传方式上传，单个文件超过 100MB 时必须使用大文件直传。
+            超过 100MB 的文件请使用大文件直传；100MB 及以下的文件可用普通上传。
           </p>
         </div>
       </div>
@@ -535,7 +518,7 @@ async function handleSubmit() {
           data-upload-submit
           @click="handleSubmit"
         >
-          {{ uploading ? '上传中...' : '开始上传' }}
+          {{ uploading ? '上传中…' : '开始上传' }}
         </NButton>
       </NSpace>
     </template>

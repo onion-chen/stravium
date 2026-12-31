@@ -73,7 +73,7 @@ function tabTarget(tab: WorkspaceTab) {
         <span class="geology-workspace-switcher__sep" aria-hidden="true">/</span>
         <span>地质模型</span>
       </span>
-      <span class="geology-workspace-switcher__meta">入库、建模与配色贴图在同一工作区完成</span>
+      <span class="geology-workspace-switcher__meta">数据集、地质建模与配色贴图都在这里</span>
     </div>
 
     <nav

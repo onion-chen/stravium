@@ -287,7 +287,7 @@ function legendShape(idx: number) {
 <template>
   <div class="style-preview-card" data-style-preview-card>
     <div class="style-preview-head">
-      <span class="style-preview-title">实时效果预览</span>
+      <span class="style-preview-title">效果预览</span>
       <span class="style-preview-meta">{{ geometryLabel }} · {{ renderModeLabel }}</span>
     </div>
 
@@ -390,10 +390,10 @@ function legendShape(idx: number) {
             <text x="140" y="68" text-anchor="middle" class="style-preview-caption">
               {{
                 style.renderMode === 'categorized'
-                  ? '点击「一键分类」生成图例'
+                  ? '点击「生成图例」查看分类结果'
                   : style.renderMode === 'rule_based'
                     ? '添加并启用规则后在此预览图例'
-                    : '点击「自动分级」生成区间'
+                    : '点击「生成区间」查看分级结果'
               }}
             </text>
           </template>

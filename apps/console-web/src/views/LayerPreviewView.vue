@@ -256,7 +256,7 @@ const filteredEmptyTitle = computed(() => {
 
 const filteredEmptyHint = computed(() => {
   if (searchActive.value && folderActive.value) return '试试清空搜索词，或切换到其他目录。'
-  if (searchActive.value) return '换个关键词试试，支持按图层名称或标识搜索。'
+  if (searchActive.value) return '换个关键词试试，支持按图层名称或服务标识搜索。'
   if (folderActive.value) return '试试切换到其他目录。'
   return '调整筛选条件后再试试。'
 })
@@ -755,7 +755,7 @@ function goLayers() {
 function copyServiceUrl(layer: GisLayerPreview) {
   const raw = (layer.serviceUrl || '').trim()
   if (!raw) {
-    message.warning('该图层暂未提供服务地址')
+    message.warning('该图层暂无服务地址，无法复制')
     return
   }
   void copyText(toAbsoluteUrl(raw), `已复制 ${layer.name} 的服务地址`)
@@ -810,7 +810,7 @@ async function applyLayerQuerySelection(token: string) {
   const seq = ++queryApplySeq
   const target = findLayerByQueryToken(token)
   if (!target) {
-    message.warning('未找到指定图层，可能已停用或被删除')
+    message.warning('未找到指定图层，可能已停用或被删除，请在图层目录中重新选择')
     return
   }
   const engine = preferredPreviewEngineForLayer(target)
@@ -1414,7 +1414,7 @@ onBeforeUnmount(() => {
                             <div class="service-pop">
                               <div class="service-pop__name" :title="layer.name">{{ layer.name }}</div>
                               <div class="service-pop__row">
-                                <span class="service-pop__key">标识</span>
+                                <span class="service-pop__key">服务标识</span>
                                 <span class="service-pop__val font-mono-code">{{ layer.slug }}</span>
                               </div>
                               <div class="service-pop__row">
@@ -1503,7 +1503,7 @@ onBeforeUnmount(() => {
                     :data-jump-engine="jumpTargetEngine(layer)"
                     :title="`切换到 ${previewEngineLabel(jumpTargetEngine(layer))} 并叠加此图层`"
                     @click="jumpToLayerEngine(layer)"
-                  >切至 {{ previewEngineLabel(jumpTargetEngine(layer)) }}</button>
+                  >切换到 {{ previewEngineLabel(jumpTargetEngine(layer)) }}</button>
                 </div>
               </div>
             </section>
@@ -1529,11 +1529,11 @@ onBeforeUnmount(() => {
               data-stack-clear
               :disabled="stackCount === 0"
               title="清空当前引擎的已叠加图层"
-              aria-label="一键清空"
+              aria-label="清空当前引擎的已叠加图层"
               @click="clearCurrentStack"
             >
               <template #icon><NIcon size="13"><TrashOutline /></NIcon></template>
-              一键清空
+              清空叠加
             </NButton>
           </div>
 
@@ -1742,7 +1742,7 @@ onBeforeUnmount(() => {
           <div
             class="engine-group"
             role="group"
-            aria-label="三引擎预览切换"
+            aria-label="预览引擎切换"
             data-tour="preview-engine-bar"
             data-preview-engine-bar
             :data-active-engine="activeEngine"

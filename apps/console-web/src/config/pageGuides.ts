@@ -78,7 +78,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-overview',
     title: '工作台概览',
     description:
-      '控制台首页汇总数据集、处理任务与服务健康状态，并提供「快速开始」四步入口。先在这里掌握全局运行情况，再进入具体业务。',
+      '工作台首页汇总数据集、处理任务和服务状态，并提供「快速开始」四步入口。先在这里了解整体运行情况，再进入具体页面。',
     target: '[data-tour="menu-overview"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
@@ -87,17 +87,17 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-preview',
     title: '图层预览',
     description:
-      '侧栏「工作台 → 图层预览」在控制台内打开：可切换「图层目录 / 已叠加」，按类型或目录查找图层，勾选叠加当前引擎可用图层；点击行内「定位 / 复制地址 / 更多」，并在「已叠加」中调整顺序、透明度和显隐。',
+      '在控制台内打开图层预览：按类型或目录查找图层，勾选后叠加到当前引擎；可在「图层目录 / 已叠加」间切换，调整顺序、透明度和显隐，并通过行内操作定位或复制地址。',
     target: '[data-tour="menu-layer-preview"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
-    hint: '直接在当前控制台内切换，不会打断手头工作。',
+    hint: '在控制台内直接切换，无需跳转其他页面。',
   },
   {
     id: 'console-datasets',
     title: '六类数据集管理',
     description:
-      '「数据集管理」按资产类型分为矢量数据、栅格数据、地形数据、三维模型、重力数据、地质模型六个分类；地质模型把数据集、地质建模与配色贴图合并在同一工作区，通过顶部页签切换。',
+      '「数据集管理」分为矢量、栅格、地形、三维模型、重力、地质模型六类；地质模型的数据集、地质建模与配色贴图在同一工作区，通过顶部页签切换。',
     target: '[data-tour="menu-datasets"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true, expandedKeys: ['/datasets'] },
@@ -107,7 +107,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-processing-geology',
     title: '数据工坊与地质建模',
     description:
-      '「数据工坊」把影像处理、地形处理、矢量加工、三维切片、后处理与通用工具收进同一个工作台，分 6 大组、共 17 类工具。进入后选工具、按步骤配置并提交，提交后在「任务中心」查看进度和结果；地质模型的地质建模与配色贴图仍在「数据集管理 → 地质模型」的页签里切换。',
+      '「数据工坊」包含影像、地形、矢量、三维切片、后处理和通用工具，共 6 大组 17 类。进入后选工具、按步骤配置并提交，在「任务中心」查看进度和结果；地质建模与配色贴图在「数据集管理 → 地质模型」的页签中切换。',
     target: '[data-tour="menu-toolbox"]',
     extraTargets: ['[data-tour="menu-dataset-geology"]'],
     highlightFrom: '.n-menu-item-content',
@@ -117,7 +117,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-jobs',
     title: '任务中心',
     description:
-      '所有处理任务在这里汇合：可按工具类型、状态、队列与数据集筛选，对失败或已取消的任务重试、对排队或运行中的任务取消；存在活动任务时每 3 秒自动刷新。',
+      '所有处理任务都在这里：可按工具类型、状态、处理类型与数据集筛选；失败或已取消的任务可重试，等待中或运行中的任务可取消；有任务运行时每 3 秒自动刷新。',
     target: '[data-tour="menu-jobs"]',
     highlightFrom: '.n-menu-item-content',
     reveal: { sidebar: true },
@@ -126,7 +126,7 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
     id: 'console-layers',
     title: '图层服务与图层预览',
     description:
-      '「图层服务」直接展示已发布的地图与模型服务，可新建、筛选，并在服务行内点击「编辑」修改样式、版本与访问范围；「图层预览」在控制台内把已启用图层叠加到 OpenLayers / Cesium / Three.js 画布。',
+      '「图层服务」展示已发布的地图与模型服务，可新建、筛选，并在行内点击「编辑」修改样式、版本与访问范围；「图层预览」在控制台内把已启用图层叠加到 OpenLayers / Cesium / Three.js 画布。',
     target: '[data-tour="menu-layers"]',
     extraTargets: ['[data-tour="menu-layer-preview"]'],
     highlightFrom: '.n-menu-item-content',
@@ -134,9 +134,9 @@ export const CONSOLE_GLOBAL_GUIDE_STEPS: GuideStep[] = [
   },
   {
     id: 'console-health',
-    title: '顶栏三服务探针',
+    title: '顶栏服务状态',
     description:
-      '顶栏探针聚合 API（控制面）、GDAL（计算面）、Mapnik（出图面）的连通状态；点击可展开延迟明细并重新探测 /api/v1/ping，发现异常时优先检查这里。',
+      '顶栏显示接口服务、数据处理、地图出图三项服务的连通状态；点击可查看延迟并重新检测，发现异常时先检查这里。',
     target: '[data-tour="topbar-health"]',
     fallbackTargets: ['.health-pill'],
     padding: 6,
@@ -170,23 +170,23 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
     steps: [
       {
         id: 'dashboard-hero',
-        title: '欢迎区与快捷操作',
+        title: '页面顶部与快捷操作',
         description:
-          '页头提供「刷新数据」与「上传数据集」两个快捷操作；「上传数据集」会跳转到数据集管理并按类别创建资产。',
+          '页头提供「刷新数据」与「上传数据集」两个快捷操作；「上传数据集」会跳转到数据集管理，按类别创建数据集。',
         target: '[data-tour="dashboard-hero"]',
       },
       {
         id: 'dashboard-quick',
         title: '快速开始四步',
         description:
-          '「快速开始」把上传数据 → 处理任务 → 发布图层 → 预览验证串成四步，并高亮建议的下一步；点击任一卡片可直接进入对应页面。',
+          '「快速开始」按上传数据 → 数据工坊 → 发布图层 → 图层预览四步排列，并高亮建议的下一步；点击卡片可直接进入对应页面。',
         target: '[data-tour="dashboard-quick"]',
       },
       {
         id: 'dashboard-metrics',
         title: '核心指标总览',
         description:
-          '「核心指标」汇总数据集（含六类分布与失败数）、处理任务、图层服务等运行数据；单个模块加载失败时可在此重试，不影响其它模块。',
+          '「核心指标」汇总数据集（含六类分布与失败数）、处理任务、图层服务等数据；单个模块加载失败时可在此重试，不影响其他模块。',
         target: '[data-tour="dashboard-metrics"]',
       },
       {
@@ -206,25 +206,25 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
     steps: [
       {
         id: 'datasets-upload',
-        title: '上传 / 新建当前类别资产',
+        title: '上传 / 新建当前类别数据集',
         description:
-          '当前页面对应一种数据集类别：矢量数据、栅格数据、地形数据、三维模型、重力数据可点击右上角「上传…」，地质模型则点击右上角「地质建模」。进入地质模型后，可在工作区顶部的页签切换数据集、地质建模与配色贴图。',
+          '当前页面对应一种数据集类别：矢量、栅格、地形、三维模型、重力数据可点击右上角「上传…」，地质模型则点击右上角「地质建模」。进入地质模型后，可在工作区顶部的页签切换数据集、地质建模与配色贴图。',
         target: '[data-tour="datasets-upload"]',
         fallbackTargets: ['[data-tour="datasets-hero"]'],
-        hint: '左侧「数据集管理」只保留六类资产，地质模型内部再通过页签切换。',
+        hint: '左侧「数据集管理」只保留六类数据集，地质模型内部再通过页签切换。',
       },
       {
         id: 'datasets-filters',
-        title: '状态芯片、搜索与刷新',
+        title: '状态筛选、搜索与刷新',
         description:
-          '用状态芯片快速筛选（全部/就绪/处理中/失败等），结合名称搜索定位数据集；「刷新」会重新拉取当前类别的列表与计数。',
+          '用状态按钮快速筛选（全部 / 就绪 / 处理中 / 失败），结合名称搜索定位数据集；「刷新」会重新加载当前类别的列表和数量。',
         target: '[data-tour="datasets-filters"]',
       },
       {
         id: 'datasets-list',
         title: '数据集列表与行内操作',
         description:
-          '列表展示当前类别的数据集、状态与大小；点击行查看详情后可继续「去数据工坊」「发布图层」「生成白模」或「提交处理任务」，删除等危险操作需二次确认。',
+          '列表展示当前类别的数据集、状态与更新时间；点击行查看详情后可继续「去数据工坊」「发布图层」「生成白模」或「提交处理任务」，删除前会再次确认。',
         target: '[data-tour="datasets-list"]',
       },
     ],
@@ -277,14 +277,14 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'geo-hero',
         title: '建模向导概览',
         description:
-          '地质建模分 4 步：数据源与坐标系 → 质检 → 建模参数 → 确认提交；页头同时提供模板下载、配色贴图与数据集快捷入口。',
+          '地质建模分 4 步：数据源与坐标系 → 质检 → 建模参数 → 确认提交；页头同时提供模板下载、配色贴图与数据集入口。',
         target: '[data-tour="geo-hero"]',
       },
       {
         id: 'geo-mode',
         title: '数据源模式',
         description:
-          '可上传新的钻孔文件（ZIP 双表 / XLSX 双表 / CSV 单表），或复用已入库的地质数据集；两种模式都要显式指定钻孔坐标的 EPSG SRID，再点击质检。',
+          '可上传新的钻孔文件（ZIP 双表 / XLSX 双表 / CSV 单表），或复用已入库的地质数据集；两种模式都要指定钻孔坐标对应的坐标系编号（EPSG），再点击质检。',
         target: '[data-tour="geo-mode-switch"]',
         fallbackTargets: ['[data-tour="geo-hero"]'],
       },
@@ -292,7 +292,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'geo-main',
         title: '按步骤质检与提交',
         description:
-          '步骤条展示当前进度；质检发现阻断性错误时无法进入下一步，修正后需重新质检。确认参数后提交 build_geology_model 任务，再到任务中心跟踪并到 Three.js / Cesium 查看成果。',
+          '步骤条展示当前进度；质检发现阻断性错误时无法进入下一步，修正后需重新质检。确认参数后提交建模任务，再到任务中心查看进度，并在 Three.js / Cesium 中查看结果。',
         target: '[data-tour="geo-main"]',
       },
     ],
@@ -305,7 +305,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-create',
         title: '新建任务入口',
         description:
-          '「新建任务」会前往数据工坊，在 6 大组、17 类工具里选工具并按步骤提交；需要手写参数时可用「高级自定义任务」直接创建。',
+          '「新建任务」会前往数据工坊，在 6 大组 17 类工具中选择并按步骤提交；需要手写参数时可使用「高级自定义任务」。',
         target: '[data-tour="jobs-create"]',
         fallbackTargets: ['[data-tour="jobs-hero"]'],
       },
@@ -313,7 +313,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-filters',
         title: '筛选与刷新',
         description:
-          '按工具类型、任务状态、队列与数据集筛选任务，点击「刷新」重新拉取当前页数据。',
+          '按工具类型、任务状态、处理类型与数据集筛选任务，点击「刷新」重新加载当前页。',
         target: '[data-tour="jobs-filters"]',
         fallbackTargets: ['[data-tour="jobs-hero"]'],
       },
@@ -321,7 +321,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'jobs-list',
         title: '任务列表与行内操作',
         description:
-          '列表展示任务类型、队列、状态、进度与错误信息；失败或已取消的任务可重试，排队/运行中的任务可取消；底部分页可调整每页数量。',
+          '列表展示任务类型、处理类型、状态、进度与错误信息；失败或已取消的任务可重试，等待中或运行中的任务可取消；底部分页可调整每页数量。',
         target: '[data-tour="jobs-list"]',
       },
     ],
@@ -334,14 +334,14 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'layers-toolbar',
         title: '筛选与发布入口',
         description:
-          '按服务类型、可见性与启停状态筛选已发布服务，并刷新列表；右上角「图层预览」进入控制台内置预览页（列表行内「预览」会带上当前图层自动选中定位），「新建图层」进入发布编辑器。已发布服务直接点击行内「编辑」即可修改；页头「隐藏目录栏」可收起左侧目录，顶栏「隐藏侧栏」可收起最左侧导航。',
+          '按服务类型、可见性与启停状态筛选已发布服务，并可刷新列表；右上角「图层预览」进入控制台内置预览页（行内「预览」会带上当前图层自动定位），「新建图层」进入发布页。点击行内「编辑」可修改服务；页头「隐藏目录栏」可收起左侧目录，顶栏「隐藏侧栏」可收起最左侧导航。',
         target: '[data-tour="layers-toolbar"]',
       },
       {
         id: 'layers-create',
         title: '新建图层',
         description:
-          '「新建图层」选择数据集与目标服务类型（WMS/WMTS、WFS、MVT、地形、3D Tiles 等），配置样式、版本与访问范围后发布上线。',
+          '「新建图层」选择数据集与服务类型（WMS/WMTS、WFS、MVT、地形、3D Tiles 等），配置样式、版本与访问范围后发布。',
         target: '[data-tour="layers-create"]',
         fallbackTargets: ['[data-tour="layers-toolbar"]'],
       },
@@ -349,7 +349,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'layers-list',
         title: '已发布服务列表与修改入口',
         description:
-          '列表展示服务名称、slug、服务类型、关联数据集、样式版本、缩放层级、可见性与启停状态；直接点击行内「编辑」（或服务名称）即可修改样式与配置，另可预览（仅启用图层）、3D 预览、复制服务地址、启停或删除。',
+          '列表展示图层名称、服务标识、服务类型、关联数据集、版本、缩放范围、可见性与启停状态；点击行内「编辑」或图层名称可修改样式与配置，也可预览（仅启用的图层）、复制服务地址或删除。',
         target: '[data-tour="layers-list"]',
       },
     ],
@@ -370,7 +370,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'preview-engine',
         title: '切换预览引擎',
         description:
-          '画布上方可切换 OpenLayers / Cesium / Three.js 预览引擎，按钮后的数量表示当前引擎可用的图层数；主列表只展示当前引擎可用的图层，其余图层收在底部「其他引擎图层」折叠区，展开后可一键切换引擎并勾选定位。',
+          '画布上方可切换 OpenLayers / Cesium / Three.js 预览引擎，按钮后的数量表示当前引擎可用的图层数；主列表只展示当前引擎可用的图层，其余图层收在底部「其他引擎图层」折叠区，展开后可切换引擎并勾选定位。',
         target: '[data-tour="preview-engine-bar"]',
         fallbackTargets: ['[data-preview-engine-bar]'],
         padding: 6,
@@ -379,16 +379,16 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'preview-stack',
         title: '管理已叠加图层',
         description:
-          '切到「已叠加」可集中管理当前引擎已勾选的图层：拖拽条目调整叠加顺序，点击条目展开内联透明度滑块，用显隐开关控制显示，也可定位、移出画布或一键清空。',
+          '切到「已叠加」可集中管理当前引擎已勾选的图层：拖拽条目调整叠加顺序，点击条目展开透明度滑块，用显隐开关控制显示，也可定位、移出画布或清空全部。',
         target: '[data-tour="preview-stack-tab"]',
         fallbackTargets: ['[data-tour="preview-layer-panel"]', '[data-preview-layer-panel]'],
         padding: 6,
       },
       {
         id: 'preview-layer-actions',
-        title: 'Hover 图层行操作',
+        title: '图层行操作',
         description:
-          '在「图层目录」中悬停或聚焦某个图层行，右侧会渐进显示「定位 / 复制地址 / 更多」：定位可缩放到图层范围，复制地址可粘贴到 QGIS / ArcGIS 等客户端，「更多」中可查看服务标识与样式版本，或直接去编辑样式；私有图层仅以小锁图标轻提示。',
+          '在「图层目录」中悬停或聚焦某个图层行，右侧会显示「定位 / 复制地址 / 更多」：定位可缩放到图层范围，复制地址可粘贴到 QGIS / ArcGIS 等客户端，「更多」中可查看服务标识与版本，或直接编辑样式；私有图层仅以小锁图标提示。',
         target: '[data-tour="preview-layer-item"]',
         fallbackTargets: ['[data-tour="preview-layer-panel"]', '[data-preview-layer-panel]'],
         padding: 5,
@@ -404,7 +404,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'apikeys-toolbar',
         title: '访问密钥总览',
         description:
-          'API Key 用于保护私有 OGC、瓦片与三维服务；客户端请求需在请求头携带 X-API-Key，密钥明文只在签发成功时展示一次。',
+          'API Key 用于保护私有地图、瓦片与三维服务；客户端请求需在请求头携带 X-API-Key，密钥只在签发成功时显示一次。',
         target: '[data-tour="apikeys-toolbar"]',
       },
       {
@@ -419,7 +419,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'apikeys-create',
         title: '签发新密钥',
         description:
-          '点击「签发密钥」创建新密钥并设置名称、作用域、有效期与可访问的服务范围；可选择全部服务，或按服务/文件夹指定；生成后请立即复制并妥善保存明文。',
+          '点击「签发密钥」创建新密钥并设置名称、权限范围、有效期与可访问的服务；可选择全部服务，或按服务/文件夹指定；生成后请立即复制并妥善保存。',
         target: '[data-tour="apikeys-create"]',
         fallbackTargets: ['[data-tour="apikeys-toolbar"]'],
       },
@@ -427,7 +427,7 @@ export const CONSOLE_PAGE_GUIDE_MAP: Record<ConsolePageGuideKey, ConsolePageGuid
         id: 'apikeys-list',
         title: '密钥列表与吊销',
         description:
-          '列表展示密钥名称、前缀、作用域、已授权服务数、过期时间与状态；可随时点「编辑权限」调整授权范围；不再使用的密钥可吊销，吊销后使用该密钥的请求将立即失效。',
+          '列表展示密钥名称、前缀、权限范围、已授权服务数、过期时间与状态；可随时点「编辑权限」调整授权范围；不再使用的密钥可吊销，吊销后使用该密钥的请求立即失效。',
         target: '[data-tour="apikeys-list"]',
       },
     ],

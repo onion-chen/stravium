@@ -40,7 +40,7 @@ function handleSubmittingChange(value: boolean) {
     @update:show="(value: boolean) => emit('update:show', value)"
   >
     <template #header-extra>
-      <span class="font-mono-code text-[11px] text-cyan-400/90">extrude_3dtiles</span>
+      <span class="font-mono-code text-[11px] text-cyan-400/90">矢量挤出</span>
     </template>
 
     <Extrude3dForm

@@ -64,7 +64,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'upload',
     index: '01',
     title: '上传数据',
-    desc: '上传矢量数据、栅格数据、地形数据、三维模型（含 3D Tiles 与单体模型）、重力数据，或在地质模型工作区中完成地质建模。',
+    desc: '上传矢量、栅格、地形、三维模型（含 3D Tiles 与单体模型）或重力数据，也可在地质模型中完成建模。',
     meta: '进入数据集管理',
     to: '/datasets/vector',
     icon: CloudUploadOutline,
@@ -73,7 +73,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'processing',
     index: '02',
     title: '数据工坊',
-    desc: '栅格与影像处理、地形处理、矢量加工、三维切片、瓦片后处理与通用工具，共 6 大组 17 类单职责工具；选工具、选输入、填参数并提交。',
+    desc: '提供栅格与影像、地形、矢量、三维切片、瓦片后处理和通用工具；选工具、选输入、填参数后提交。',
     meta: '6 大组 17 类工具',
     to: '/toolbox',
     icon: ConstructOutline,
@@ -82,7 +82,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'publish',
     index: '03',
     title: '发布图层',
-    desc: '把就绪数据集发布为 WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three.js 模型、重力数据或地质模型服务。',
+    desc: '将已就绪数据集发布为 WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three.js 模型、重力或地质模型服务。',
     meta: '新建图层',
     to: '/layers/new',
     icon: LayersOutline,
@@ -91,7 +91,7 @@ const QUICK_STEPS: QuickStep[] = [
     key: 'preview',
     index: '04',
     title: '图层预览',
-    desc: '在控制台内按数据类型或目录查找图层，叠加预览并切换 OpenLayers / Cesium / Three.js，支持要素查询与地质样式展示。',
+    desc: '按数据类型或目录查找图层，在 OpenLayers / Cesium / Three.js 中叠加预览并查询要素。',
     meta: '控制台内打开',
     to: '/layers/preview',
     icon: CompassOutline,
@@ -203,24 +203,24 @@ const nextStepKey = computed<QuickStepKey | null>(() => {
 })
 
 const quickStartHint = computed(() => {
-  if (showInitialSkeleton.value) return '正在同步平台数据状态…'
+  if (showInitialSkeleton.value) return '正在加载平台数据…'
   const step = nextStepKey.value
-  if (!loaded.value || step === null) return '按顺序完成四步，从原始数据到可预览的图层。'
+  if (!loaded.value || step === null) return '按四步顺序操作，从上传数据到预览图层。'
   switch (step) {
     case 'upload':
-      return '还没有数据集，从上传第一份空间数据开始。'
+      return '还没有数据集，先上传第一份空间数据。'
     case 'processing': {
       const active = jobStats.value?.active ?? null
       return active !== null && active > 0
         ? `有 ${active} 个任务处理中，可去数据工坊继续加工或查看进度。`
-        : '尚无就绪数据集，去数据工坊选工具、选输入、填参数并提交。'
+        : '还没有就绪的数据集，去数据工坊选择工具并提交处理。'
     }
     case 'publish':
-      return `已有 ${datasetStats.value?.ready ?? 0} 个就绪数据集，可以发布第一个图层了。`
+      return `已有 ${datasetStats.value?.ready ?? 0} 个就绪数据集，可以发布图层了。`
     case 'preview':
-      return `已有 ${layerStats.value?.total ?? 0} 个图层发布，去图层预览查看效果。`
+      return `已发布 ${layerStats.value?.total ?? 0} 个图层，可去图层预览查看。`
     default:
-      return '按顺序完成四步，从原始数据到可预览的图层。'
+      return '按四步顺序操作，从上传数据到预览图层。'
   }
 })
 
@@ -239,7 +239,7 @@ type ServiceTone = 'ok' | 'warn' | 'bad' | 'checking'
 
 const serviceSummary = computed<{ text: string; tone: ServiceTone }>(() => {
   if (serviceItems.value.every((item) => item.state === 'checking')) {
-    return { text: '探测中…', tone: 'checking' }
+    return { text: '检测中…', tone: 'checking' }
   }
   if (onlineCount.value === 3) return { text: '3/3 在线', tone: 'ok' }
   if (onlineCount.value === 0) return { text: '0/3 在线 · 全部离线', tone: 'bad' }
@@ -285,9 +285,9 @@ const jobColumns: DataTableColumns<OverviewRecentJob> = [
     render: (row) => h('span', { class: 'text-xs font-medium text-cyan-300' }, recentJobTypeLabel(row.jobType)),
   },
   {
-    title: '队列',
+    title: '处理类型',
     key: 'queue',
-    width: 90,
+    width: 96,
     render: (row) => h(StatusBadge, { kind: 'jobQueue', value: row.queue }),
   },
   {
@@ -319,7 +319,7 @@ const jobColumns: DataTableColumns<OverviewRecentJob> = [
 
 function errorText(err: unknown): string {
   if (err instanceof Error && err.message) return err.message
-  return '概览数据请求失败'
+  return '概览数据加载失败，请重试'
 }
 
 /**
@@ -380,14 +380,14 @@ onMounted(() => {
               style="width: 6px; height: 6px"
               aria-hidden="true"
             />
-            Workbench · Telemetry Overview
+            工作台概览 · 运行状态
           </span>
         </div>
         <h2 class="m-0 text-2xl font-bold font-display tracking-tight gis-gradient-title">
           欢迎回来，{{ userName }}
         </h2>
         <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-          从上传数据到图层预览，四步完成一次空间数据上线；下方同步汇总资产、任务与服务状态。
+          按「上传数据 → 数据工坊 → 发布图层 → 图层预览」四步发布空间数据；下方汇总资产、任务与服务状态。
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -417,7 +417,7 @@ onMounted(() => {
             快速开始
           </h3>
           <span class="hidden sm:inline font-mono-code text-[11px] uppercase text-slate-500">
-            // QUICK START · 4 STEPS
+            快速开始 · 4 步
           </span>
         </div>
         <p class="dash-quick__hint" role="status">{{ quickStartHint }}</p>
@@ -490,7 +490,7 @@ onMounted(() => {
             核心指标
           </h3>
           <span class="hidden sm:inline font-mono-code text-[11px] uppercase text-slate-500">
-            // CORE METRICS
+            核心指标
           </span>
         </div>
         <div class="flex items-center gap-2 font-mono-code text-[11px] text-slate-500">
@@ -506,10 +506,10 @@ onMounted(() => {
           <NIcon size="16" class="shrink-0"><AlertCircleOutline /></NIcon>
           <span class="min-w-0 flex-1">
             <template v-if="requestError">
-              概览数据加载失败（{{ requestError }}），相关指标暂以 “—” 显示。
+              概览加载失败（{{ requestError }}），相关指标暂显示为 “—”。
             </template>
             <template v-else>
-              部分数据暂不可用（{{ failedParts.join('、') }}），相关指标暂以 “—” 显示。
+              部分数据加载失败（{{ failedParts.join('、') }}），相关指标暂显示为 “—”。
             </template>
           </span>
           <NButton size="tiny" secondary :loading="loading" @click="loadOverview()">重试</NButton>
@@ -617,7 +617,7 @@ onMounted(() => {
         >
           <div class="dash-metric__head">
             <span class="dash-metric__label">
-              异步任务
+              处理任务
               <span class="dash-metric__label-sub">处理中 / 失败</span>
             </span>
             <span class="dash-metric__icon is-amber" aria-hidden="true">
@@ -650,7 +650,7 @@ onMounted(() => {
             <NSkeleton :width="190" :height="12" />
           </div>
           <div v-else class="dash-metric__extra">
-            <span>含 pending 与 running 队列任务</span>
+            <span>含等待中与运行中的任务</span>
             <span v-if="jobStats?.failed != null && jobStats.failed > 0" class="dash-metric__warn">
               · 有失败任务待处理
             </span>
@@ -711,11 +711,11 @@ onMounted(() => {
           </div>
           <div class="flex shrink-0 items-center gap-2.5">
             <span class="font-mono-code text-[11px] text-slate-500">
-              {{ healthProbing ? '探测中…' : `最近探测 ${lastCheckedLabel}` }}
+              {{ healthProbing ? '检测中…' : `最近检测 ${lastCheckedLabel}` }}
             </span>
             <NButton size="tiny" secondary :loading="healthProbing" @click="refreshServiceHealth()">
               <template #icon><NIcon><RefreshOutline /></NIcon></template>
-              重新探测
+              重新检测
             </NButton>
           </div>
         </div>
@@ -727,12 +727,12 @@ onMounted(() => {
             type="button"
             class="dash-service gis-stagger-item"
             :style="{ '--stagger-index': idx }"
-            :aria-label="`${item.label}（${item.role}）${serviceStateLabel(item.state)}${item.state === 'offline' ? '' : `，延迟 ${item.latencyLabel}`}，点击重新探测`"
+            :aria-label="`${item.label}（${item.role}）${serviceStateLabel(item.state)}${item.state === 'offline' ? '' : `，延迟 ${item.latencyLabel}`}，点击重新检测`"
             :aria-busy="healthProbing"
             :title="
               item.error
                 ? `${item.endpoint} · ${item.error}`
-                : `${item.endpoint} · 点击重新探测 /api/v1/ping`
+                : `${item.endpoint} · 点击重新检测`
             "
             @click="refreshServiceHealth()"
           >
@@ -770,9 +770,9 @@ onMounted(() => {
       <template #header>
         <div class="flex items-center gap-2.5">
           <span class="dash-section-bar" aria-hidden="true" />
-          <span class="text-sm font-semibold tracking-wide text-slate-100">最近异步处理任务</span>
+          <span class="text-sm font-semibold tracking-wide text-slate-100">最近处理任务</span>
           <span class="hidden sm:inline font-mono-code text-[11px] uppercase text-slate-500">
-            // RECENT JOBS
+            最近任务
           </span>
         </div>
       </template>
@@ -801,7 +801,7 @@ onMounted(() => {
         >
           <template #empty>
             <div class="dash-table-empty">
-              <EmptyState text="暂无任务记录" hint="在数据工坊提交处理任务后，这里会展示最近进度" />
+              <EmptyState text="暂无任务" hint="在数据工坊提交处理任务后，这里会显示最近进度" />
               <NButton size="small" secondary type="primary" @click="router.push('/toolbox')">
                 去数据工坊 →
               </NButton>

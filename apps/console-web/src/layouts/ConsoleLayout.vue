@@ -237,8 +237,8 @@ const aggregateState = computed(() => {
 const aggregateLabel = computed(() => {
   if (aggregateHealth.value === 'healthy') return '服务正常'
   if (aggregateHealth.value === 'degraded') return '部分离线'
-  if (aggregateHealth.value === 'offline') return 'API OFFLINE'
-  return '探测中…'
+  if (aggregateHealth.value === 'offline') return '服务离线'
+  return '检测中…'
 })
 
 /* ---------------- v1.11 页面指引：全局入门 + 当前页重点操作 ---------------- */
@@ -389,7 +389,7 @@ onBeforeUnmount(() => {
             class="truncate font-mono-code tracking-[0.16em] uppercase text-[9.5px]"
             :class="isLight ? 'text-[#2563EB]/85' : 'text-cyan-400/85'"
           >
-            Spatial Ops · Live
+            空间数据控制台
           </div>
         </div>
       </div>
@@ -476,7 +476,7 @@ onBeforeUnmount(() => {
             </template>
             <div class="guide-menu" role="group" aria-label="页面指引选项">
               <div class="guide-menu__head">
-                <div class="guide-menu__kicker font-mono-code">PAGE GUIDE</div>
+                <div class="guide-menu__kicker font-mono-code">使用说明</div>
                 <div class="guide-menu__title">页面指引</div>
                 <p class="guide-menu__desc">
                   跟随高亮逐步了解控制台；完成或关闭后刷新不再自动弹出，可随时从这里重看。
@@ -494,7 +494,7 @@ onBeforeUnmount(() => {
                 <span class="guide-menu__item-text">
                   <span class="guide-menu__item-title">重看全局入门指引</span>
                   <span class="guide-menu__item-sub">
-                    工作台 → 图层预览 → 六类数据集 → 数据工坊与地质建模 → 任务 → 图层服务 → 三服务探针 ·
+                    按顺序了解工作台、图层预览、数据集、数据工坊、任务与图层服务 ·
                     {{ CONSOLE_GLOBAL_GUIDE_STEPS.length }} 步
                   </span>
                 </span>
@@ -534,9 +534,9 @@ onBeforeUnmount(() => {
                   class="health-pill"
                   :class="[`health-pill--${aggregateHealth}`, { 'health-pill--probing': healthProbing }]"
                   data-tour="topbar-health"
-                  :aria-label="`${badgeText}，点击查看三服务明细并重新探测`"
+                  :aria-label="`${badgeText}，点击查看服务明细并重新检测`"
                   :aria-busy="healthProbing"
-                  title="点击查看 API / GDAL / Mapnik 明细并重新探测 /api/v1/ping"
+                  title="点击查看服务状态并重新检测"
                   @click="refreshServiceHealth()"
                 >
                   <span
@@ -551,9 +551,9 @@ onBeforeUnmount(() => {
               <div class="space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <div class="text-xs font-semibold text-slate-100">三服务连通性明细</div>
+                    <div class="text-xs font-semibold text-slate-100">服务状态明细</div>
                     <div class="mt-0.5 font-mono-code text-[11px] text-slate-500">
-                      GET /api/v1/ping · 单接口聚合探针
+                      汇总显示三项服务的连通状态
                     </div>
                   </div>
                   <span class="health-state shrink-0" :class="`is-${aggregateState}`">
@@ -583,7 +583,7 @@ onBeforeUnmount(() => {
                       class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-code text-[11px] text-slate-400"
                     >
                       <span>
-                        延迟 latencyMs
+                        延迟
                         <strong class="font-semibold text-slate-200">{{ item.latencyLabel }}</strong>
                       </span>
                       <span class="text-slate-600">·</span>
@@ -593,7 +593,7 @@ onBeforeUnmount(() => {
                       v-if="item.error"
                       class="mt-1.5 break-all text-[11px] leading-relaxed text-rose-300"
                     >
-                      error：{{ item.error }}
+                      错误：{{ item.error }}
                     </div>
                   </div>
                 </div>
@@ -602,8 +602,8 @@ onBeforeUnmount(() => {
                   <span class="text-[11px] text-slate-400">
                     {{
                       healthProbing
-                        ? '正在探测三服务状态…'
-                        : `最近探测 ${lastCheckedLabel}`
+                        ? '正在检测服务状态…'
+                        : `最近检测 ${lastCheckedLabel}`
                     }}
                   </span>
                   <NButton
@@ -613,7 +613,7 @@ onBeforeUnmount(() => {
                     @click="refreshServiceHealth()"
                   >
                     <template #icon><NIcon><RefreshOutline /></NIcon></template>
-                    重新探测
+                    重新检测
                   </NButton>
                 </div>
               </div>

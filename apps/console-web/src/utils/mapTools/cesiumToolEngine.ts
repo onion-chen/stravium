@@ -880,9 +880,9 @@ export class CesiumToolEngine {
         { label: '空间斜距', value: slantText },
         { label: '水平距离', value: horizText },
         { label: '垂直高差', value: vertText },
-        { label: '仰俯角', value: angleText },
+        { label: '俯仰角', value: angleText },
       ],
-      copyText: `三角测量 #${this.counter.triangle}：斜距 ${slantText}，水平 ${horizText}，高差 ${vertText}，仰俯角 ${angleText}`,
+      copyText: `三角测量 #${this.counter.triangle}：斜距 ${slantText}，水平 ${horizText}，高差 ${vertText}，俯仰角 ${angleText}`,
       visible: true,
       createdAt: Date.now(),
     })
@@ -1033,7 +1033,7 @@ export class CesiumToolEngine {
       { label: '分析结论', value: visible ? '两点通视' : '存在遮挡' },
       { label: '总空间距离', value: formatDistance(totalDist, this.distanceUnit) },
       { label: '水平距离', value: formatDistance(horizDist, this.distanceUnit) },
-      { label: '高差 / 仰俯角', value: `${formatElevation(deltaH, true)} / ${formatAngle(pitchDeg, true)}` },
+      { label: '高差 / 俯仰角', value: `${formatElevation(deltaH, true)} / ${formatAngle(pitchDeg, true)}` },
     ]
     if (!visible && blockerPos) {
       const bc = Cesium.Cartographic.fromCartesian(blockerPos)

@@ -121,7 +121,7 @@ async function loadSchemes(): Promise<void> {
     schemesError.value = ''
   } catch (error) {
     if (seq !== schemeSeq) return
-    schemesError.value = getErrorMessage(error, '加载配色方案失败，请检查网络或服务状态后重试')
+    schemesError.value = getErrorMessage(error, '请检查网络后重试')
   } finally {
     if (seq === schemeSeq) {
       schemesLoading.value = false
@@ -250,7 +250,7 @@ async function fetchTextures(): Promise<void> {
     }
   } catch (error) {
     if (seq !== textureSeq) return
-    texturesError.value = getErrorMessage(error, '加载贴图库失败，请检查网络或服务状态后重试')
+    texturesError.value = getErrorMessage(error, '请检查网络后重试')
     texturesLoaded.value = true
   } finally {
     if (seq === textureSeq) texturesLoading.value = false
@@ -337,10 +337,10 @@ const defaultSchemeName = computed(() => {
 
 const defaultSchemeSub = computed(() => {
   if (defaultScheme.value) {
-    return defaultScheme.value.isBuiltin ? '内置方案 · 新建地质图层首选' : '自定义方案 · 新建地质图层首选'
+    return defaultScheme.value.isBuiltin ? '内置方案 · 新建地质图层时默认使用' : '自定义方案 · 新建地质图层时默认使用'
   }
   if (schemesLoaded.value) return '可在方案卡片上设为默认'
-  return '租户默认配色方案'
+  return '默认配色方案'
 })
 
 const schemesTabCount = computed(() => {
@@ -381,7 +381,7 @@ function openCreateScheme() {
 
 function openEditScheme(scheme: GeologyScheme) {
   if (scheme.isBuiltin) {
-    message.warning('系统内置配色方案禁止修改，请先复制派生为自定义方案')
+    message.warning('内置配色方案不能修改，请先复制为自定义方案')
     return
   }
   editorScheme.value = scheme
@@ -395,11 +395,11 @@ async function cloneScheme(scheme: GeologyScheme) {
     const copy = await cloneGeologyScheme(scheme.id)
     editorScheme.value = copy
     editorShow.value = true
-    message.success(`已复制派生「${copy.name}」，可继续编辑后保存`)
+    message.success(`已复制为「${copy.name}」，可继续编辑后保存`)
     void loadSchemes()
   } catch (error) {
     if (!(error instanceof ApiError)) {
-      message.error(getErrorMessage(error, '复制派生失败，请稍后重试'))
+      message.error(getErrorMessage(error, '复制方案失败，请稍后重试'))
     }
   } finally {
     actionBusy.value = null
@@ -424,14 +424,14 @@ async function setDefaultScheme(scheme: GeologyScheme) {
 
 function confirmDeleteScheme(scheme: GeologyScheme) {
   if (scheme.isBuiltin) {
-    message.warning('系统内置配色方案禁止删除')
+    message.warning('内置配色方案不能删除')
     return
   }
   dialog.warning({
     title: '删除配色方案',
     content: scheme.isDefault
-      ? `「${scheme.name}」当前为默认方案，删除后租户将没有默认方案，新建地质图层可能无法自动选用配色。确认删除？此操作不可恢复。`
-      : `确定删除自定义配色方案「${scheme.name}」吗？删除后不可恢复。`,
+      ? `「${scheme.name}」当前是默认方案，删除后新建地质图层时将没有默认配色方案可选。删除后无法恢复，确认删除？`
+      : `确定删除自定义配色方案「${scheme.name}」吗？删除后无法恢复。`,
     positiveText: '确认删除',
     negativeText: '取消',
     positiveButtonProps: { type: 'error' },
@@ -481,7 +481,7 @@ function openCreateTexture() {
 
 function openEditTexture(texture: GeologyTexture) {
   if (texture.isBuiltin) {
-    message.warning('系统内置贴图禁止修改')
+    message.warning('内置贴图不能修改')
     return
   }
   textureModalTarget.value = texture
@@ -502,12 +502,12 @@ async function handleTextureSaved(saved: GeologyTexture, meta: { replacedFile: b
 
 function confirmDeleteTexture(texture: GeologyTexture) {
   if (texture.isBuiltin) {
-    message.warning('系统内置贴图禁止删除')
+    message.warning('内置贴图不能删除')
     return
   }
   dialog.warning({
     title: '删除贴图素材',
-    content: `确定删除自定义贴图「${texture.name}（${texture.code}）」吗？引用该贴图的规则将在渲染时自动回退为规则底色，此操作不可恢复。`,
+    content: `确定删除自定义贴图「${texture.name}（${texture.code}）」吗？用到该贴图的规则会自动改用规则底色，删除后无法恢复。`,
     positiveText: '确认删除',
     negativeText: '取消',
     positiveButtonProps: { type: 'error' },
@@ -563,13 +563,11 @@ onBeforeUnmount(() => {
             <div class="geo-hero__eyebrow">
               <span class="geo-hero__pulse" aria-hidden="true" />
               <NIcon size="13"><SparklesOutline /></NIcon>
-              <span>GEOLOGY STYLE LIBRARY</span>
-              <span class="geo-hero__sep">//</span>
-              <span>v1.10</span>
+              <span>地质样式库</span>
             </div>
             <h2 class="geo-hero__title">地质配色与贴图</h2>
             <p class="geo-hero__desc">
-              统一管理地层配色方案与岩性贴图素材。方案规则按「地层编码 → 岩性编码 → 关键词」顺序匹配，同级取首条命中；贴图缺失、加载失败或未配置时自动回退规则底色，纯色模式不依赖贴图，内置方案与贴图只读保护。
+              管理地层配色方案与岩性贴图。规则按「地层编码 → 岩性编码 → 关键词」的顺序匹配，命中第一条即生效；贴图缺失、加载失败或未配置时自动改用规则底色，纯色方案不依赖贴图。内置方案与贴图只读。
             </p>
           </div>
           <div class="geo-hero__actions">
@@ -638,7 +636,7 @@ onBeforeUnmount(() => {
                   <span class="geo-stat__unit">张</span>
                 </div>
                 <div class="geo-stat__sub">
-                  {{ hasActiveFilters ? '当前为筛选结果' : '内置花纹 + 自定义素材' }}
+                  {{ hasActiveFilters ? '当前为筛选结果' : '内置花纹与自定义素材' }}
                 </div>
               </div>
             </div>
@@ -656,7 +654,7 @@ onBeforeUnmount(() => {
                   <template v-else>{{ rulesCountText }}</template>
                   <span class="geo-stat__unit">条</span>
                 </div>
-                <div class="geo-stat__sub">跨全部方案的匹配规则总数</div>
+                <div class="geo-stat__sub">全部方案的规则总数</div>
               </div>
             </div>
           </SpotlightCard>
@@ -735,7 +733,7 @@ onBeforeUnmount(() => {
               <span class="geo-toolbar__meta">内置 {{ builtinSchemeCount }} · 自定义 {{ customSchemeCount }}</span>
             </div>
             <p class="geo-toolbar__hint">
-              规则按 地层编码 → 岩性编码 → 关键词 顺序匹配；内置方案只读，仅可查看、复制派生或设为默认；自定义方案可编辑、复制派生、设为默认或删除。
+              规则按「地层编码 → 岩性编码 → 关键词」的顺序匹配。内置方案只读，可查看、复制或设为默认；自定义方案可编辑、复制、设为默认或删除。
             </p>
           </div>
           <div class="geo-toolbar__actions">
@@ -814,7 +812,7 @@ onBeforeUnmount(() => {
         <div class="geo-empty">
           <EmptyState
             text="暂无配色方案"
-            hint="当前租户下还没有可用方案；可新建自定义方案，内置方案通常由系统初始化"
+            hint="还没有配色方案，可新建自定义方案；内置方案通常由系统初始化"
           />
           <NButton
             type="primary"
@@ -866,7 +864,7 @@ onBeforeUnmount(() => {
             <div class="scheme-card__top">
               <div class="scheme-card__head">
                 <div class="scheme-card__eyebrow">
-                  <span>SCHEME · {{ String(index + 1).padStart(2, '0') }}</span>
+                  <span>方案 {{ String(index + 1).padStart(2, '0') }}</span>
                   <span class="scheme-card__id">#{{ scheme.id }}</span>
                 </div>
                 <button
@@ -881,7 +879,7 @@ onBeforeUnmount(() => {
                 <div class="scheme-card__tags">
                   <NTag v-if="scheme.isBuiltin" size="small" type="info" :bordered="false" data-scheme-tag="builtin">
                     <template #icon><NIcon><LockClosedOutline /></NIcon></template>
-                    系统内置
+                    内置
                   </NTag>
                   <NTag v-else size="small" :bordered="false" data-scheme-tag="custom">自定义</NTag>
                   <NTag
@@ -926,7 +924,7 @@ onBeforeUnmount(() => {
 
             <div v-if="scheme.isBuiltin" class="scheme-card__lock" :data-scheme-builtin-hint="scheme.id">
               <NIcon size="13"><LockClosedOutline /></NIcon>
-              <span>系统内置方案禁止修改/删除；可「复制派生」为自定义方案后再编辑。</span>
+              <span>内置方案不能修改或删除；可复制为自定义方案后再编辑。</span>
             </div>
 
             <div class="scheme-card__actions">
@@ -960,13 +958,13 @@ onBeforeUnmount(() => {
                 secondary
                 data-scheme-action="clone"
                 data-scheme-clone
-                :aria-label="`复制派生方案 ${scheme.name}`"
+                :aria-label="`复制方案 ${scheme.name}`"
                 :loading="actionBusy === `clone:${scheme.id}`"
                 :disabled="isActionBlocked(`clone:${scheme.id}`)"
                 @click="cloneScheme(scheme)"
               >
                 <template #icon><NIcon><CopyOutline /></NIcon></template>
-                复制派生
+                复制
               </NButton>
               <NButton
                 v-if="!scheme.isDefault"
@@ -1081,7 +1079,7 @@ onBeforeUnmount(() => {
             filterable
             tag
             clearable
-            placeholder="岩性编码（可选或输入后回车）"
+            placeholder="岩性编码（可输入后回车）"
             data-texture-filter="lithology"
             :input-props="{ 'aria-label': '按岩性编码筛选' }"
             :menu-props="{ style: { maxWidth: 'min(380px, 92vw)' } }"
@@ -1269,7 +1267,7 @@ onBeforeUnmount(() => {
                   :bordered="false"
                   :type="texture.textureType === 'color_texture' ? 'info' : 'default'"
                 >
-                  {{ textureTypeLabel(texture.textureType) }} {{ texture.textureType }}
+                  {{ textureTypeLabel(texture.textureType) }}
                 </NTag>
               </div>
               <div class="texture-card__chips">
@@ -1306,7 +1304,7 @@ onBeforeUnmount(() => {
                 data-texture-builtin-hint
               >
                 <NIcon size="13"><LockClosedOutline /></NIcon>
-                <span>系统内置贴图禁止修改/删除</span>
+                <span>内置贴图不能修改或删除</span>
               </div>
               <div class="texture-card__actions">
                 <NButton

@@ -24,12 +24,12 @@ import { isRecord } from '@/utils/geology'
 export const GEOLOGY_FILL_MODE_LABELS: Record<GeologyFillMode, string> = {
   solid: '纯色',
   texture: '成品贴图',
-  tinted_texture: '底色 + 花纹',
+  tinted_texture: '底色+花纹',
 }
 
 export const GEOLOGY_DISPLAY_MODE_LABELS: Record<GeologyDisplayMode, string> = {
   scheme: '跟随方案',
-  solid: '强制纯色',
+  solid: '始终纯色',
 }
 
 export function geologyFillModeLabel(mode: GeologyFillMode): string {
@@ -279,25 +279,25 @@ export function describeGeologyRuleMatch(
     if (override.fillMode) bits.push(`填充=${GEOLOGY_FILL_MODE_LABELS[override.fillMode]}`)
     if (override.color) bits.push('颜色')
     if (override.textureId !== null && override.textureId !== undefined) bits.push('贴图')
-    if (override.uvScale !== null && override.uvScale !== undefined) bits.push('UV 缩放')
+    if (override.uvScale !== null && override.uvScale !== undefined) bits.push('贴图缩放')
     if (override.opacity !== null && override.opacity !== undefined) bits.push('透明度')
     if (override.visible !== null && override.visible !== undefined) bits.push('显隐')
-    parts.push(bits.length > 0 ? `图层级覆盖（${bits.join('、')}）` : '图层级覆盖')
+    parts.push(bits.length > 0 ? `图层覆盖（${bits.join('、')}）` : '图层覆盖')
   }
 
   if (!rule) {
-    parts.push('未命中方案规则 · 使用兜底调色板')
+    parts.push('未匹配方案规则，使用默认配色')
     return parts.join(' · ')
   }
 
   const code = (stratum.stratumCode ?? '').trim()
   const lithology = (stratum.lithologyCode ?? '').trim()
   if (rule.stratumCode && rule.stratumCode.trim() === code) {
-    parts.push(`命中方案规则：地层编码 ${rule.stratumCode}`)
+    parts.push(`匹配方案规则：地层编码 ${rule.stratumCode}`)
   } else if (rule.lithologyCode && rule.lithologyCode.trim() === lithology) {
-    parts.push(`命中方案规则：岩性编码 ${rule.lithologyCode}`)
+    parts.push(`匹配方案规则：岩性编码 ${rule.lithologyCode}`)
   } else {
-    parts.push('命中方案规则：名称 / 关键词匹配')
+    parts.push('匹配方案规则：名称或关键词')
   }
   return parts.join(' · ')
 }
@@ -682,11 +682,11 @@ export function geologySchemeSourceLabel(source: GeologyContextSource | ''): str
     case 'layer':
       return '图层样式'
     case 'manifest':
-      return '清单内联样式'
+      return '模型自带样式'
     case 'api':
       return '方案库'
     case 'fallback':
-      return '内置兜底方案'
+      return '内置默认方案'
     default:
       return '—'
   }

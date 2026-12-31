@@ -390,7 +390,7 @@ const paramsFooterHint = computed(() => {
   if (schemes.value.length === 0) {
     return '暂无可用配色方案：请先前往「配色贴图」创建或启用方案，再返回刷新。'
   }
-  return '下一步将核对摘要并提交建模任务；params 仅发送 srid / interpolation / gridSize / bufferRatio / schemeId。'
+  return '下一步核对摘要并提交建模任务。'
 })
 
 const paramSummaryText = computed(() => {
@@ -403,7 +403,7 @@ const paramSummaryText = computed(() => {
   const schemeText = selectedScheme.value
     ? `「${selectedScheme.value.name}」（#${selectedScheme.value.id}）`
     : '未选择'
-  return `将基于 ${holeCount} 个钻孔与 ${strataCount} 个地层（${rowCount} 条分层记录），在 EPSG:${summaryStats.value.srid} 下以「${interpolationText(params.interpolation)}」插值生成 ${grid} × ${grid} 网格，缓冲比例 ${ratio}，并绑定配色方案 ${schemeText}；提交后进入 heavy 队列。`
+  return `将基于 ${holeCount} 个钻孔与 ${strataCount} 个地层（${rowCount} 条分层记录），在 EPSG:${summaryStats.value.srid} 下以「${interpolationText(params.interpolation)}」插值生成 ${grid} × ${grid} 网格，缓冲比例 ${ratio}，并使用配色方案 ${schemeText}；提交后由后台处理。`
 })
 
 function computeUploadCacheKey(): string {
@@ -423,11 +423,11 @@ const canReuseUploaded = computed(
 const uploadPhaseText = computed(() => {
   if (uploadPhase.value === 'uploading') {
     const size = selectedFile.value ? formatBytes(selectedFile.value.size) : '—'
-    return `正在上传钻孔文件（${size}）并自动创建地质数据集（同时提交 probe 探测任务）…`
+    return `正在上传钻孔文件（${size}）并创建地质数据集…`
   }
   if (uploadPhase.value === 'creating') {
     return uploadedDatasetId.value !== null
-      ? `数据集 #${uploadedDatasetId.value} 已创建（已自动提交 probe 探测任务），正在提交建模任务…`
+      ? `数据集 #${uploadedDatasetId.value} 已创建，正在提交建模任务…`
       : '数据集已创建，正在提交建模任务…'
   }
   if (uploadPhase.value === 'done') {
@@ -488,7 +488,7 @@ async function loadDatasets(): Promise<void> {
     }
   } catch {
     if (seq !== datasetsSeq) return
-    datasetsError.value = '暂无法读取地质数据集列表，请确认 gis-console-server 服务是否正常运行后重试。'
+    datasetsError.value = '地质数据集列表加载失败，请检查网络后重试；如仍失败，请联系管理员。'
   } finally {
     if (seq === datasetsSeq) datasetsLoading.value = false
   }
@@ -519,7 +519,7 @@ async function loadSchemes(): Promise<void> {
     }
   } catch (err) {
     if (seq !== schemesSeq) return
-    schemesError.value = `暂无法读取配色方案列表：${errorText(err, '请求失败')}。请重试加载；未取得配色方案前无法继续。`
+    schemesError.value = `配色方案列表加载失败：${errorText(err, '请求失败')}。请重试加载；加载成功前无法继续。`
   } finally {
     if (seq === schemesSeq) schemesLoading.value = false
   }
@@ -604,10 +604,10 @@ function validateSridValue(): string {
     root?.getAttribute('data-crs-custom') === 'true' &&
     Boolean(root?.querySelector('.crs-summary.is-error'))
   if (customInvalid) {
-    return '坐标系 SRID 无效：自定义 SRID 须为 2000–100000 的整数，请修正或切回标准坐标系'
+    return '坐标系编号无效：自定义编号须为 2000–100000 的整数，请修正或切回标准坐标系'
   }
   if (!isValidSrid(srid.value)) {
-    return '请选择坐标系 SRID（2000–100000 的整数，默认 EPSG:4490）'
+    return '请选择坐标系编号（2000–100000 的整数，默认 EPSG:4490）'
   }
   return ''
 }
@@ -684,7 +684,7 @@ function validateExistingInputs(): boolean {
   } else if (!selectedDataset.value) {
     existingDatasetError.value = `数据集 #${selectedDatasetId.value} 不在当前列表中，请刷新列表后重新选择`
   } else if (!selectedDataset.value.rawKey || !String(selectedDataset.value.rawKey).trim()) {
-    existingDatasetError.value = `数据集 #${selectedDataset.value.id} 缺少原始钻孔文件（rawKey 为空），无法质检；请重新上传或选择其他数据集`
+    existingDatasetError.value = `数据集 #${selectedDataset.value.id} 缺少原始钻孔文件，无法质检；请重新上传或选择其他数据集`
   }
   return !existingDatasetError.value && !sridError.value
 }
@@ -720,7 +720,7 @@ async function runValidation(): Promise<void> {
     }
   } catch (err) {
     if (seq !== validateSeq) return
-    validationError.value = `质检失败：${errorText(err, '请检查文件格式、坐标系 SRID 或稍后重试')}`
+    validationError.value = `质检失败：${errorText(err, '请检查文件格式、坐标系编号或稍后重试')}`
   } finally {
     if (seq === validateSeq) validating.value = false
   }
@@ -754,26 +754,26 @@ function validateParams(): boolean {
   clearParamsErrors()
   let ok = true
   if (!INTERPOLATION_OPTIONS.some((option) => option.value === params.interpolation)) {
-    paramsErrors.interpolation = '请选择插值算法：kriging（默认）/ rbf / idw'
+    paramsErrors.interpolation = '请选择插值算法'
     ok = false
   }
   const grid = params.gridSize
   if (grid === null || grid === undefined || !Number.isFinite(Number(grid))) {
-    paramsErrors.gridSize = '请输入网格尺寸 gridSize（10–500 的整数）'
+    paramsErrors.gridSize = '请输入网格尺寸（10–500 的整数）'
     ok = false
   } else if (!Number.isInteger(Number(grid))) {
-    paramsErrors.gridSize = 'gridSize 须为整数（10–500）'
+    paramsErrors.gridSize = '网格尺寸须为整数（10–500）'
     ok = false
   } else if (Number(grid) < 10 || Number(grid) > 500) {
-    paramsErrors.gridSize = 'gridSize 须在 10–500 之间'
+    paramsErrors.gridSize = '网格尺寸须在 10–500 之间'
     ok = false
   }
   const ratio = params.bufferRatio
   if (ratio === null || ratio === undefined || !Number.isFinite(Number(ratio))) {
-    paramsErrors.bufferRatio = '请输入缓冲区比例 bufferRatio（0–1 之间的小数）'
+    paramsErrors.bufferRatio = '请输入缓冲区比例（0–1 之间的小数）'
     ok = false
   } else if (Number(ratio) < 0 || Number(ratio) > 1) {
-    paramsErrors.bufferRatio = 'bufferRatio 须在 0–1 之间'
+    paramsErrors.bufferRatio = '缓冲区比例须在 0–1 之间'
     ok = false
   }
   if (schemesLoading.value) {
@@ -819,11 +819,11 @@ async function submit(): Promise<void> {
   if (submitting.value) return
   const result = validationResult.value
   if (!result || validationStale.value) {
-    submitError.value = '质检结果已失效：请返回第 1 步重新质检后再提交。'
+    submitError.value = '质检结果已过期：请返回第 1 步重新质检后再提交。'
     return
   }
   if (!result.valid || result.errors.length > 0) {
-    submitError.value = '质检未通过：存在阻断性错误，无法提交建模任务；请修正后重新质检。'
+    submitError.value = '质检未通过：仍有错误需要修正，修正后请重新质检再提交。'
     return
   }
   if (!validateParams()) {
@@ -835,7 +835,7 @@ async function submit(): Promise<void> {
   const sourceMode = mode.value
   const sridNumber = isValidSrid(srid.value) ? srid.value : Number(result.srid ?? 0)
   if (!isValidSrid(sridNumber)) {
-    submitError.value = '坐标系 SRID 无效，请返回第 1 步重新选择坐标系。'
+    submitError.value = '坐标系编号无效，请返回第 1 步重新选择坐标系。'
     return
   }
   if (sourceMode === 'existing') {
@@ -887,7 +887,7 @@ async function submit(): Promise<void> {
         )
         const uploadedId = Number(uploaded?.id)
         if (!uploaded || !Number.isFinite(uploadedId) || uploadedId <= 0) {
-          throw new Error('上传接口未返回有效的数据集 ID，请稍后重试')
+          throw new Error('上传后没有返回数据集编号，请稍后重试')
         }
         uploadedDatasetId.value = uploadedId
         uploadedDatasetName.value =
@@ -915,7 +915,7 @@ async function submit(): Promise<void> {
     const job = await createJob(payload)
     const jobId = Number(job?.id)
     if (!job || !Number.isFinite(jobId) || jobId <= 0) {
-      throw new Error('任务接口未返回有效的任务编号，请稍后重试')
+      throw new Error('提交后没有返回任务编号，请稍后重试')
     }
     const jobDatasetRaw = job.datasetId
     const jobDatasetId =
@@ -938,7 +938,7 @@ async function submit(): Promise<void> {
       fileName: fileNameForSuccess,
     }
     await scrollTop()
-    message.success(`建模任务已提交（#${jobId}），已进入 ${jobQueue} 队列，可在任务中心查看进度`)
+    message.success(`建模任务已提交（#${jobId}），正在后台处理，可在任务中心查看进度`)
   } catch (err) {
     if (phase === 'upload') {
       uploadPhase.value = 'idle'
@@ -978,7 +978,7 @@ async function handleDownloadTemplate(format: GeologyTemplateFormat): Promise<vo
   }
   try {
     await downloadGeologyTemplate(format)
-    templateSuccess.value = `已触发下载 ${option?.label ?? format} 模板（borehole-template.${format}）`
+    templateSuccess.value = `已开始下载 ${option?.label ?? format} 模板（borehole-template.${format}）`
     templateSuccessTimer = window.setTimeout(() => {
       templateSuccess.value = ''
       templateSuccessTimer = null
@@ -1198,20 +1198,16 @@ onBeforeUnmount(() => {
           </div>
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2 font-mono-code text-[11px] tracking-[0.18em]">
-              <span class="text-amber-300">Geology Studio</span>
-              <span class="text-slate-600">/</span>
-              <span class="text-slate-500">/datasets/geology/modeling</span>
-              <span class="geo-version-tag">v1.10</span>
+              <span class="text-amber-300">地质建模</span>
             </div>
             <h2 id="geo-wizard-heading" class="geo-hero__title">钻孔上传与地质建模</h2>
             <p class="geo-hero__desc">
-              上传钻孔文件或选择已有地质数据集 → 质检（错误 / 告警 / 地层摘要）→ 配置插值、网格与配色方案 → 提交
-              <code class="geo-inline-code">build_geology_model</code> heavy 任务，生成可在 Three.js / Cesium 中查看的三维地质模型。
+              上传钻孔文件或选择已有地质数据集 → 质检（错误 / 告警 / 地层摘要）→ 配置插值、网格与配色方案 → 提交建模任务，生成可在 Three.js / Cesium 中查看的三维地质模型。
             </p>
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-code text-[10px] text-slate-500">
-              <span><strong class="font-medium text-amber-300">04</strong> STEPS</span>
-              <span><strong class="font-medium text-amber-300">01</strong> VALIDATE</span>
-              <span><strong class="font-medium text-amber-300">01</strong> HEAVY JOB</span>
+              <span><strong class="font-medium text-amber-300">4</strong> 步</span>
+              <span><strong class="font-medium text-amber-300">1</strong> 次质检</span>
+              <span><strong class="font-medium text-amber-300">1</strong> 个建模任务</span>
               <span>模板：ZIP 双表 / XLSX 双表 / CSV 单表</span>
             </div>
           </div>
@@ -1246,7 +1242,7 @@ onBeforeUnmount(() => {
           地质模型数据集
         </NButton>
         <span class="ml-auto hidden font-mono-code text-[10px] uppercase tracking-[0.14em] text-slate-500 sm:inline">
-          upload / dataset → validate → params → build
+          上传 / 已有数据集 → 质检 → 参数 → 建模
         </span>
       </div>
     </section>
@@ -1284,10 +1280,10 @@ onBeforeUnmount(() => {
       <div v-else-if="step === 1" key="wizard-step-1" class="geo-step-panel" data-wizard-step="1">
         <div class="geo-step-head">
           <div class="min-w-0">
-            <div class="geo-kicker">Step 01 / 04 · 数据源</div>
+            <div class="geo-kicker">步骤 1 / 4 · 数据源</div>
             <h3 class="geo-step-title">数据源与坐标系</h3>
             <p class="geo-step-desc">
-              上传钻孔文件或复用已入库的地质数据集，并显式指定钻孔坐标所属的 EPSG SRID；点击「解析并质检」/「质检已有数据集」查看质检结果。质检不会创建数据集或提交任务。
+              上传钻孔文件或选择已入库的地质数据集，并选择钻孔坐标对应的坐标系编号（EPSG）；点击「解析并质检」/「质检已有数据集」查看质检结果。质检不会创建数据集或提交任务。
             </p>
           </div>
           <div
@@ -1344,7 +1340,7 @@ onBeforeUnmount(() => {
                   <span class="geo-code">.zip / .xlsx / .csv</span>
                 </h4>
                 <p class="geo-subhint">
-                  支持三种格式：<strong>ZIP 双表</strong>（collar 钻孔表 + strata 分层表）、<strong>XLSX 双表</strong>（collar / strata 两个 Sheet）、<strong>CSV 单表</strong>（每行一条分层记录，含孔口信息）。模板为原始二进制文件，请保留标准表头字段名后再填写。
+                  支持三种格式：<strong>ZIP 双表</strong>（collar 钻孔表 + strata 分层表）、<strong>XLSX 双表</strong>（collar / strata 两个 Sheet）、<strong>CSV 单表</strong>（每行一条分层记录，含孔口信息）。请保留模板中的标准表头字段名后再填写。
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2" role="group" aria-label="下载标准钻孔模板">
@@ -1392,7 +1388,6 @@ onBeforeUnmount(() => {
                 </label>
                 <span class="geo-field-hint">接受 .zip / .xlsx / .csv，单文件 ≤ 100MB</span>
               </div>
-              <span class="font-mono-code text-[9.5px] uppercase tracking-[0.12em] text-slate-500">file</span>
             </div>
             <input
               id="geo-upload-file"
@@ -1447,8 +1442,7 @@ onBeforeUnmount(() => {
               <NIcon size="13"><WarningOutline /></NIcon><span>{{ fileError }}</span>
             </p>
             <p v-else class="geo-field-foot mt-2">
-              质检由 <code class="geo-code">POST /api/v1/admin/geology/validate</code>（multipart：<code class="geo-code">file</code> +
-              <code class="geo-code">srid</code>）完成，仅解析不创建数据集；提交建模时才上传入库（自动提交 <code class="geo-code">probe</code> 探测任务）。
+              质检只解析文件，不会创建数据集；提交建模时才会入库保存。
             </p>
           </section>
 
@@ -1457,7 +1451,7 @@ onBeforeUnmount(() => {
             <div class="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-2">
               <div class="geo-field">
                 <label for="geo-dataset-name" class="geo-label">
-                  数据集名称 dataset name <span class="geo-req" aria-hidden="true">*</span>
+                  数据集名称 <span class="geo-req" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="geo-dataset-name"
@@ -1467,7 +1461,7 @@ onBeforeUnmount(() => {
                   maxlength="160"
                   autocomplete="off"
                   spellcheck="false"
-                  placeholder="选取文件后自动填入文件名，可修改；例如：XX 项目钻孔数据"
+                  placeholder="选择文件后自动填入文件名，可修改；例如：XX 项目钻孔数据"
                   data-geology-dataset-name
                   :aria-invalid="nameError ? 'true' : 'false'"
                   aria-describedby="geo-dataset-name-foot"
@@ -1486,17 +1480,17 @@ onBeforeUnmount(() => {
               </div>
               <div class="geo-field">
                 <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span class="geo-label">坐标系 SRID <span class="geo-req" aria-hidden="true">*</span></span>
-                  <span class="geo-field-hint">显式 SRID · 2000–100000 · 默认 4490</span>
+                  <span class="geo-label">坐标系编号 <span class="geo-req" aria-hidden="true">*</span></span>
+                  <span class="geo-field-hint">2000–100000 · 默认 4490</span>
                 </div>
                 <div ref="crsWrapRef" class="min-w-0" :data-geology-srid="srid ?? ''" :data-srid="srid ?? ''">
-                  <CrsSelect v-model="srid" :allow-custom="true" label="钻孔坐标系 SRID" @change="handleSridChange" />
+                  <CrsSelect v-model="srid" :allow-custom="true" label="钻孔坐标系编号" @change="handleSridChange" />
                 </div>
                 <p v-if="sridError" class="geo-inline-error" role="alert" data-field-error="srid">
                   <NIcon size="13"><WarningOutline /></NIcon><span>{{ sridError }}</span>
                 </p>
                 <p v-else class="geo-field-foot">
-                  缺省 EPSG:4490（CGCS2000 地理坐标系）；显式 SRID 用于解析钻孔坐标（collar 的 X / Y 与高程），不做隐式猜测。可搜索目录或自定义 2000–100000 的整数。
+                  默认 EPSG:4490（CGCS2000 地理坐标系）；用于解析钻孔坐标（孔口的 X / Y 与高程），不会自动猜测坐标系。可从目录搜索或自定义 2000–100000 的整数。
                 </p>
               </div>
             </div>
@@ -1511,10 +1505,9 @@ onBeforeUnmount(() => {
                 <h4 id="geo-existing-dataset-label" class="geo-subtitle">
                   <NIcon size="15"><FolderOpenOutline /></NIcon>
                   选择已有地质数据集
-                  <span class="geo-code">category = geology</span>
                 </h4>
                 <p class="geo-subhint">
-                  不限制数据集状态：<strong>ready / processing / failed</strong> 均可选择（建模只读取其原始钻孔文件 rawKey）。选中后默认使用数据集记录的 SRID；未记录或无效时回退 EPSG:4490，可手动调整。
+                  任何状态的地质数据集都可以选择，建模只读取其原始钻孔文件。选中后默认使用数据集记录的坐标系编号；未记录或无效时使用 EPSG:4490，可手动调整。
                 </p>
               </div>
               <NButton
@@ -1532,7 +1525,7 @@ onBeforeUnmount(() => {
 
             <NAlert v-if="linkedDatasetMissingId !== null" type="warning" class="mt-3" :show-icon="true" data-linked-missing>
               <div class="text-xs leading-relaxed">
-                链接指向的数据集 <code class="font-mono-code">#{{ linkedDatasetMissingId }}</code> 不在当前地质数据集列表中（可能已删除、无权限或不属于 geology 类别）；请从下方列表重新选择，或切换到「上传钻孔文件」新建数据集。
+                链接指向的数据集 <code class="font-mono-code">#{{ linkedDatasetMissingId }}</code> 不在当前地质数据集列表中（可能已删除、无权限或不是地质数据集）；请从下方列表重新选择，或切换到「上传钻孔文件」新建数据集。
               </div>
             </NAlert>
 
@@ -1555,7 +1548,7 @@ onBeforeUnmount(() => {
             <div v-else-if="!datasetsError && datasetsLoaded && datasets.length === 0" class="geo-empty mt-3" data-datasets-empty>
               <EmptyState
                 text="暂无可用的地质数据集"
-                hint="切换到「上传钻孔文件」新建，或前往「地质模型数据集」上传/入库后的数据。"
+                hint="可以切换到「上传钻孔文件」新建，或前往「地质模型数据集」查看已入库的数据。"
               />
               <div class="flex flex-wrap justify-center gap-2 pb-1">
                 <NButton size="small" type="primary" data-empty-upload @click="switchMode('upload')">
@@ -1599,7 +1592,7 @@ onBeforeUnmount(() => {
                     <span class="geo-dataset-name">{{ dataset.name || '未命名数据集' }}</span>
                     <span class="font-mono-code text-[10.5px] text-slate-500">#{{ dataset.id }}</span>
                     <StatusBadge kind="datasetStatus" :value="dataset.status" />
-                    <span v-if="!dataset.rawKey" class="geo-chip geo-chip--warn">缺少 rawKey</span>
+                    <span v-if="!dataset.rawKey" class="geo-chip geo-chip--warn">缺少原始文件</span>
                   </span>
                   <span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-slate-500">
                     <span class="font-mono-code">EPSG:{{ dataset.srid ?? '—' }}</span>
@@ -1615,8 +1608,8 @@ onBeforeUnmount(() => {
               v-if="datasetsLoaded && datasets.length > 0"
               class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10.5px] text-slate-500"
             >
-              <span>共 {{ datasets.length }} 个地质数据集（最多展示前 100 条）；rawKey 为空的数据集无法用于建模。</span>
-              <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-600">any status · rawKey required</span>
+              <span>共 {{ datasets.length }} 个地质数据集（最多展示前 100 条）；缺少原始文件的数据集无法用于建模。</span>
+              <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-600">不限状态 · 需有原始文件</span>
             </div>
 
             <p v-if="existingDatasetError" class="geo-inline-error mt-2" role="alert" data-field-error="dataset">
@@ -1641,25 +1634,25 @@ onBeforeUnmount(() => {
                 </div>
                 <p v-if="selectedDataset && !selectedDataset.rawKey" class="geo-inline-error" role="alert">
                   <NIcon size="13"><WarningOutline /></NIcon>
-                  <span>该数据集缺少原始钻孔文件（rawKey 为空），无法用于质检与建模。</span>
+                  <span>该数据集缺少原始钻孔文件，无法用于质检与建模。</span>
                 </p>
                 <p v-else class="geo-field-foot">
-                  不限制状态；质检通过后将基于该数据集的原始文件建模，产物写回同一条地质数据集记录。
+                  不限制状态；质检通过后将基于该数据集的原始文件建模，建模结果会写回该地质数据集。
                 </p>
               </div>
               <div class="geo-field">
                 <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <span class="geo-label">坐标系 SRID <span class="geo-req" aria-hidden="true">*</span></span>
-                  <span class="geo-field-hint">默认取数据集 SRID，缺省 4490</span>
+                  <span class="geo-label">坐标系编号 <span class="geo-req" aria-hidden="true">*</span></span>
+                  <span class="geo-field-hint">默认取数据集坐标系编号，缺省 4490</span>
                 </div>
                 <div ref="crsWrapRef" class="min-w-0" :data-geology-srid="srid ?? ''" :data-srid="srid ?? ''">
-                  <CrsSelect v-model="srid" :allow-custom="true" label="钻孔坐标系 SRID" @change="handleSridChange" />
+                  <CrsSelect v-model="srid" :allow-custom="true" label="钻孔坐标系编号" @change="handleSridChange" />
                 </div>
                 <p v-if="sridError" class="geo-inline-error" role="alert" data-field-error="srid">
                   <NIcon size="13"><WarningOutline /></NIcon><span>{{ sridError }}</span>
                 </p>
                 <p v-else class="geo-field-foot">
-                  选中数据集后自动填入 dataset.srid（为空或无效时回退 4490）；如数据实际坐标系不同，可在此显式调整（2000–100000 的整数）。
+                  选中数据集后会自动填入其坐标系编号（为空或无效时使用 4490）；如果实际坐标系不同，可在这里修改（2000–100000 的整数）。
                 </p>
               </div>
             </div>
@@ -1680,7 +1673,7 @@ onBeforeUnmount(() => {
             <NAlert v-if="validationResult && validationStale" type="warning" :show-icon="true" data-validation-notice>
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span class="min-w-0 break-words">
-                  数据源或坐标系已变更，上次质检结果已失效；请重新点击「{{ mode === 'upload' ? '解析并质检' : '质检已有数据集' }}」。
+                  数据源或坐标系已变更，上次质检结果已过期；请重新点击「{{ mode === 'upload' ? '解析并质检' : '质检已有数据集' }}」。
                 </span>
                 <NButton size="tiny" secondary :loading="validating" @click="runValidation">重新质检</NButton>
               </div>
@@ -1691,10 +1684,10 @@ onBeforeUnmount(() => {
         <div class="geo-actions">
           <div class="geo-actions__hint">
             <template v-if="mode === 'upload'">
-              质检仅解析文件并返回错误、告警与地层摘要，不创建数据集；提交建模时才上传入库并自动提交 <code class="geo-code">probe</code> 任务。
+              质检只解析文件，返回错误、告警与地层摘要，不会创建数据集；提交建模时才会入库保存。
             </template>
             <template v-else>
-              质检仅读取数据集原始文件并返回错误、告警与地层摘要，不修改数据集、不提交任务；提交建模时直接以 datasetId 创建建模任务。
+              质检只读取数据集原始文件，返回错误、告警与地层摘要，不会修改数据集或提交任务；提交建模时会直接为所选数据集创建建模任务。
             </template>
           </div>
           <NSpace class="geo-actions__btns" :size="8" align="center" wrap>
@@ -1724,7 +1717,7 @@ onBeforeUnmount(() => {
       >
         <div class="geo-step-head">
           <div class="min-w-0">
-            <div class="geo-kicker">Step 02 / 04 · 质检</div>
+            <div class="geo-kicker">步骤 2 / 4 · 质检</div>
             <h3 class="geo-step-title">质检结果</h3>
             <p class="geo-step-desc">
               已对
@@ -1735,7 +1728,7 @@ onBeforeUnmount(() => {
                 地质数据集 <code>#{{ selectedDatasetId ?? '—' }}</code>
                 <template v-if="selectedDataset?.name">（{{ selectedDataset.name }}）</template>
               </template>
-              完成解析质检（显式坐标系 EPSG:{{ summaryStats.srid }}）；请确认错误、告警与地层摘要，错误清零后方可进入建模参数。
+              完成质检（坐标系 EPSG:{{ summaryStats.srid }}）；请确认错误、告警与地层摘要，错误全部修正后才能进入建模参数。
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -1759,7 +1752,7 @@ onBeforeUnmount(() => {
 
         <NAlert v-if="validationStale" type="warning" :show-icon="true" class="mt-3" data-validation-stale>
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span class="min-w-0 break-words">数据源或坐标系在质检后已变更，当前结果已失效；请重新质检后再进入建模参数。</span>
+            <span class="min-w-0 break-words">数据源或坐标系在质检后已变更，当前结果已过期；请重新质检后再进入建模参数。</span>
             <NButton size="tiny" secondary :loading="validating" @click="runValidation">重新质检</NButton>
           </div>
         </NAlert>
@@ -1778,7 +1771,7 @@ onBeforeUnmount(() => {
           class="mt-3"
           data-validation-blocked
         >
-          <span class="text-xs">质检未通过：后端判定数据无效但未返回具体错误明细，请检查源文件后重新质检。</span>
+          <span class="text-xs">质检未通过，但没有返回具体错误信息；请检查源文件后重新质检。</span>
         </NAlert>
 
         <!-- 汇总指标 -->
@@ -1808,13 +1801,13 @@ onBeforeUnmount(() => {
         <!-- 坐标系 / 高程 / 坐标范围 / 最大孔深 -->
         <div class="geo-info-grid mt-2.5">
           <div class="geo-info-card" data-summary-crs>
-            <div class="geo-info-card__label">坐标系 CRS</div>
+            <div class="geo-info-card__label">坐标系</div>
             <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
               <span class="font-mono-code text-sm font-semibold text-cyan-300" data-summary-epsg>EPSG:{{ summaryStats.srid }}</span>
-              <span class="break-all text-xs text-slate-200">{{ summaryStats.crsName || '后端未返回坐标系名称' }}</span>
+              <span class="break-all text-xs text-slate-200">{{ summaryStats.crsName || '未返回坐标系名称' }}</span>
             </div>
             <div class="mt-1 text-[10.5px] leading-relaxed text-slate-500">
-              质检按显式 SRID {{ srid ?? '—' }} 解析；crsName 来自质检响应（原始坐标未做重投影）。
+              质检按坐标系编号 {{ srid ?? '—' }} 解析，原始坐标未做重投影。
             </div>
           </div>
           <div class="geo-info-card" data-summary-elevation>
@@ -1823,7 +1816,7 @@ onBeforeUnmount(() => {
               {{ summaryStats.elevationRange }}
             </div>
             <div class="mt-1 text-[10.5px] leading-relaxed text-slate-500">
-              minElevation ~ maxElevation（孔口高程，单位米）
+              孔口高程范围，单位米
             </div>
           </div>
           <div class="geo-info-card" data-summary-depth>
@@ -1832,11 +1825,11 @@ onBeforeUnmount(() => {
               {{ summaryStats.maxDepth }}
             </div>
             <div class="mt-1 text-[10.5px] leading-relaxed text-slate-500">
-              maxDepth · 分层最大底深；用于约束建模深度与缓冲范围
+              分层最大底深，用于确定建模深度与缓冲范围
             </div>
           </div>
           <div class="geo-info-card" data-summary-bounds>
-            <div class="geo-info-card__label">坐标范围（源 SRID）</div>
+            <div class="geo-info-card__label">坐标范围（源坐标系）</div>
             <dl class="mt-1.5 space-y-1 font-mono-code text-[11.5px]">
               <div class="flex flex-wrap items-baseline gap-x-1.5">
                 <dt class="shrink-0 text-slate-500">X</dt>
@@ -1852,7 +1845,7 @@ onBeforeUnmount(() => {
               </div>
             </dl>
             <div class="mt-1 text-[10.5px] leading-relaxed text-slate-500">
-              minX..maxX / minY..maxY（来源 SRID 原值）
+              按源坐标系显示的原始坐标值
             </div>
           </div>
         </div>
@@ -1867,7 +1860,7 @@ onBeforeUnmount(() => {
           role="status"
         >
           <NIcon size="15"><CheckmarkCircleOutline /></NIcon>
-          <span>未发现错误或告警；数据可进入建模参数配置。</span>
+          <span>未发现错误或告警，可以进入建模参数。</span>
         </div>
 
         <!-- 地层摘要 -->
@@ -1875,12 +1868,12 @@ onBeforeUnmount(() => {
 
         <div class="geo-actions">
           <div class="geo-actions__hint">
-            <template v-if="validationStale">结果已过期：请重新质检或返回第 1 步调整数据源 / 坐标系。</template>
+            <template v-if="validationStale">结果已过期：请重新质检，或返回第 1 步调整数据源或坐标系。</template>
             <template v-else-if="!validationPassed">
-              存在阻断性错误或后端判定无效：修正源数据后重新质检，错误清零前无法进入建模参数。
+              质检未通过：请修正源数据后重新质检，错误全部修正前无法进入建模参数。
             </template>
             <template v-else>
-              告警不阻断流程（共 {{ resultWarnings.length }} 条）；确认无误后进入建模参数。
+              有 {{ resultWarnings.length }} 条告警，不影响后续步骤；确认无误后进入建模参数。
             </template>
           </div>
           <NSpace class="geo-actions__btns" :size="8" align="center" wrap>
@@ -1922,10 +1915,10 @@ onBeforeUnmount(() => {
       >
         <div class="geo-step-head">
           <div class="min-w-0">
-            <div class="geo-kicker">Step 03 / 04 · 参数</div>
+            <div class="geo-kicker">步骤 3 / 4 · 参数</div>
             <h3 class="geo-step-title">建模参数</h3>
             <p class="geo-step-desc">
-              选择插值算法与网格分辨率，绑定配色方案；参数将作为 <code>build_geology_model</code> 的 <code>params</code> 提交并进入 heavy 队列。默认值适用于多数场景，可按钻孔密度与出图精度调整。
+              选择插值算法、网格尺寸与配色方案；提交后建模任务会在后台处理。默认值适用于多数场景，可按钻孔密度与出图精度调整。
             </p>
           </div>
           <div class="geo-source-pill" data-param-source-summary>
@@ -1947,16 +1940,15 @@ onBeforeUnmount(() => {
               <div class="min-w-0">
                 <h4 class="geo-subtitle">
                   插值算法
-                  <code class="geo-code">interpolation</code>
                   <span class="geo-req" aria-hidden="true">*</span>
                 </h4>
-                <p class="geo-subhint">决定钻孔之间地层曲面的空间插值方式；默认克里金（kriging），可切换径向基或反距离加权。</p>
+                <p class="geo-subhint">决定钻孔之间地层曲面的空间插值方式；默认克里金，可切换径向基或反距离加权。</p>
               </div>
             </div>
             <div
               class="geo-radio-grid"
               role="radiogroup"
-              aria-label="插值算法 interpolation"
+              aria-label="插值算法"
               data-param="interpolation"
             >
               <label
@@ -1982,7 +1974,6 @@ onBeforeUnmount(() => {
                 <span class="min-w-0">
                   <span class="geo-radio-card__title">
                     {{ option.label }}
-                    <code class="font-mono-code text-[10px] font-normal text-slate-500">{{ option.value }}</code>
                     <span v-if="option.value === 'kriging'" class="geo-chip geo-chip--accent">默认</span>
                   </span>
                   <span class="geo-radio-card__hint">{{ option.hint }}</span>
@@ -1999,7 +1990,7 @@ onBeforeUnmount(() => {
             <div class="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
               <div class="geo-field">
                 <label for="geo-grid-size" class="geo-label">
-                  网格尺寸 gridSize <span class="geo-req" aria-hidden="true">*</span>
+                  网格尺寸 <span class="geo-req" aria-hidden="true">*</span>
                 </label>
                 <NInputNumber
                   v-model:value="params.gridSize"
@@ -2020,7 +2011,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="geo-field">
                 <label for="geo-buffer-ratio" class="geo-label">
-                  缓冲区比例 bufferRatio <span class="geo-req" aria-hidden="true">*</span>
+                  缓冲区比例 <span class="geo-req" aria-hidden="true">*</span>
                 </label>
                 <NInputNumber
                   v-model:value="params.bufferRatio"
@@ -2048,11 +2039,10 @@ onBeforeUnmount(() => {
               <div class="min-w-0 flex-1 basis-[260px]">
                 <h4 class="geo-subtitle">
                   配色方案
-                  <code class="geo-code">schemeId</code>
                   <span class="geo-req" aria-hidden="true">*</span>
                 </h4>
                 <p class="geo-subhint">
-                  绑定租户配色方案：建模产物发布为 <code>geology_model</code> 图层后按方案规则着色，未命中规则的地层使用兜底色。默认选中租户默认方案（isDefault），否则取列表首项；如无可用方案需先前往配色贴图创建。
+                  选择配色方案：模型发布为地质图层后会按方案规则着色，未命中规则的地层使用默认底色。默认选中默认方案，否则取列表第一项；没有可用方案时需先到「配色贴图」创建。
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -2095,7 +2085,7 @@ onBeforeUnmount(() => {
               <NAlert type="warning" :show-icon="true">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span class="min-w-0 break-words">
-                    当前租户暂无可用配色方案，无法提交建模任务；请先前往「配色贴图」创建或启用方案后返回刷新。
+                    暂无可用的配色方案，无法提交建模任务；请先到「配色贴图」创建或启用方案后返回刷新。
                   </span>
                   <NButton
                     size="tiny"
@@ -2120,7 +2110,7 @@ onBeforeUnmount(() => {
                   :status="paramsErrors.schemeId ? 'error' : undefined"
                   :clearable="false"
                   placeholder="请选择配色方案"
-                  aria-label="配色方案 schemeId"
+                  aria-label="配色方案"
                   data-param="schemeId"
                   data-scheme-select
                 />
@@ -2136,7 +2126,7 @@ onBeforeUnmount(() => {
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="break-all text-xs font-semibold text-slate-100">{{ selectedScheme.name }}</span>
                     <span class="font-mono-code text-[10px] text-slate-500">#{{ selectedScheme.id }}</span>
-                    <NTag v-if="selectedScheme.isDefault" size="tiny" type="success" :bordered="false" round>租户默认</NTag>
+                    <NTag v-if="selectedScheme.isDefault" size="tiny" type="success" :bordered="false" round>默认</NTag>
                     <NTag v-if="selectedScheme.isBuiltin" size="tiny" type="info" :bordered="false" round>内置</NTag>
                     <NTag size="tiny" :bordered="false" round>{{ selectedScheme.rules.length }} 条规则</NTag>
                   </div>
@@ -2144,7 +2134,7 @@ onBeforeUnmount(() => {
                     {{ selectedScheme.description }}
                   </p>
                 </div>
-                <p v-else class="geo-field-foot">尚未选择配色方案；请从下拉列表选择（已优先预选租户默认方案）。</p>
+                <p v-else class="geo-field-foot">尚未选择配色方案，请从下拉列表选择（已优先预选默认方案）。</p>
               </div>
             </template>
           </section>
@@ -2180,22 +2170,22 @@ onBeforeUnmount(() => {
       <div v-else-if="step === 4" key="wizard-step-4" class="geo-step-panel" data-wizard-step="4">
         <div class="geo-step-head">
           <div class="min-w-0">
-            <div class="geo-kicker">Step 04 / 04 · 确认</div>
+            <div class="geo-kicker">步骤 4 / 4 · 确认</div>
             <h3 class="geo-step-title">确认并提交</h3>
             <p class="geo-step-desc">
-              请核对以下摘要；确认后提交 <code>build_geology_model</code> 任务并进入 heavy 队列。
+              请核对以下摘要；确认后提交建模任务，任务会在后台处理。
               <template v-if="mode === 'upload'">
-                上传模式会先创建地质数据集（自动提交 <code>probe</code> 探测任务），再以返回的 datasetId 提交建模任务。
+                上传模式会先创建地质数据集，再为其提交建模任务。
               </template>
               <template v-else>
-                已有数据集模式直接以 datasetId 提交建模任务，不重复上传文件。
+                已有数据集模式直接为所选数据集提交建模任务，不重复上传文件。
               </template>
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span class="geo-queue-pill">
               <NIcon size="14"><FlashOutline /></NIcon>
-              heavy 队列
+              后台处理
             </span>
             <span class="geo-status-pill is-ok" data-step4-validation>
               <NIcon size="14"><CheckmarkCircleOutline /></NIcon>
@@ -2211,7 +2201,7 @@ onBeforeUnmount(() => {
               <div class="geo-summary-label">
                 <span>数据源</span>
                 <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-500">
-                  {{ mode === 'upload' ? 'upload' : 'existing dataset' }}
+                  {{ mode === 'upload' ? '上传文件' : '已有数据集' }}
                 </span>
               </div>
               <template v-if="mode === 'upload'">
@@ -2236,7 +2226,7 @@ onBeforeUnmount(() => {
                       class="mt-1 break-all text-[11px] leading-relaxed text-cyan-300"
                       data-reusable-dataset
                     >
-                      已创建数据集 <code class="font-mono-code">#{{ uploadedDatasetId }}</code>（自动 probe 任务已提交）；重新提交将复用该数据集。
+                      已创建数据集 <code class="font-mono-code">#{{ uploadedDatasetId }}</code>，重新提交时会直接使用该数据集。
                     </div>
                   </div>
                 </div>
@@ -2253,7 +2243,7 @@ onBeforeUnmount(() => {
                       <StatusBadge v-if="selectedDataset" kind="datasetStatus" :value="selectedDataset.status" />
                     </div>
                     <div class="mt-1 text-[11px] leading-relaxed text-slate-500">
-                      已有地质数据集（category = geology）；直接以该 datasetId 提交建模任务，不重复上传原始文件。
+                      已有地质数据集；直接为其提交建模任务，不重复上传原始文件。
                     </div>
                   </div>
                 </div>
@@ -2263,14 +2253,14 @@ onBeforeUnmount(() => {
             <section class="geo-summary-block" data-summary-crs>
               <div class="geo-summary-label">
                 <span>坐标系</span>
-                <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-500">explicit srid</span>
+                <span class="font-mono-code text-[9.5px] tracking-[0.1em] text-slate-500">编号</span>
               </div>
               <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span class="font-mono-code text-sm font-semibold text-cyan-300">EPSG:{{ summaryStats.srid }}</span>
                 <span class="break-all text-xs text-slate-200">{{ summaryStats.crsName || '未返回坐标系名称' }}</span>
               </div>
               <div class="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-                显式 SRID {{ srid ?? '—' }}（2000–100000 的整数）；质检与建模均按该坐标系解析钻孔坐标，不做隐式重投影。
+                坐标系编号 {{ srid ?? '—' }}（2000–100000 的整数）；质检和建模都按该坐标系解析钻孔坐标，不会自动转换坐标系。
               </div>
             </section>
           </div>
@@ -2280,7 +2270,7 @@ onBeforeUnmount(() => {
             <section class="geo-summary-block" data-summary-validation>
               <div class="geo-summary-label">
                 <span>质检结果</span>
-                <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-500">validated</span>
+                <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-500">已质检</span>
               </div>
               <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span class="geo-status-pill is-ok">
@@ -2292,9 +2282,9 @@ onBeforeUnmount(() => {
                 </span>
               </div>
               <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-                <span>错误 {{ resultErrors.length }} 条（阻断）</span>
+                <span>错误 {{ resultErrors.length }} 条（需修正）</span>
                 <span class="text-slate-600">·</span>
-                <span>告警 {{ resultWarnings.length }} 条（不阻断）</span>
+                <span>告警 {{ resultWarnings.length }} 条（不影响提交）</span>
                 <span class="text-slate-600">·</span>
                 <span>数据格式 {{ summaryStats.formatShort }}</span>
               </div>
@@ -2303,7 +2293,6 @@ onBeforeUnmount(() => {
             <section class="geo-summary-block" data-summary-params>
               <div class="geo-summary-label">
                 <span>建模参数</span>
-                <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-500">params</span>
               </div>
               <div class="mt-2 flex flex-wrap gap-1.5">
                 <span class="geo-param-chip">
@@ -2313,12 +2302,10 @@ onBeforeUnmount(() => {
                 <span class="geo-param-chip">
                   <span class="text-slate-500">网格</span>
                   <span class="font-medium text-slate-100">{{ formatCount(params.gridSize) }} × {{ formatCount(params.gridSize) }}</span>
-                  <span class="font-mono-code text-[10px] text-slate-500">gridSize</span>
                 </span>
                 <span class="geo-param-chip">
-                  <span class="text-slate-500">缓冲比</span>
+                  <span class="text-slate-500">缓冲区比例</span>
                   <span class="font-medium text-slate-100">{{ formatNum(params.bufferRatio, 4) }}</span>
-                  <span class="font-mono-code text-[10px] text-slate-500">bufferRatio</span>
                 </span>
                 <span class="geo-param-chip">
                   <span class="text-slate-500">配色方案</span>
@@ -2334,27 +2321,22 @@ onBeforeUnmount(() => {
           <section class="geo-summary-block" data-summary-job>
             <div class="geo-summary-label">
               <span>任务说明</span>
-              <span class="font-mono-code text-[9.5px] uppercase tracking-[0.1em] text-slate-500">
-                jobType = {{ JOB_TYPE }}
-              </span>
             </div>
             <ul class="geo-job-notes">
               <li>
-                <code>jobType</code> 固定为 <code>build_geology_model</code>（钻孔地质建模），提交后进入 <strong>heavy</strong>
-                队列，由 gis-processor 异步构建地层曲面、钻孔柱、GLB 与 manifest；重任务耗时可能较长，请以任务中心进度为准。
+                提交后会在后台构建地层曲面、钻孔柱等三维模型数据；耗时可能较长，请以任务中心进度为准。
               </li>
               <li v-if="mode === 'upload'">
-                上传模式：先调用 <code>POST /api/v1/admin/datasets/upload</code> 创建 <code>category=geology</code> 数据集（multipart：<code>name</code> / <code>category</code> / <code>file</code>，后端自动提交 <code>probe</code> 探测任务），再以返回的 <code>datasetId</code> 提交建模任务；若上传成功而建模任务提交失败，重试将复用已创建的数据集，不会重复上传文件。
+                上传模式：先创建地质数据集，再为其提交建模任务；如果数据集创建成功但建模任务提交失败，重试会直接使用已创建的数据集，不会重复上传文件。
               </li>
               <li v-else>
-                已有数据集模式：直接以 <code>datasetId = #{{ selectedDatasetId ?? '—' }}</code> 提交建模任务，不重新上传文件，也不会新建数据集；建模产物写回该地质数据集。
+                已有数据集模式：直接为数据集 #{{ selectedDatasetId ?? '—' }} 提交建模任务，不会重新上传文件或新建数据集；建模结果会写回该数据集。
               </li>
               <li>
-                建模完成后产物写回目标地质数据集（<code>category = geology</code>）；待数据集状态变为 ready 后，前往「地质模型数据集」将其发布为
-                <code>geology_model</code> 图层，即可在 Three.js / Cesium 中查看地层模型与钻孔柱。
+                建模完成后结果会写回目标地质数据集；待数据集状态变为「就绪」后，前往「地质模型数据集」将其发布为地质模型图层，即可在 Three.js / Cesium 中查看地层模型与钻孔柱。
               </li>
               <li v-if="resultWarnings.length > 0">
-                本次质检共 {{ resultWarnings.length }} 条告警（不阻断流程）；如涉及配色规则未命中或字段建议，可先前往「配色贴图」调整方案后重新建模。
+                本次质检有 {{ resultWarnings.length }} 条告警，不影响提交；如果是配色规则未命中或字段建议，可以先到「配色贴图」调整方案后重新建模。
               </li>
             </ul>
           </section>
@@ -2383,7 +2365,7 @@ onBeforeUnmount(() => {
               v-if="canReuseUploaded && uploadedDatasetId !== null && uploadPhase !== 'uploading'"
               class="mt-1.5 text-[10.5px] leading-relaxed text-slate-500"
             >
-              数据集 <code class="font-mono-code text-cyan-300">#{{ uploadedDatasetId }}</code> 已创建（自动 probe 任务进行中）；重试只提交建模任务。
+              数据集 <code class="font-mono-code text-cyan-300">#{{ uploadedDatasetId }}</code> 已创建；重试时只会提交建模任务。
             </div>
           </div>
 
@@ -2393,10 +2375,10 @@ onBeforeUnmount(() => {
               <div class="space-y-1 text-xs leading-relaxed">
                 <div class="break-words">{{ submitError }}</div>
                 <div v-if="canReuseUploaded && uploadedDatasetId !== null" class="text-[11px] text-slate-400">
-                  数据集 <code class="font-mono-code">#{{ uploadedDatasetId }}</code> 已创建成功，点击「重试提交任务（不重复上传）」将复用该数据集直接提交建模任务。
+                  数据集 <code class="font-mono-code">#{{ uploadedDatasetId }}</code> 已创建成功，点击「重试提交任务（不重复上传）」会直接使用该数据集提交建模任务。
                 </div>
                 <div v-else class="text-[11px] text-slate-400">
-                  已保留当前步骤与已填写内容；请检查网络或参数后重试，页面会停留在此步骤，不会丢失已选数据源与参数。
+                  当前步骤和已填写内容都已保留；请检查网络或参数后重试，不会丢失已选数据源与参数。
                 </div>
               </div>
             </NAlert>
@@ -2409,7 +2391,7 @@ onBeforeUnmount(() => {
               提交失败：已保留当前步骤与已上传数据集；可直接重试，不需要返回重填。
             </template>
             <template v-else>
-              提交后停留本页并展示任务编号与后续入口；可随时在任务中心按 datasetId 筛选查看进度。
+              提交后会留在本页并显示任务编号与后续入口；可以随时在任务中心按数据集筛选查看进度。
             </template>
           </div>
           <NSpace class="geo-actions__btns" :size="8" align="center" wrap>
@@ -2435,7 +2417,7 @@ onBeforeUnmount(() => {
     </section>
 
     <p class="m-0 px-1 text-center text-[10.5px] leading-relaxed text-slate-500">
-      v1.10 钻孔上传与地质建模向导 · 质检 → 建模参数 → heavy 建模任务（build_geology_model）· 仅质检不会创建数据集或提交任务
+      钻孔上传与地质建模向导 · 质检 → 建模参数 → 建模任务 · 仅质检不会创建数据集或提交任务
     </p>
   </div>
 </template>

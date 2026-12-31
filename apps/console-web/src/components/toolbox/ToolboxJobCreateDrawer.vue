@@ -83,9 +83,9 @@ interface WizardStepDef {
 }
 
 const WIZARD_STEPS: WizardStepDef[] = [
-  { index: 1, title: '选择输入', short: '选输入', description: '选文件或平台数据集' },
-  { index: 2, title: '处理参数', short: '设参数', description: '按需调整工具参数' },
-  { index: 3, title: '输出与命名', short: '定输出', description: '任务名称与存放位置' },
+  { index: 1, title: '选择输入', short: '输入', description: '选择文件或平台数据集' },
+  { index: 2, title: '处理参数', short: '参数', description: '按需调整工具参数' },
+  { index: 3, title: '输出与命名', short: '输出', description: '任务名称与存放位置' },
   { index: 4, title: '确认提交', short: '确认', description: '核对信息后开始处理' },
 ]
 
@@ -151,9 +151,9 @@ const fieldPickerExtensions = computed(
 const isImageryTiles = computed(() => props.tool?.toolType === 'toolbox_imagery_tiles')
 const workspaceModeHint = computed(() => {
   if (inputMode.value !== 'workspace') return '直接使用平台里已经就绪的数据集。'
-  if (isImageryTiles.value) return '从数据工作目录里挑一幅或多幅栅格数据；选多幅时会合并成一套切片。'
-  if (props.tool?.supportsMultiInput) return '从数据工作目录里挑一个或多个文件或文件夹；选多项时会一起处理。'
-  return '从数据工作目录里挑一个文件或文件夹；也可以直接选文件夹。'
+  if (isImageryTiles.value) return '从数据工作目录里选择一幅或多幅栅格数据；选多幅时会合并成一套切片。'
+  if (props.tool?.supportsMultiInput) return '从数据工作目录里选择一个或多个文件或文件夹；选多项时会一起处理。'
+  return '从数据工作目录里选择一个文件或文件夹。'
 })
 const workspaceInputLabel = computed(() =>
   isImageryTiles.value ? '选择栅格数据' : '选择文件或文件夹',
@@ -310,7 +310,7 @@ const crsStatus = computed<CrsStatusView | null>(() => {
   if (!isImageryTiles.value) return null
   if (inputMode.value === 'workspace') {
     if (crsInspectLoading.value) {
-      return { status: 'pending', tone: 'info', text: '正在读取原始坐标系信息…', extra: '' }
+      return { status: 'pending', tone: 'info', text: '正在识别坐标系…', extra: '' }
     }
     if (crsInspectError.value) {
       return { status: 'error', tone: 'info', text: crsInspectError.value, extra: '' }
@@ -322,7 +322,7 @@ const crsStatus = computed<CrsStatusView | null>(() => {
     return {
       status: 'detected',
       tone: 'success',
-      text: `已识别原始坐标系：${formatCrsLabel(result.detectedSrid, result.detectedCrsName)}`,
+      text: `已识别坐标系：${formatCrsLabel(result.detectedSrid, result.detectedCrsName)}`,
       extra: '',
     }
   }
@@ -331,7 +331,7 @@ const crsStatus = computed<CrsStatusView | null>(() => {
     return {
       status: 'missing',
       tone: 'warning',
-      text: '未检测到坐标系信息，请手动选择或输入原始坐标系。',
+      text: '未检测到坐标系，请手动选择或输入原始坐标系。',
       extra: lacksGeoTransform ? '部分文件没有地理定位信息，如需配准请先配准后再切片。' : '',
     }
   }
@@ -346,7 +346,7 @@ const crsStatus = computed<CrsStatusView | null>(() => {
   return {
     status: 'unsupported',
     tone: 'info',
-    text: '当前格式暂不支持预读取坐标系，如有需要可手动指定。',
+    text: '当前格式暂不支持自动识别坐标系，如有需要可手动指定。',
     extra: '',
   }
 })
@@ -369,7 +369,7 @@ async function runWorkspaceCrsInspect(): Promise<void> {
   } catch {
     if (seq !== crsInspectSeq) return
     crsInspect.value = null
-    crsInspectError.value = '原始坐标系信息没有读取出来，可在下方直接手动选择或输入原始坐标系。'
+    crsInspectError.value = '没有读取到坐标系信息，可在下方手动选择或输入原始坐标系。'
   } finally {
     if (seq === crsInspectSeq) crsInspectLoading.value = false
   }
@@ -417,7 +417,7 @@ async function loadDatasets(force = false): Promise<void> {
       }
     }
   } catch {
-    datasetsError.value = '可用数据集没有加载出来，请稍后重试。'
+    datasetsError.value = '数据集列表加载失败，请稍后重试。'
   } finally {
     datasetsLoading.value = false
   }
@@ -685,7 +685,7 @@ function validateStep2(): boolean {
     const rawSrid = paramValues.sourceSrid
     const empty = rawSrid == null || (typeof rawSrid === 'string' && rawSrid.trim() === '')
     if (empty && !fieldErrors.sourceSrid) {
-      fieldErrors.sourceSrid = '未检测到坐标系信息，请手动选择或输入原始坐标系'
+      fieldErrors.sourceSrid = '未检测到坐标系，请手动选择或输入原始坐标系'
       valid = false
     }
   }
@@ -773,12 +773,12 @@ async function handleSubmit(): Promise<void> {
   }
   if (!validateStep2()) {
     currentStep.value = 2
-    submitError.value = '有些参数还需要检查，请按红色提示修改后再提交。'
+    submitError.value = '有些参数需要修改，请按错误提示调整后再提交。'
     return
   }
   if (!validateStep3()) {
     currentStep.value = 3
-    submitError.value = '任务名称或输出位置有误，请按红色提示修改后再提交。'
+    submitError.value = '任务名称或输出位置有误，请按错误提示修改后再提交。'
     return
   }
 
@@ -809,7 +809,7 @@ async function handleSubmit(): Promise<void> {
     resetForm()
   } catch {
     // 具体失败原因已由全局提示展示；这里给出留在表单里的补救提示。
-    submitError.value = '提交失败：请检查填写的内容，或稍后再试（详细原因见页面提示）。'
+    submitError.value = '提交失败，请检查填写内容后重试。'
   } finally {
     submitting.value = false
   }
@@ -1214,8 +1214,8 @@ watch(
             >
               {{
                 datasets.length === 0
-                  ? '平台里还没有已就绪的数据集，可以先上传并等它处理完成。'
-                  : '没有符合当前工具类型要求的已就绪数据集。'
+                  ? '平台里还没有已就绪的数据集。可以先上传数据，等处理完成后再来。'
+                  : '没有符合当前工具要求的已就绪数据集。'
               }}
             </div>
             <div v-else class="tbf-field-hint">
@@ -1325,7 +1325,7 @@ watch(
                   :model-value="numberValue(field.key)"
                   :label="field.label"
                   :disabled="submitting"
-                  hint="仅当标准坐标系目录未收录所需坐标系时使用；自定义时填写 EPSG 编号（2000–100000）。"
+                  hint="仅当标准列表里没有所需坐标系时使用；请填写 EPSG 编号（2000–100000）。"
                   @update:model-value="(value) => setParamValue(field, value)"
                 />
                 <NInputNumber

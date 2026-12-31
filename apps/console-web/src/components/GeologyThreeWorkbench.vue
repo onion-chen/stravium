@@ -158,7 +158,7 @@ const Z_SCALE_MAX = 5
 const PEEL_MAX = 3
 const BOREHOLE_RENDER_ORDER_BASE = 1000
 const WEBGL_ERROR_MESSAGE =
-  '当前浏览器环境无法初始化 WebGL 渲染上下文，请检查浏览器图形加速设置后重试。'
+  '当前浏览器无法启用三维渲染（WebGL），请检查浏览器的硬件加速设置后重试。'
 const EMPTY_TEXTURES = new Map<number, GeologyTexture>()
 const EMPTY_OVERRIDES: Record<string, GeologyLayerOverride> = {}
 
@@ -323,8 +323,8 @@ const schemeSourceLabel = computed(() => geologySchemeSourceLabel(schemeSource.v
 
 const modeNote = computed(() =>
   mode.value === 'scheme'
-    ? '按配色方案渲染「纯色 / 成品贴图 / 底色 + 花纹」；贴图缺失或加载失败会自动降级为纯色。'
-    : '忽略方案贴图与填充模式，所有地层统一使用方案色或兜底纯色。',
+    ? '按配色方案显示纯色、贴图或底色加花纹；贴图缺失或加载失败时改用纯色。'
+    : '不显示贴图和花纹，所有地层统一使用方案颜色或兜底纯色。',
 )
 
 const boreholeStatusLabel = computed(() => {
@@ -360,11 +360,11 @@ const errorTitle = computed(() => {
     case 'webgl':
       return '无法初始化三维渲染'
     case 'http-404':
-      return '地质模型产物尚未就绪'
+      return '地质模型尚未生成'
     case 'network':
-      return '地质模型服务不可达'
+      return '无法连接地质模型服务'
     case 'parse':
-      return '地质模型清单解析失败'
+      return '地质模型数据无效'
     default:
       return '地质模型加载失败'
   }
@@ -373,11 +373,11 @@ const errorTitle = computed(() => {
 const errorHint = computed(() => {
   switch (errorCode.value) {
     case 'webgl':
-      return '请确认浏览器已启用 WebGL / 硬件加速，或尝试更新显卡驱动后重试。'
+      return '请确认浏览器已开启硬件加速（WebGL），或更新显卡驱动后重试。'
     case 'network':
-      return '请检查网络连接、代理与跨域配置后重试。'
+      return '请检查网络连接是否正常，稍后重试。'
     default:
-      return '请确认图层已发布、manifest / strata GLB 产物完整，并检查网络与跨域配置。'
+      return '请确认图层已发布、模型数据完整，并检查网络连接后重试。'
   }
 })
 
@@ -401,8 +401,8 @@ const showNoGeometry = computed(
 
 const noGeometryText = computed(() =>
   strataCount.value === 0
-    ? '清单未包含地层模型数据，暂无可渲染地层。'
-    : '地层模型未能加载，请查看告警信息或重试。',
+    ? '模型数据中不含地层，暂无可显示内容。'
+    : '地层模型未能加载，请查看下方提示或重试。',
 )
 
 function rowStatus(row: StratumRow): string {
@@ -416,13 +416,13 @@ function rowStatus(row: StratumRow): string {
 function rowStatusLabel(row: StratumRow): string {
   switch (rowStatus(row)) {
     case 'failed':
-      return 'GLB 失败'
+      return '加载失败'
     case 'loading':
       return '加载中'
     case 'texture-loading':
       return '贴图加载中'
     case 'degraded':
-      return '已降级'
+      return '改用纯色'
     case 'matched':
       return '方案匹配'
     default:
@@ -577,7 +577,7 @@ function setStratumDegradedWarning(order: number, reason: string): void {
   const row = rows.value[order]
   if (!row) return
   const clean = reason.trim() || '贴图不可用'
-  const text = /降级/.test(clean) ? clean : `${clean}，已自动降级为纯色`
+  const text = /降级/.test(clean) ? clean : `${clean}，已改用纯色`
   setWarning(`texture:${order}`, `地层「${row.name}」${text}`)
 }
 
@@ -735,7 +735,7 @@ const onContextLost = (event: Event): void => {
   loading.value = false
   ready.value = false
   errorCode.value = 'webgl'
-  error.value = 'WebGL 渲染上下文已丢失，请点击「重试加载」重新初始化三维视图。'
+  error.value = '三维渲染已中断，请点击「重试加载」重新打开三维视图。'
 }
 
 function initScene(): boolean {
@@ -1419,7 +1419,7 @@ async function refreshStratum(order: number): Promise<void> {
     renderNow()
   } catch (caught) {
     if (!isRowCurrent(order, row, runtime, token)) return
-    const reason = `贴图加载失败，已降级为纯色（${errorText(caught)}）`
+    const reason = `贴图加载失败，已改用纯色（${errorText(caught)}）`
     detachMaterialMap(material)
     material.color.set(resolved.color)
     material.roughness = resolved.roughness
@@ -2035,8 +2035,8 @@ async function fetchJsonResource(
     throw new GeologyFetchError(
       'network',
       kind === 'manifest'
-        ? '无法获取地质模型清单：网络异常、跨域受限或服务暂不可用。'
-        : '无法获取钻孔数据：网络异常或服务不可用。',
+        ? '无法获取地质模型清单：网络异常或服务暂不可用，请稍后重试。'
+        : '无法获取钻孔数据：网络异常或服务暂不可用，请稍后重试。',
     )
   }
   if (!response.ok) {
@@ -2058,7 +2058,7 @@ async function fetchJsonResource(
     throw new GeologyFetchError('network', `${label}读取失败，请检查网络后重试。`)
   }
   if (!text.trim()) {
-    throw new GeologyFetchError('parse', `${label}为空，无法解析。`)
+    throw new GeologyFetchError('parse', `${label}内容为空，无法读取。`)
   }
   try {
     return JSON.parse(text) as unknown
@@ -2066,8 +2066,8 @@ async function fetchJsonResource(
     throw new GeologyFetchError(
       'parse',
       kind === 'manifest'
-        ? '地质模型清单 JSON 解析失败，请检查产物文件是否完整。'
-        : '钻孔数据 JSON 解析失败。',
+        ? '地质模型清单无法解析，请检查模型数据文件是否完整。'
+        : '钻孔数据无法解析，请检查数据文件是否完整。',
     )
   }
 }
@@ -2079,7 +2079,7 @@ function fallbackRenderContext(): GeologyRenderContext {
     texturesById: new Map<number, GeologyTexture>(),
     scheme: null,
     source: 'fallback',
-    note: '样式上下文加载异常：已使用内置地质纯色方案兜底。',
+    note: '配色方案加载异常，已使用内置纯色方案。',
     usingFallback: true,
   }
 }
@@ -2214,7 +2214,7 @@ function buildRows(data: GeologyManifest, ctx: GeologyRenderContext): void {
 }
 
 function createRuntimeGroups(): void {
-  if (!scene) throw new Error('Three.js 场景尚未就绪')
+  if (!scene) throw new Error('三维场景尚未就绪，请重试')
   for (const row of rows.value) {
     const group = new THREE.Group()
     group.name = `GeologyStratum_${row.order}_${row.code}`
@@ -2242,7 +2242,7 @@ function markStratumFailed(order: number, detail: string): void {
   row.failed = true
   row.loaded = false
   row.loadError = detail
-  setWarning(`glb:${order}`, `地层「${row.name}」GLB 加载失败：${detail}`)
+  setWarning(`glb:${order}`, `地层「${row.name}」模型加载失败：${detail}`)
 }
 
 function attachStratumGltf(
@@ -2300,7 +2300,7 @@ async function loadStratum(order: number, seq: number): Promise<void> {
   const runtime = runtimeByOrder.get(order)
   if (!row || !runtime) return
   if (!row.glbUrl) {
-    markStratumFailed(order, '清单未提供 GLB 地址')
+    markStratumFailed(order, '模型清单未提供地层模型地址')
     return
   }
   glbRequests.value += 1
@@ -2338,7 +2338,7 @@ async function loadStratum(order: number, seq: number): Promise<void> {
     } catch {
       // ignore
     }
-    markStratumFailed(order, 'GLB 中未找到可渲染网格')
+    markStratumFailed(order, '模型文件中没有可显示的网格')
     return
   }
 
@@ -2385,7 +2385,7 @@ async function loadBoreholes(seq: number, signal: AbortSignal): Promise<void> {
     const detail = errorText(caught)
     boreholesState.value = 'failed'
     boreholesError.value = detail
-    setWarning('boreholes', `钻孔数据加载失败，已跳过钻孔柱渲染：${detail}`)
+    setWarning('boreholes', `钻孔数据加载失败，未显示钻孔柱：${detail}`)
     return
   }
   if (isStale(seq)) return
@@ -2397,7 +2397,7 @@ async function loadBoreholes(seq: number, signal: AbortSignal): Promise<void> {
     const detail = errorText(caught)
     boreholesState.value = 'failed'
     boreholesError.value = detail
-    setWarning('boreholes', `钻孔数据加载失败，已跳过钻孔柱渲染：${detail}`)
+    setWarning('boreholes', `钻孔数据加载失败，未显示钻孔柱：${detail}`)
     return
   }
   if (isStale(seq)) return
@@ -2448,7 +2448,7 @@ async function startLoad(): Promise<void> {
 
   try {
     if (!isRecord(raw)) {
-      throw new GeologyFetchError('parse', '地质模型清单内容格式无效（应为 JSON 对象）。')
+      throw new GeologyFetchError('parse', '地质模型清单内容格式无效。')
     }
     const normalized = normalizeGeologyManifest(prepareManifestRaw(raw), url)
     manifest.value = normalized
@@ -2864,7 +2864,7 @@ defineExpose({
           切回二维地图
         </button>
       </div>
-      <div class="g3-empty-hint">地层 GLB · 3D 钻孔柱 · 方案 / 纯色切换 · 贴图失败自动降级</div>
+      <div class="g3-empty-hint">地层模型 · 三维钻孔柱 · 配色方案 / 纯色切换 · 贴图失败自动改用纯色</div>
     </div>
 
     <template v-else>
@@ -3090,7 +3090,7 @@ defineExpose({
                       <path d="M10.3 3.9 2.7 17.1A1.9 1.9 0 0 0 4.3 20h15.4a1.9 1.9 0 0 0 1.6-2.9L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z" />
                       <path d="M12 9v4.2M12 16.4v.2" />
                     </svg>
-                    <span>已降级：{{ pick.degradedReason }}</span>
+                    <span>贴图不可用：{{ pick.degradedReason }}</span>
                   </div>
                   <p class="g3-pick-rule" data-geology-pick-rule>{{ pick.ruleSummary }}</p>
                 </div>
@@ -3423,7 +3423,7 @@ defineExpose({
                   <path d="M10.3 3.9 2.7 17.1A1.9 1.9 0 0 0 4.3 20h15.4a1.9 1.9 0 0 0 1.6-2.9L13.7 3.9a1.9 1.9 0 0 0-3.4 0Z" />
                   <path d="M12 9v4.2M12 16.4v.2" />
                 </svg>
-                告警（{{ warnings.length }}）
+                提示（{{ warnings.length }}）
               </span>
             </div>
             <ul class="g3-warning-list">
@@ -3509,7 +3509,7 @@ defineExpose({
               @change="onZScaleInput"
             />
             <div class="g3-range-scale" aria-hidden="true"><span>1×</span><span>5×</span></div>
-            <p class="g3-range-desc">同时缩放各地层组与钻孔柱的 Y 轴，保持空间对应；钻孔不参与分层剥离。</p>
+            <p class="g3-range-desc">同时缩放各地层与钻孔柱的高度，保持空间对应；钻孔不参与分层剥离。</p>
           </section>
 
           <section class="g3-section">
@@ -3518,7 +3518,7 @@ defineExpose({
               <span class="g3-section-hint">{{ visibleStratumCount }} 层可见</span>
             </div>
             <div v-if="rows.length === 0" class="g3-empty-list">
-              清单中暂无可控制的地层。
+              模型数据中没有可调整的地层。
             </div>
             <div v-else class="g3-strata" data-geology-strata-list>
               <article
@@ -3604,9 +3604,9 @@ defineExpose({
                 <div
                   v-if="row.failed"
                   class="g3-stratum-fail"
-                  :title="row.loadError || 'GLB 加载失败'"
+                  :title="row.loadError || '模型加载失败'"
                 >
-                  {{ row.loadError || 'GLB 加载失败' }}
+                  {{ row.loadError || '模型加载失败' }}
                 </div>
                 <div class="g3-opacity-row">
                   <label class="g3-opacity-label" :for="`geo-opacity-${row.key}`">不透明度</label>
@@ -3639,13 +3639,13 @@ defineExpose({
             </div>
             <p class="g3-range-desc">
               <template v-if="boreholesState === 'ready'">
-                已加载 {{ boreholeCount }} 个钻孔、{{ boreholeSegmentsCount }} 段分层；透视显示（不被地层遮挡）
-                透视显示，随地层显隐 / 透明度 / Z-Scale 联动，不参与分层剥离。
+                已加载 {{ boreholeCount }} 个钻孔、{{ boreholeSegmentsCount }} 段分层；透视显示，不被地层遮挡，
+                并随地层显隐、不透明度、垂向拉伸联动，不参与分层剥离。
               </template>
               <template v-else-if="boreholesState === 'loading'">正在加载钻孔数据…</template>
-              <template v-else-if="boreholesState === 'empty'">钻孔数据为空，未渲染钻孔柱。</template>
+              <template v-else-if="boreholesState === 'empty'">暂无钻孔数据，未显示钻孔柱。</template>
               <template v-else-if="boreholesState === 'failed'">
-                钻孔数据加载失败（地层照常渲染）：{{ boreholesError }}
+                钻孔数据加载失败（地层正常显示）：{{ boreholesError }}
               </template>
               <template v-else>尚未加载钻孔数据。</template>
             </p>

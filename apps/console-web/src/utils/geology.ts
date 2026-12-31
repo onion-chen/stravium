@@ -1006,13 +1006,13 @@ export function resolveGeologyStratumStyle(
   if (fillMode !== 'solid') {
     if (!textureId) {
       degraded = true
-      degradedReason = '规则未配置 textureId，已降级为纯色'
+      degradedReason = '规则未指定贴图，已改用纯色'
     } else if (!texture) {
       degraded = true
-      degradedReason = '贴图素材缺失，已降级为纯色'
+      degradedReason = '贴图缺失，已改用纯色'
     } else if (!texture.previewUrl && !texture.objectKey && !texture.svgPattern) {
       degraded = true
-      degradedReason = '贴图文件缺失，已降级为纯色'
+      degradedReason = '贴图文件缺失，已改用纯色'
     }
   }
 

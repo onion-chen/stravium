@@ -39,10 +39,10 @@ const hasBinary = computed(() =>
 const hasSvg = computed(() => Boolean(props.texture?.svgPattern?.trim()))
 
 const sourceLabel = computed(() => {
-  if (hasBinary.value && hasSvg.value) return '图片文件 + SVG 花纹（优先使用文件）'
-  if (hasBinary.value) return '图片文件（previewUrl / objectKey）'
-  if (hasSvg.value) return 'SVG 花纹片段（svgPattern）'
-  return '无可用素材（渲染时回退为规则底色）'
+  if (hasBinary.value && hasSvg.value) return '图片文件和 SVG 花纹（优先使用图片文件）'
+  if (hasBinary.value) return '图片文件'
+  if (hasSvg.value) return 'SVG 花纹'
+  return '无可用素材（显示时会改用规则底色）'
 })
 
 const svgPattern = computed(() => props.texture?.svgPattern?.trim() ?? '')
@@ -70,7 +70,7 @@ function close() {
       <div class="tv-head">
         <div class="tv-head__eyebrow">
           <NIcon size="14"><ImageOutline /></NIcon>
-          <span>TEXTURE VIEWER</span>
+          <span>贴图详情</span>
           <span class="tv-head__sep">/</span>
           <span v-if="texture">#{{ texture.id }}</span>
         </div>
@@ -80,7 +80,7 @@ function close() {
         <div v-if="texture" class="tv-head__sub">
           <code>{{ texture.code }}</code>
           <span class="tv-head__dot">·</span>
-          <span>{{ textureTypeLabel(texture.textureType) }} {{ texture.textureType }}</span>
+          <span>{{ textureTypeLabel(texture.textureType) }}</span>
           <span class="tv-head__dot">·</span>
           <span>{{ texture.lithologyCode }}<template v-if="lithologyZh(texture.lithologyCode) !== texture.lithologyCode"> · {{ lithologyZh(texture.lithologyCode) }}</template></span>
         </div>
@@ -117,25 +117,24 @@ function close() {
           <ShieldCheckmarkOutline v-else />
         </NIcon>
         <span v-if="texture.isBuiltin">
-          系统内置贴图禁止修改/删除。内置花纹为花纹蒙版 pattern_mask，建议在配色方案中以「底色+花纹 tinted_texture」模式引用；
-          复制派生方案后仍可继续使用。
+          系统内置贴图不能修改或删除。内置花纹都是花纹蒙版，建议在配色方案中使用「底色+花纹」模式；复制出的自定义方案仍可继续使用。
         </span>
         <span v-else>
-          自定义贴图：可在贴图库中编辑元数据、替换文件或删除；删除后引用该贴图的规则会在渲染时自动回退为规则底色。
+          自定义贴图：可在贴图库中编辑贴图信息、替换文件或删除；删除后，引用它的规则会改用规则底色。
         </span>
       </div>
 
       <div class="tv-grid">
         <div class="tv-item">
-          <span class="tv-k">贴图名称 name</span>
+          <span class="tv-k">贴图名称</span>
           <span class="tv-v">{{ texture.name }}</span>
         </div>
         <div class="tv-item">
-          <span class="tv-k">贴图编码 code</span>
+          <span class="tv-k">贴图编码</span>
           <code class="tv-v tv-mono">{{ texture.code }}</code>
         </div>
         <div class="tv-item">
-          <span class="tv-k">岩性编码 lithologyCode</span>
+          <span class="tv-k">岩性编码</span>
           <span class="tv-v">
             <code class="tv-mono">{{ texture.lithologyCode }}</code>
             <template v-if="lithologyZh(texture.lithologyCode) !== texture.lithologyCode">
@@ -144,14 +143,13 @@ function close() {
           </span>
         </div>
         <div class="tv-item">
-          <span class="tv-k">贴图类型 textureType</span>
+          <span class="tv-k">贴图类型</span>
           <span class="tv-v">
             {{ textureTypeLabel(texture.textureType) }}
-            <code class="tv-mono tv-muted">{{ texture.textureType }}</code>
           </span>
         </div>
         <div class="tv-item">
-          <span class="tv-k">默认 UV 缩放 defaultUvScale</span>
+          <span class="tv-k">默认 UV 缩放</span>
           <code class="tv-v tv-mono">{{ formatUvScale(texture.defaultUvScale) }}</code>
         </div>
         <div class="tv-item">
@@ -163,7 +161,7 @@ function close() {
           </span>
         </div>
         <div class="tv-item">
-          <span class="tv-k">创建时间 createdAt</span>
+          <span class="tv-k">创建时间</span>
           <span class="tv-v tv-mono tv-mono--sm">{{ formatDateTime(texture.createdAt) }}</span>
         </div>
         <div class="tv-item">
@@ -174,11 +172,11 @@ function close() {
 
       <div v-if="texture.objectKey || texture.previewUrl" class="tv-source">
         <div v-if="texture.objectKey" class="tv-source__row">
-          <span class="tv-source__k">对象存储 Key</span>
+          <span class="tv-source__k">文件路径</span>
           <code class="tv-source__v">{{ texture.objectKey }}</code>
         </div>
         <div v-if="texture.previewUrl" class="tv-source__row">
-          <span class="tv-source__k">预览地址 previewUrl</span>
+          <span class="tv-source__k">预览地址</span>
           <code class="tv-source__v">{{ texture.previewUrl }}</code>
         </div>
       </div>
@@ -187,7 +185,7 @@ function close() {
         <div class="tv-svg__head">
           <div class="tv-svg__title">
             <span class="tv-svg__dot" aria-hidden="true" />
-            SVG 花纹片段 svgPattern
+            SVG 花纹
             <span class="tv-svg__len">{{ svgPattern.length }} 字符</span>
           </div>
           <NButton size="tiny" secondary data-copy-svg @click="copySvg">

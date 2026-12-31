@@ -152,7 +152,7 @@ async function load(path: string): Promise<void> {
     error.value =
       caught instanceof ApiError && caught.message
         ? caught.message
-        : '这个文件夹没有打开成功，请稍后重试。'
+        : '文件夹打开失败，请稍后重试。'
   } finally {
     if (seq === loadSeq) loading.value = false
   }
@@ -275,7 +275,7 @@ function onMkdirNameInput(value: string): void {
 function validateFolderName(raw: string): string | null {
   const name = raw.trim()
   if (!name) return '请填写文件夹名称'
-  if (name === '.' || name === '..') return '文件夹名称不能是 . 或 ..'
+  if (name === '.' || name === '..') return '文件夹名称不能使用 . 或 ..'
   if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) {
     return '文件夹名称不能包含 \\ / : * ? " < > | 等特殊字符'
   }

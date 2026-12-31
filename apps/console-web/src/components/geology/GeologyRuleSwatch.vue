@@ -67,8 +67,8 @@ const title = computed(() => {
       props.texture
         ? `贴图 ${props.texture.name}（${props.texture.code}）`
         : props.rule.textureId !== null
-          ? `贴图 #${props.rule.textureId} 不可用，回退纯色`
-          : '未配置贴图，回退纯色',
+          ? '贴图不可用，使用纯色'
+          : '未选择贴图，使用纯色',
     )
   }
   return parts.join(' · ')

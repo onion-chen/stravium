@@ -106,8 +106,8 @@ const lithologyOptions = computed(() =>
 
 const typeHint = computed(() =>
   textureType.value === 'color_texture'
-    ? '成品彩色贴图：用于规则的「成品贴图 texture」模式，直接铺满地层表面。'
-    : '灰度 / 透明花纹蒙版：用于规则的「底色+花纹 tinted_texture」模式，与规则底色叠加。',
+    ? '成品彩色贴图：用于规则的「成品贴图」模式，直接铺满地层表面。'
+    : '灰度或透明花纹蒙版：用于规则的「底色+花纹」模式，与规则底色叠加。',
 )
 
 /* -------------------------------------------------------------------------- */
@@ -286,13 +286,13 @@ const previewBadge = computed(() => {
 
 const previewNotice = computed(() => {
   if (isEdit.value) {
-    if (localFile.value) return '保存后将用新文件替换当前贴图文件，旧文件会从对象存储中清理。'
+    if (localFile.value) return '保存后会替换当前贴图文件，并删除旧文件。'
     const hasBinary = Boolean(props.texture?.previewUrl || props.texture?.objectKey)
-    if (hasBinary) return '未选择新文件：将保留当前贴图文件；SVG 花纹仅作为无文件时的降级备用。'
-    return '未选择新文件：仅更新元数据与 SVG 花纹。'
+    if (hasBinary) return '未选择新文件：会保留当前贴图文件；SVG 花纹仅在缺少图片文件时使用。'
+    return '未选择新文件：只更新贴图信息与 SVG 花纹。'
   }
   if (localFile.value && svgPattern.value.trim()) {
-    return '同时提供了文件与 SVG 花纹：优先使用文件作为贴图素材，SVG 花纹作为降级备用。'
+    return '同时提供了图片文件和 SVG 花纹：优先使用图片文件，SVG 花纹仅在缺少图片文件时使用。'
   }
   if (localFile.value) return '将上传该文件作为贴图素材。'
   if (svgPattern.value.trim()) return '将仅使用 SVG 花纹作为贴图素材。'
@@ -332,14 +332,14 @@ function validateAll(): ValidationResult {
     next.lithologyCode = `岩性编码长度不能超过 ${MAX_TEXTURE_LITHOLOGY_LENGTH} 个字符（当前 ${lithology.length}）`
   }
   if (textureType.value !== 'color_texture' && textureType.value !== 'pattern_mask') {
-    next.textureType = '贴图类型仅支持成品贴图（color_texture）或花纹蒙版（pattern_mask）'
+    next.textureType = '请选择贴图类型：成品贴图或花纹蒙版'
   }
   if (
     defaultUvScale.value === null ||
     !Number.isFinite(defaultUvScale.value) ||
     defaultUvScale.value <= 0
   ) {
-    next.defaultUvScale = '默认 UV 缩放须为大于 0 的数值'
+    next.defaultUvScale = '默认 UV 缩放须大于 0'
   }
   if (localFile.value) {
     const fileError = validateTextureFile(localFile.value)
@@ -353,7 +353,7 @@ function validateAll(): ValidationResult {
   } else if (!localFile.value && !svg) {
     const hasBinary = Boolean(props.texture?.previewUrl || props.texture?.objectKey)
     if (!hasBinary) {
-      next.svgPattern = '至少保留贴图文件或 SVG 花纹之一，否则贴图将没有可用预览'
+      next.svgPattern = '请至少保留贴图文件或 SVG 花纹之一'
     }
   }
   return { errors: next, count: Object.keys(next).length }
@@ -361,7 +361,7 @@ function validateAll(): ValidationResult {
 
 function applyValidation(result: ValidationResult) {
   errors.value = result.errors
-  validationSummary.value = result.count > 0 ? `请修正 ${result.count} 项校验问题后再提交。` : ''
+  validationSummary.value = result.count > 0 ? `请先修正 ${result.count} 项问题再提交。` : ''
 }
 
 watch(
@@ -480,7 +480,7 @@ function close() {
   modalShow.value = false
 }
 
-const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'CREATE'))
+const modeLabel = computed(() => (isEdit.value ? '编辑' : '创建'))
 const codeLength = computed(() => code.value.trim().length)
 const nameLength = computed(() => name.value.trim().length)
 const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length)
@@ -502,7 +502,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
       <div class="tm-head">
         <div class="tm-head__eyebrow">
           <NIcon size="14"><ImageOutline /></NIcon>
-          <span>TEXTURE LIBRARY</span>
+          <span>贴图库</span>
           <span class="tm-head__sep">/</span>
           <span>{{ modeLabel }}</span>
           <span v-if="isEdit && texture" class="tm-head__id">#{{ texture.id }}</span>
@@ -511,8 +511,8 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
         <div class="tm-head__sub">
           {{
             isEdit
-              ? '可修改名称、岩性、类型、默认 UV 缩放与 SVG 花纹；上传新文件将替换原文件，编码不可修改。'
-              : '上传岩性花纹或成品贴图，也可仅提供 SVG 花纹；编码创建后不可修改。'
+              ? '可修改名称、岩性、类型、默认 UV 缩放和 SVG 花纹；上传新文件会替换原文件，编码不可修改。'
+              : '上传岩性花纹或成品贴图，也可只提供 SVG 花纹；编码创建后不可修改。'
           }}
         </div>
       </div>
@@ -587,7 +587,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
           <div class="field-block">
             <div class="field-head">
               <label class="field-label" for="geo-texture-code">
-                贴图编码 code
+                贴图编码
                 <span v-if="!isEdit" class="req">*</span>
                 <span v-else class="opt">不可修改</span>
               </label>
@@ -619,7 +619,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
           <div class="field-block">
             <div class="field-head">
               <label class="field-label" for="geo-texture-name">
-                贴图名称 name <span class="req">*</span>
+                贴图名称 <span class="req">*</span>
               </label>
               <span class="field-count" :class="{ 'is-over': nameLength > MAX_TEXTURE_NAME_LENGTH }">
                 {{ nameLength }}/{{ MAX_TEXTURE_NAME_LENGTH }}
@@ -645,7 +645,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
 
           <div class="field-block">
             <div class="field-head">
-              <span class="field-label">岩性编码 lithologyCode <span class="req">*</span></span>
+              <span class="field-label">岩性编码 <span class="req">*</span></span>
               <span
                 class="field-count"
                 :class="{ 'is-over': lithologyLength > MAX_TEXTURE_LITHOLOGY_LENGTH }"
@@ -682,7 +682,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
 
           <div class="field-block">
             <div class="field-head">
-              <span class="field-label">贴图类型 textureType <span class="req">*</span></span>
+              <span class="field-label">贴图类型 <span class="req">*</span></span>
             </div>
             <NSelect
               :value="textureType"
@@ -708,7 +708,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
           <div class="field-block">
             <div class="field-head">
               <span class="field-label">
-                默认 UV 缩放 defaultUvScale <span class="req">*</span>
+                默认 UV 缩放 <span class="req">*</span>
               </span>
             </div>
             <NInputNumber
@@ -732,7 +732,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
             >
               {{ errors.defaultUvScale }}
             </div>
-            <div v-else class="field-hint">须大于 0，默认 1；作为新规则引用该贴图时的 UV 缩放参考值。</div>
+            <div v-else class="field-hint">须大于 0，默认 1；新建规则引用该贴图时，会以此作为 UV 缩放参考值。</div>
           </div>
 
           <div class="field-block">
@@ -752,7 +752,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
         <div class="field-block tm-file-block">
           <div class="field-head">
             <span class="field-label">
-              贴图文件 file
+              贴图文件
               <span class="opt">{{ isEdit ? '可选 · 不上传则保留原文件' : '与 SVG 花纹至少提供一项' }}</span>
             </span>
             <span class="field-count">{{ MAX_TEXTURE_FILE_BYTES / 1024 / 1024 }}MB 上限</span>
@@ -802,16 +802,14 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
           </div>
           <div v-else-if="isEdit && (texture?.objectKey || texture?.previewUrl)" class="tm-file-chip is-existing">
             <NIcon size="15" class="tm-file-chip__icon"><DocumentTextOutline /></NIcon>
-            <span class="tm-file-chip__name" :title="texture?.objectKey ?? texture?.previewUrl ?? ''">
-              {{ texture?.objectKey || texture?.previewUrl }}
-            </span>
-            <span class="tm-file-chip__meta">当前文件</span>
+            <span class="tm-file-chip__name" title="当前贴图文件">当前贴图文件</span>
+            <span class="tm-file-chip__meta">已保存</span>
           </div>
           <div v-if="errors.file" class="field-error" data-texture-field-error="file" data-field-error="file">
             {{ errors.file }}
           </div>
           <div v-else class="field-hint">
-            未选择文件且不填写 SVG 花纹时，创建会被拒绝；编辑时不上传新文件则保留当前贴图文件。
+            创建时需至少提供贴图文件或 SVG 花纹；编辑时不上传新文件会保留当前贴图文件。
           </div>
         </div>
 
@@ -819,7 +817,7 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
         <div class="field-block tm-svg-block">
           <div class="field-head">
             <label class="field-label" for="geo-texture-svg">
-              SVG 花纹 svgPattern
+              SVG 花纹
               <span class="opt">{{ isEdit ? '可选 · 留空表示清除已有 SVG 花纹' : '可选 · 原始 SVG 片段' }}</span>
             </label>
           </div>
@@ -847,9 +845,9 @@ const lithologyLength = computed(() => (lithologyCode.value ?? '').trim().length
             {{ errors.svgPattern }}
           </div>
           <div v-else class="field-hint">
-            原始 SVG 片段会以 data URL 平铺渲染（建议 width="32" height="32" + viewBox="0 0 32 32" 的小图案）；内置贴图均为花纹蒙版。
+            SVG 片段会平铺显示；建议使用 32×32 左右、带 viewBox 的小图案。内置贴图都是花纹蒙版。
             <template v-if="isEdit && (texture?.previewUrl || texture?.objectKey)">
-              当前贴图已有文件：SVG 花纹仅作为无文件时的降级备用，不会替换已有文件；如需更换画面请上传新文件。
+              当前贴图已有图片文件：SVG 花纹仅在缺少图片文件时使用，不会替换已有文件；如需更换画面请上传新文件。
             </template>
           </div>
         </div>

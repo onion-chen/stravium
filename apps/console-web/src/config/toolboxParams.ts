@@ -58,7 +58,7 @@ const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
 function validateFieldName(value: unknown): string | null {
   const text = String(value ?? '').trim()
   if (!FIELD_NAME_PATTERN.test(text)) {
-    return '字段名只能包含字母、数字和下划线，且不能以数字开头'
+    return '字段名只能以字母或下划线开头，且只包含字母、数字和下划线，最多 64 个字符'
   }
   return null
 }
@@ -191,7 +191,7 @@ const TEXTURE_FORMAT_FIELD: ToolboxParamField = {
 
 const SOURCE_SRID_FIELD: ToolboxParamField = {
   key: 'sourceSrid',
-  label: '源数据坐标系 EPSG 编号（可选）',
+  label: '原始坐标系 EPSG 编号（可选）',
   control: 'number',
   optional: true,
   integer: true,

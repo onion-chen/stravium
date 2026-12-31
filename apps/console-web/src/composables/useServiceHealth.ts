@@ -21,11 +21,11 @@ export interface ServiceHealthItem extends ServiceMeta {
   error: string | null
 }
 
-/** 三服务元信息：API（控制面）/ GDAL（计算面）/ Mapnik（出图面） */
+/** 三服务元信息：接口服务 / 数据处理 / 地图出图 */
 export const SERVICE_HEALTH_META: readonly ServiceMeta[] = [
-  { key: 'console', label: 'API', role: '控制面', endpoint: '127.0.0.1:8081 /api/v1/ping' },
-  { key: 'gdal', label: 'GDAL', role: '计算面', endpoint: '127.0.0.1:9090 /readyz' },
-  { key: 'mapnik', label: 'Mapnik', role: '出图面', endpoint: '127.0.0.1:8082 /readyz' },
+  { key: 'console', label: '接口服务', role: '控制台', endpoint: '控制台接口' },
+  { key: 'gdal', label: '数据处理', role: '任务计算', endpoint: '后台处理服务' },
+  { key: 'mapnik', label: '地图出图', role: '瓦片渲染', endpoint: '地图渲染服务' },
 ]
 
 function offlineStatus(error: string | null): ServiceHealthStatus {
@@ -63,9 +63,9 @@ export function normalizePingStatus(raw: unknown): PingStatusView {
       services: {
         console: reachable
           ? { online: true, status: 'up', latencyMs: 0, error: null }
-          : offlineStatus('探针未返回有效响应'),
-        gdal: offlineStatus('旧版探针未上报 GDAL 服务状态'),
-        mapnik: offlineStatus('旧版探针未上报 Mapnik 服务状态'),
+          : offlineStatus('服务未返回有效响应'),
+        gdal: offlineStatus('当前版本未返回数据处理服务状态'),
+        mapnik: offlineStatus('当前版本未返回地图出图服务状态'),
       },
     }
   }
@@ -73,9 +73,9 @@ export function normalizePingStatus(raw: unknown): PingStatusView {
   return {
     pong: true,
     services: {
-      console: normalizeServiceStatus(services.console, '控制面状态未上报'),
-      gdal: normalizeServiceStatus(services.gdal, 'GDAL 计算面状态未上报'),
-      mapnik: normalizeServiceStatus(services.mapnik, 'Mapnik 出图面状态未上报'),
+      console: normalizeServiceStatus(services.console, '未返回接口服务状态'),
+      gdal: normalizeServiceStatus(services.gdal, '未返回数据处理服务状态'),
+      mapnik: normalizeServiceStatus(services.mapnik, '未返回地图出图服务状态'),
     },
   }
 }
@@ -88,7 +88,7 @@ let inflight: Promise<PingStatusView | null> | null = null
 
 function errorMessage(err: unknown): string {
   if (err instanceof Error && err.message) return err.message
-  return '请求 /api/v1/ping 失败'
+  return '服务状态检测失败，请稍后重试'
 }
 
 /**
@@ -112,8 +112,8 @@ function refreshServiceHealth(): Promise<PingStatusView | null> {
         pong: true,
         services: {
           console: offlineStatus(reason),
-          gdal: offlineStatus('控制面探针请求失败，未能探测 GDAL'),
-          mapnik: offlineStatus('控制面探针请求失败，未能探测 Mapnik'),
+          gdal: offlineStatus('服务状态检测失败，未能检测数据处理服务'),
+          mapnik: offlineStatus('服务状态检测失败，未能检测地图出图服务'),
         },
       }
       health.value = failed
@@ -161,13 +161,13 @@ const onlineCount = computed(() => services.value.filter((item) => item.online).
 const badgeText = computed(() => {
   switch (aggregateHealth.value) {
     case 'healthy':
-      return `服务正常 / ${onlineCount.value}/3 ONLINE`
+      return `服务正常 ${onlineCount.value}/3`
     case 'degraded':
-      return `部分离线 / ${onlineCount.value}/3 ONLINE`
+      return `部分离线 ${onlineCount.value}/3`
     case 'offline':
-      return 'API OFFLINE'
+      return '服务离线'
     default:
-      return '探测中…'
+      return '检测中…'
   }
 })
 
@@ -179,13 +179,13 @@ const lastCheckedLabel = computed(() =>
         minute: '2-digit',
         second: '2-digit',
       })
-    : '尚未探测',
+    : '尚未检测',
 )
 
 export function serviceStateLabel(state: ServiceState): string {
   if (state === 'online') return '在线'
   if (state === 'offline') return '离线'
-  return '探测中…'
+  return '检测中…'
 }
 
 /**

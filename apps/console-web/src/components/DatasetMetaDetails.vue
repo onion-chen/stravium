@@ -111,19 +111,19 @@ const emptyNote = computed(() => {
 })
 
 const headingTitle = computed(() => {
-  if (isGeology.value) return '地质模型元数据'
-  if (isGravityField.value) return '重力数据元数据'
-  if (isTiles.value) return '3D Tiles 元数据'
-  if (isSingleModel.value) return '单体模型元数据'
-  return '模型元数据'
+  if (isGeology.value) return '地质模型信息'
+  if (isGravityField.value) return '重力数据信息'
+  if (isTiles.value) return '3D Tiles 信息'
+  if (isSingleModel.value) return '单体模型信息'
+  return '模型信息'
 })
 
 const headingTag = computed(() => {
-  if (isGeology.value) return 'GEOLOGY_MODEL'
-  if (isGravityField.value) return 'GRAVITY_FIELD'
-  if (isTiles.value) return '3D_TILES'
-  if (isSingleModel.value) return 'SINGLE_MODEL'
-  return 'MODEL_3D'
+  if (isGeology.value) return '地质模型'
+  if (isGravityField.value) return '重力数据'
+  if (isTiles.value) return '3D Tiles'
+  if (isSingleModel.value) return '单体模型'
+  return '三维模型'
 })
 
 const animationNames = computed(() => threeMeta.value?.animationNames ?? [])
@@ -253,7 +253,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           包围盒
-          <code class="meta-cell__key">bbox</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -272,7 +271,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           顶点数
-          <code class="meta-cell__key">vertexCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -291,7 +289,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           三角面数
-          <code class="meta-cell__key">triangleCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -310,7 +307,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           动画数
-          <code class="meta-cell__key">animationCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -329,7 +325,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           网格数
-          <code class="meta-cell__key">meshCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -348,7 +343,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           材质数
-          <code class="meta-cell__key">materialCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -367,7 +361,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           动画列表
-          <code class="meta-cell__key">animations</code>
           <span class="meta-cell__count">{{ animationNames.length }} 个</span>
         </span>
         <span class="meta-list">
@@ -396,7 +389,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           瓦片数
-          <code class="meta-cell__key">tileCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -415,7 +407,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           文件数
-          <code class="meta-cell__key">fileCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -434,7 +425,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           模型文件数
-          <code class="meta-cell__key">modelFileCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -453,7 +443,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           总大小
-          <code class="meta-cell__key">totalBytes</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -472,7 +461,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           几何误差
-          <code class="meta-cell__key">geometricError</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -491,7 +479,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           资源版本
-          <code class="meta-cell__key">assetVersion</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -510,7 +497,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           打包模式
-          <code class="meta-cell__key">packagingMode</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -529,7 +515,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           文件格式
-          <code class="meta-cell__key">fileFormats</code>
           <span v-if="fileFormats.length > 0" class="meta-cell__count">{{ fileFormats.length }} 种</span>
         </span>
         <span v-if="fileFormats.length > 0" class="meta-list">
@@ -552,8 +537,7 @@ function formatOptionalText(value: string | null): string {
         :data-meta-missing="tilesMeta.tilesetKey === null ? 'true' : 'false'"
       >
         <span class="meta-cell__label">
-          瓦片集键
-          <code class="meta-cell__key">tilesetKey</code>
+          瓦片集标识
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -572,7 +556,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           定位方式
-          <code class="meta-cell__key">boundingMethod</code>
         </span>
         <span class="meta-cell__value font-mono-code" :title="tilesMeta.boundingMethod">
           {{ tilesMeta.boundingMethod }}
@@ -587,7 +570,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           要素数
-          <code class="meta-cell__key">featureCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -605,7 +587,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           生成方式
-          <code class="meta-cell__key">generator</code>
         </span>
         <span class="meta-cell__value font-mono-code" :title="tilesMeta.generator">
           {{ tilesMeta.generator }}
@@ -620,7 +601,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           警告
-          <code class="meta-cell__key">warnings</code>
           <span class="meta-cell__count">{{ tileWarnings.length }} 条</span>
         </span>
         <span class="meta-list">
@@ -649,7 +629,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           物理量
-          <code class="meta-cell__key">quantity</code>
         </span>
         <span
           class="meta-cell__value"
@@ -668,7 +647,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           单位
-          <code class="meta-cell__key">unit</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -687,7 +665,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           网格尺寸
-          <code class="meta-cell__key">width × height</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -706,7 +683,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           是否时变
-          <code class="meta-cell__key">timeVarying</code>
         </span>
         <span
           class="meta-cell__value"
@@ -728,7 +704,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           历元数
-          <code class="meta-cell__key">epochCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -747,7 +722,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           时间范围
-          <code class="meta-cell__key">timeRange</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -769,7 +743,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           历元标签
-          <code class="meta-cell__key">epochs</code>
           <span class="meta-cell__count">{{ epochs.length }} 个</span>
         </span>
         <span class="meta-list">
@@ -800,7 +773,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           钻孔数
-          <code class="meta-cell__key">boreholeCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -821,7 +793,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           地层数
-          <code class="meta-cell__key">strataCount</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -842,7 +813,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           插值算法
-          <code class="meta-cell__key">interpolation</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -863,12 +833,11 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           网格分辨率
-          <code class="meta-cell__key">gridSize</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
           :class="{ 'is-missing': geologyMeta.gridSize === null }"
-          :title="geologyMeta.gridSize === null ? '未提供' : `gridSize = ${geologyMeta.gridSize}`"
+          :title="geologyMeta.gridSize === null ? '未提供' : `网格分辨率：${geologyMeta.gridSize}`"
         >
           {{ geologyMeta.gridText }}
         </span>
@@ -884,7 +853,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           缓冲比例
-          <code class="meta-cell__key">bufferRatio</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -892,7 +860,7 @@ function formatOptionalText(value: string | null): string {
           :title="
             geologyMeta.bufferRatio === null
               ? '未提供'
-              : `bufferRatio = ${formatMetaRawNumber(geologyMeta.bufferRatio)}（${formatMetaRawNumber(
+              : `缓冲比例：${formatMetaRawNumber(geologyMeta.bufferRatio)}（${formatMetaRawNumber(
                   geologyMeta.bufferRatio * 100,
                 )}%）`
           "
@@ -916,7 +884,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           配色方案
-          <code class="meta-cell__key">schemeId / schemeName</code>
         </span>
         <span
           class="meta-cell__value"
@@ -937,7 +904,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           地理锚点
-          <code class="meta-cell__key">origin (lng, lat, alt)</code>
         </span>
         <span
           class="meta-cell__value font-mono-code"
@@ -959,7 +925,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           高程范围
-          <code class="meta-cell__key">elevationRange</code>
         </span>
         <span
           class="meta-cell__value font-mono-code tabular-nums"
@@ -980,7 +945,6 @@ function formatOptionalText(value: string | null): string {
       >
         <span class="meta-cell__label">
           警告
-          <code class="meta-cell__key">warnings</code>
           <span class="meta-cell__count">{{ geologyWarnings.length }} 条</span>
         </span>
         <span class="meta-list">
@@ -1007,8 +971,7 @@ function formatOptionalText(value: string | null): string {
         :data-meta-missing="geologyArtifactText === '—' ? 'true' : 'false'"
       >
         <span class="meta-cell__label">
-          模型产物
-          <code class="meta-cell__key">artifactKey</code>
+          模型文件
           <span v-if="geologyArtifactSummary" class="meta-cell__count">
             {{ geologyArtifactSummary }}
           </span>

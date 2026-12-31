@@ -18,7 +18,7 @@ const props = withDefaults(
   {
     allowCustom: true,
     disabled: false,
-    label: '坐标系 SRID',
+    label: '坐标系',
   },
 )
 
@@ -112,7 +112,7 @@ const selectOptions = computed(() => {
       type: 'group',
       key: '__current__',
       label: '当前值',
-      children: [{ label: `EPSG:${current}（目录外）`, value: current }],
+      children: [{ label: `EPSG:${current}（未收录）`, value: current }],
     })
   }
   return result
@@ -126,7 +126,7 @@ const selectedSummary = computed(() => {
   if (customMode.value) {
     return customDraft.value && customDraft.value >= 2000 && customDraft.value <= 100000
       ? `自定义 EPSG:${customDraft.value}`
-      : '自定义 SRID 需为 2000–100000 的整数'
+      : '坐标系编号需为 2000–100000 的整数'
   }
   const option = selectedOption.value
   if (!option) return props.modelValue ? `EPSG:${props.modelValue}` : '尚未选择坐标系'
@@ -157,7 +157,7 @@ async function loadCatalog() {
   } catch {
     options.value = FALLBACK_OPTIONS
     usingFallback.value = true
-    loadError.value = '坐标系目录暂时不可用，已加载常用兜底坐标系。'
+    loadError.value = '标准坐标系列表暂时不可用，已加载常用坐标系。'
   } finally {
     loading.value = false
     syncFromModel(props.modelValue)
@@ -258,7 +258,7 @@ defineExpose({
   <div class="crs-select" data-crs-select :data-crs-srid="modelValue ?? ''" :data-crs-custom="customMode ? 'true' : 'false'">
     <div v-if="loading" class="crs-loading" data-crs-loading>
       <NSpin size="small" />
-      <span>正在加载标准坐标系目录…</span>
+      <span>正在加载标准坐标系列表…</span>
     </div>
 
     <template v-else-if="!customMode">
@@ -281,7 +281,7 @@ defineExpose({
           secondary
           :disabled="disabled"
           data-crs-enter-custom
-          title="高级：手动输入 2000–100000 的 EPSG SRID"
+          title="手动输入 EPSG 编号（2000–100000）"
           @click="enterCustomMode"
         >
           <template #icon><NIcon><SettingsOutline /></NIcon></template>
@@ -292,10 +292,10 @@ defineExpose({
         {{ selectedSummary }}
       </div>
       <div v-if="usingFallback" class="crs-hint" data-crs-fallback>
-        <span>{{ loadError || '目录接口无数据，已使用常用兜底坐标系。' }}</span>
+        <span>{{ loadError || '标准坐标系列表暂无数据，已加载常用坐标系。' }}</span>
         <NButton size="tiny" quaternary :loading="loading" @click="loadCatalog">
           <template #icon><NIcon><RefreshOutline /></NIcon></template>
-          重试目录
+          重新加载
         </NButton>
       </div>
     </template>
@@ -311,7 +311,7 @@ defineExpose({
           :precision="0"
           :show-button="false"
           :disabled="disabled"
-          placeholder="输入 EPSG SRID（2000–100000），例如 4490"
+          placeholder="输入 EPSG 编号（2000–100000），例如 4490"
           data-crs-custom-input
           @update:value="handleCustomInput"
         />
@@ -325,7 +325,7 @@ defineExpose({
       <div class="crs-hint">
         {{
           hint ||
-          '高级入口：仅当目录未收录所需坐标系时使用；srid 必须为 2000–100000 的整数，建模/质检时将按该坐标系解析钻孔坐标。'
+          '仅当标准坐标系列表里没有所需坐标系时使用；编号需为 2000–100000 的整数，建模和质检时会按该坐标系解析钻孔坐标。'
         }}
       </div>
     </template>

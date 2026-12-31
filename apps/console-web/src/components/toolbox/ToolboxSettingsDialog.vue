@@ -120,7 +120,7 @@ function validateDir(value: string): string | null {
   if (!raw) return '请填写数据目录路径'
   if (raw.length > 500) return '数据目录路径不能超过 500 个字'
   if (raw.includes('\0')) return '数据目录路径包含不支持的字符'
-  if (raw.replace(/\\/g, '/').split('/').includes('..')) return '数据目录路径不能包含 ..'
+  if (raw.replace(/\\/g, '/').split('/').includes('..')) return '数据目录路径不能包含上级目录符号（..）'
   if (/^[A-Za-z]:[\\/]?$/.test(raw) || raw === '/' || raw === '\\') {
     return '不能把磁盘根目录直接设为数据目录，请指定一个具体文件夹'
   }
@@ -253,7 +253,7 @@ function close(): void {
           <div class="min-w-0">
             <div class="tbs-label">自动创建标准子目录</div>
             <div class="tbs-hint">
-              保存时自动建好输入、各类成果和临时文件夹，省去手动新建；目录不存在时会先创建目录。
+              保存时会自动建好输入、成果和临时文件夹；目录不存在时会先创建目录。
             </div>
           </div>
           <NSwitch

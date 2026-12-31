@@ -319,7 +319,7 @@ function toggleFloodPlay() {
             />
           </div>
           <div class="gis-tool-muted mt-1 text-[10px] leading-relaxed">
-            开启时按真实前后遮挡；关闭可防止图形被地表遮住。
+            开启后按地形真实遮挡；关闭后图形不会被地表挡住。
           </div>
         </section>
 

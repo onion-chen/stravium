@@ -123,7 +123,7 @@ const CAMERA_PRESETS: Record<ThreeCameraPreset, THREE.Vector3> = {
 }
 const GRID_DIVISIONS = 20
 const ANIMATION_AUTO_ROTATE_SPEED = 1.8
-const WEBGL_ERROR_MESSAGE = '当前浏览器不支持三维图形渲染（WebGL 不可用），请检查浏览器图形加速设置后重试。'
+const WEBGL_ERROR_MESSAGE = '当前浏览器无法显示三维模型（WebGL 不可用），请检查浏览器的硬件加速设置后重试。'
 const DURATION_TEXT = (seconds: number): string => {
   const value = Number.isFinite(seconds) && seconds > 0 ? seconds : 0
   return `${value >= 10 ? value.toFixed(1) : value.toFixed(2)}s`

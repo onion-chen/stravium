@@ -44,7 +44,7 @@ function showErrorMessage(text: string, traceId?: string): void {
   }
   recentErrorShownAt.set(normalizedKey, now)
 
-  const content = traceId ? `${text}（traceId: ${traceId}）` : text
+  const content = traceId ? `${text}（排查编号：${traceId}）` : text
   message.error(content, { duration: ERROR_DEDUP_WINDOW_MS, closable: true })
 }
 
@@ -60,7 +60,7 @@ function handleBusinessError(
 
   switch (code) {
     case 40001:
-      displayMsg = backendMessage || '参数或状态校验失败'
+      displayMsg = backendMessage || '提交的内容不正确，请检查后重试'
       break
     case 40101:
       if (isLoginPage) {
@@ -80,10 +80,10 @@ function handleBusinessError(
       }
       break
     case 40301:
-      displayMsg = backendMessage || '无权限访问'
+      displayMsg = backendMessage || '没有访问权限，请联系管理员'
       break
     case 40401:
-      displayMsg = backendMessage || '资源不存在'
+      displayMsg = backendMessage || '请求的内容不存在或已被删除'
       break
     case 40901:
       displayMsg = backendMessage || '唯一标识冲突，请更换后重试'
@@ -92,7 +92,7 @@ function handleBusinessError(
       displayMsg = backendMessage || '上传文件超过 100MB 上限'
       break
     case 41501:
-      displayMsg = backendMessage || '文件格式不支持'
+      displayMsg = backendMessage || '文件格式不支持，请更换文件后重试'
       break
     case 42901:
       displayMsg = backendMessage || '登录失败次数超限，请稍后再试'
@@ -221,7 +221,10 @@ instance.interceptors.response.use(
       return Promise.reject(err)
     }
 
-    const networkMsg = error.code === 'ECONNABORTED' ? '请求超时，请检查服务是否可用' : '网络异常，无法连接后端服务'
+    const networkMsg =
+      error.code === 'ECONNABORTED'
+        ? '请求超时，请检查网络后重试'
+        : '网络异常，无法连接服务，请检查网络后重试'
     const err = new ApiError(networkMsg, 50000)
     if (!silentError) {
       showErrorMessage(networkMsg)

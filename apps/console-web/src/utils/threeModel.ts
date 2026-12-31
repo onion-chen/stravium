@@ -412,7 +412,7 @@ export function resolveThreeModelError(
     }
   }
   if (status === 403) {
-    return { code: 'http', message: '模型加载失败：没有访问该模型的权限（HTTP 403）。' }
+    return { code: 'http', message: '模型加载失败：没有访问该模型的权限（HTTP 403），请联系管理员开通权限后重试。' }
   }
   if (status !== null && status >= 400) {
     const suffix = status >= 500 ? '模型服务暂时不可用' : '模型服务返回错误'
@@ -428,7 +428,7 @@ export function resolveThreeModelError(
   ) {
     return {
       code: 'network',
-      message: '模型加载失败：网络异常或模型服务不可用，请检查连接或跨域配置后重试。',
+      message: '模型加载失败：网络异常或模型服务不可用，请检查网络后重试。',
     }
   }
   if (lower.includes('timeout') || lower.includes('timed out')) {

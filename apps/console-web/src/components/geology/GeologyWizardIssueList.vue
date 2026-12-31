@@ -19,14 +19,14 @@ const count = computed(() => props.issues.length)
 
 const heading = computed(() =>
   isError.value
-    ? `质检未通过 · ${count.value} 条阻断性错误`
-    : `质检告警 · ${count.value} 条（不阻断流程）`,
+    ? `质检未通过 · ${count.value} 个错误`
+    : `质检告警 · ${count.value} 条（不影响建模）`,
 )
 
 const note = computed(() =>
   isError.value
-    ? '以下错误会阻断建模：请修正源文件后重新质检，错误清零前无法进入「建模参数」。'
-    : '告警仅供参考、不阻断建模：确认后可继续下一步；如涉及字段或配色建议，可在建模前或发布后调整。',
+    ? '请先修正源文件并重新质检；错误全部消除后才能进入「建模参数」。'
+    : '告警不影响建模，确认后可以继续。涉及字段或配色的问题，可在建模前或发布后调整。',
 )
 </script>
 
@@ -67,19 +67,19 @@ const note = computed(() =>
         </div>
         <dl class="geo-issue__meta">
           <div class="geo-issue__meta-item">
-            <dt>表 table</dt>
+            <dt>表</dt>
             <dd :title="issue.table || '—'">{{ issue.table || '—' }}</dd>
           </div>
           <div class="geo-issue__meta-item">
-            <dt>行 row</dt>
+            <dt>行</dt>
             <dd>{{ issue.row !== null && issue.row !== undefined ? issue.row : '—' }}</dd>
           </div>
           <div class="geo-issue__meta-item">
-            <dt>钻孔 holeId</dt>
+            <dt>钻孔</dt>
             <dd :title="issue.holeId || '—'">{{ issue.holeId || '—' }}</dd>
           </div>
           <div class="geo-issue__meta-item">
-            <dt>字段 field</dt>
+            <dt>字段</dt>
             <dd :title="issue.field || '—'">{{ issue.field || '—' }}</dd>
           </div>
         </dl>

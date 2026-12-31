@@ -541,13 +541,13 @@ export function parseGravityManifest(
   options: ParseGravityManifestOptions = {},
 ): GravityManifest {
   if (!isRecord(raw)) {
-    throw new GravityFieldError('manifest.json 内容格式无效：顶层应为 JSON 对象', 'MANIFEST')
+    throw new GravityFieldError('重力数据描述文件格式无效，请重新生成后再试', 'MANIFEST')
   }
   const gridRaw = resolveRawGrid(raw)
   const { width, height } = resolveGridDims(gridRaw, raw)
   if (!width || !height) {
     throw new GravityFieldError(
-      'manifest.json 缺少有效的网格尺寸（需提供 grid.width/height、cols/rows、nx/ny 或 columns/rows）',
+      '重力数据描述文件缺少有效的网格行列数，请重新生成后再试',
       'MANIFEST',
     )
   }
@@ -802,7 +802,7 @@ export function parseGravityFrame(
     rows = height
   }
   if (!Number.isInteger(width) || width <= 0 || rows === undefined || !Number.isInteger(rows) || rows <= 0) {
-    throw new GravityFieldError('帧解析失败：网格尺寸无效（需为正整数 width × height）', 'FRAME_SIZE')
+    throw new GravityFieldError('重力帧数据无效：网格行列数需为正整数', 'FRAME_SIZE')
   }
   let view: DataView
   if (input instanceof ArrayBuffer) {
@@ -810,13 +810,13 @@ export function parseGravityFrame(
   } else if (ArrayBuffer.isView(input)) {
     view = new DataView(input.buffer, input.byteOffset, input.byteLength)
   } else {
-    throw new GravityFieldError('帧解析失败：输入不是二进制缓冲区', 'FRAME')
+    throw new GravityFieldError('重力帧数据无法解析，请重新生成后再试', 'FRAME')
   }
   const count = width * rows
   const expectedBytes = count * 4
   if (view.byteLength !== expectedBytes) {
     throw new GravityFieldError(
-      `帧数据长度不匹配：期望 ${expectedBytes} 字节（${width}×${rows} × 4），实际 ${view.byteLength} 字节`,
+      `重力帧数据长度与网格不匹配（期望 ${expectedBytes} 字节，实际 ${view.byteLength} 字节），请重新生成后再试`,
       'FRAME_SIZE',
     )
   }
@@ -985,11 +985,11 @@ export function buildGravityRaster(
   options: GravityRasterOptions,
 ): GravityRaster {
   if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
-    throw new GravityFieldError('生成重力场图像失败：网格尺寸无效', 'FRAME_SIZE')
+    throw new GravityFieldError('生成重力图像失败：网格尺寸无效', 'FRAME_SIZE')
   }
   if (!frame || frame.length < width * height) {
     throw new GravityFieldError(
-      `生成重力场图像失败：帧数据长度不足（期望 ${width * height} 个值，实际 ${frame ? frame.length : 0} 个）`,
+      `生成重力图像失败：帧数据长度不足（期望 ${width * height} 个值，实际 ${frame ? frame.length : 0} 个），请重新生成后再试`,
       'FRAME_SIZE',
     )
   }
@@ -1054,14 +1054,14 @@ export function buildGravityCanvas(
 ): HTMLCanvasElement {
   const raster = buildGravityRaster(frame, width, height, options)
   if (typeof document === 'undefined') {
-    throw new GravityFieldError('当前环境不支持 Canvas，无法生成重力场图像', 'CANVAS')
+    throw new GravityFieldError('当前浏览器不支持绘图，无法显示重力图像', 'CANVAS')
   }
   const canvas = document.createElement('canvas')
   canvas.width = raster.width
   canvas.height = raster.height
   const context = canvas.getContext('2d')
   if (!context) {
-    throw new GravityFieldError('无法获取 Canvas 2D 上下文', 'CANVAS')
+    throw new GravityFieldError('无法创建绘图区域，请刷新页面后重试', 'CANVAS')
   }
   const imageData = context.createImageData(raster.width, raster.height)
   imageData.data.set(raster.data)

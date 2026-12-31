@@ -252,14 +252,14 @@ function toggleLayer(layerId: number) {
             :title="
               row.isPublic
                 ? '公开服务默认放行，无需手动勾选'
-                : `${row.layer.name}（${row.layer.slug}）`
+                : row.layer.name
             "
             @click="toggleLayer(row.layer.id)"
           >
             {{ row.layer.name }}
           </button>
           <span v-if="row.isPublic" class="ai-scope-public">公开 · 默认放行</span>
-          <span class="ai-scope-tag" :title="`${row.layer.name} · ${row.layer.slug}`">
+          <span class="ai-scope-tag" :title="`${row.layer.name} · ${serviceTypeLabel(String(row.layer.serviceType))}`">
             {{ serviceTypeLabel(String(row.layer.serviceType)) }}
           </span>
           <span v-if="row.layer.enabled === false" class="ai-scope-off">已停用</span>
@@ -308,14 +308,14 @@ function toggleLayer(layerId: number) {
             :title="
               isPublicScopeLayer(layer)
                 ? '公开服务默认放行，无需手动勾选'
-                : `${layer.name}（${layer.slug}）`
+                : layer.name
             "
             @click="toggleLayer(layer.id)"
           >
             {{ layer.name }}
           </button>
           <span v-if="isPublicScopeLayer(layer)" class="ai-scope-public">公开 · 默认放行</span>
-          <span class="ai-scope-tag" :title="`${layer.name} · ${layer.slug}`">
+          <span class="ai-scope-tag" :title="`${layer.name} · ${serviceTypeLabel(String(layer.serviceType))}`">
             {{ serviceTypeLabel(String(layer.serviceType)) }}
           </span>
           <span v-if="layer.enabled === false" class="ai-scope-off">已停用</span>

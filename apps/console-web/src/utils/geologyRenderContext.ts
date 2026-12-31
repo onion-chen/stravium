@@ -158,7 +158,7 @@ export async function loadGeologyRenderContext(
   if (rules.length === 0) {
     rules = BUILTIN_FALLBACK_RULES
     usingFallback = true
-    note = '配色方案暂不可用：已使用内置地质纯色方案兜底。'
+    note = '配色方案暂不可用，已改用内置纯色方案。'
   }
 
   return {

@@ -355,38 +355,38 @@ const activeActionHint = computed(() => {
   if (!ds || ds.status === 'ready') return ''
   if (ds.category === 'geology') {
     return ds.status === 'processing'
-      ? '地质模型构建中（processing），完成后可发布图层；可打开「地质建模」查看进度或调整参数。'
-      : '地质模型构建失败（failed），请打开「地质建模」重新建模，或通过「提交处理任务」重新处理。'
+      ? '地质模型正在构建，完成后可发布图层；可打开「地质建模」查看进度或调整参数。'
+      : '地质模型构建失败，请打开「地质建模」重新建模，或通过「提交处理任务」重新处理。'
   }
   const canWorkshop = Boolean(activeWorkshopTool.value)
   return ds.status === 'processing'
     ? canWorkshop
-      ? '数据集处理中（processing），就绪后可前往数据工坊加工或发布图层。'
-      : '数据集处理中（processing），就绪后可发布图层。'
+      ? '数据集处理中，就绪后可前往数据工坊加工或发布图层。'
+      : '数据集处理中，就绪后可发布图层。'
     : canWorkshop
-      ? '数据集处理失败（failed），请先通过「提交处理任务」重新处理，就绪后再加工或发布图层。'
-      : '数据集处理失败（failed），请先通过「提交处理任务」重新处理，就绪后再发布图层。'
+      ? '数据集处理失败，请先通过「提交处理任务」重新处理，就绪后再加工或发布图层。'
+      : '数据集处理失败，请先通过「提交处理任务」重新处理，就绪后再发布图层。'
 })
 
 /** 技术元数据折叠区里 artifactKey 的类别说明。 */
 const activeArtifactHint = computed(() => {
   switch (activeDataset.value?.category) {
     case 'imagery':
-      return '影像 COG 产物键'
+      return '影像处理结果'
     case 'terrain':
-      return '地形瓦片前缀 / layer.json'
+      return '地形瓦片目录'
     case 'model_3d': {
       const kind = parseModel3dMeta(activeDataset.value?.metaJson).kind
-      if (kind === 'single_model') return 'Three.js 模型产物（model.glb / manifest.json）'
-      if (kind === 'tiles') return '3D Tiles tileset.json'
-      return '3D Tiles tileset.json / Three.js 模型产物'
+      if (kind === 'single_model') return 'Three.js 模型文件'
+      if (kind === 'tiles') return '3D Tiles 数据'
+      return '3D Tiles 或 Three.js 模型文件'
     }
     case 'gravity_field':
-      return '重力数据 manifest.json / frames 帧目录'
+      return '重力数据文件与帧目录'
     case 'geology':
-      return '地质模型产物前缀（manifest.json / boreholes.json / strata/*.glb）'
+      return '地质模型文件目录'
     default:
-      return '矢量入库表 / 派生文件键'
+      return '矢量数据表或派生文件'
   }
 })
 
@@ -394,13 +394,13 @@ const activeArtifactHint = computed(() => {
 const activeMetaViewerTitle = computed(() => {
   switch (activeDataset.value?.category) {
     case 'model_3d':
-      return '元数据 metaJson（3D Tiles 打包 / 单体模型统计与动画）'
+      return '扩展元数据（3D Tiles 打包 / 单体模型统计与动画）'
     case 'gravity_field':
-      return '元数据 metaJson（物理量 / 网格 / 历元 / 时间范围）'
+      return '扩展元数据（物理量 / 网格 / 历元 / 时间范围）'
     case 'geology':
-      return '元数据 metaJson（钻孔数 / 地层数 / 插值参数 / Warning）'
+      return '扩展元数据（钻孔数 / 地层数 / 插值参数 / 警告）'
     default:
-      return '元数据 metaJson（字段结构 / 波段统计 / 要素数）'
+      return '扩展元数据（字段结构 / 波段统计 / 要素数）'
   }
 })
 
@@ -639,9 +639,9 @@ const columns: DataTableColumns<GisDataset> = [
     render: (row) => h(StatusBadge, { kind: 'datasetStatus', value: row.status }),
   },
   {
-    title: 'SRID',
+    title: '坐标系编号',
     key: 'srid',
-    width: 110,
+    width: 120,
     ellipsis: { tooltip: true },
     render: (row) =>
       h(
@@ -679,7 +679,7 @@ const columns: DataTableColumns<GisDataset> = [
                 title:
                   row.status === 'ready'
                     ? '按属性高度挤出生成 3D Tiles 白模'
-                    : '仅 ready 状态的矢量数据集可生成白模',
+                    : '仅就绪状态的矢量数据集可生成白模',
                 onClick: () => openExtrudeModal(row),
               },
               {
@@ -717,7 +717,7 @@ const columns: DataTableColumns<GisDataset> = [
             secondary: true,
             type: 'primary',
             disabled: row.status !== 'ready',
-            title: row.status === 'ready' ? '基于该数据集发布图层' : '仅 ready 状态的数据集可发布图层',
+            title: row.status === 'ready' ? '基于该数据集发布图层' : '仅就绪状态的数据集可发布图层',
             onClick: () => goPublishLayer(row),
           },
           {
@@ -934,7 +934,7 @@ async function openDetail(row: GisDataset) {
 function confirmDelete(row: GisDataset) {
   dialog.warning({
     title: '确认删除数据集',
-    content: `确定删除数据集「${row.name}」吗？该操作将级联删除关联图层并清理对象存储中的原始/衍生文件，且不可恢复。`,
+    content: `确定删除数据集「${row.name}」吗？关联的图层会一并删除，原始文件和处理结果也会被清除，且无法恢复。`,
     positiveText: '确认删除',
     negativeText: '取消',
     positiveButtonProps: { type: 'error' },
@@ -1127,7 +1127,7 @@ const emptyStateHint = computed(() => {
                 <span :class="pageAccentText">{{ pageMeta.code }}</span>
                 <span class="text-slate-600">/</span>
                 <span class="normal-case tracking-normal text-slate-500">
-                  /datasets/{{ pageMeta.category }}
+                  空间数据管理
                 </span>
               </div>
               <h2 class="m-0 mt-1.5 text-xl font-semibold text-slate-100">
@@ -1139,7 +1139,7 @@ const emptyStateHint = computed(() => {
               <div
                 class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono-code text-[11px] text-slate-500"
               >
-                <span class="text-slate-600">FILE FORMAT</span>
+                <span class="text-slate-600">支持格式</span>
                 <span class="text-slate-600">·</span>
                 <span>{{ pageMeta.fileHint }}</span>
               </div>
@@ -1154,7 +1154,7 @@ const emptyStateHint = computed(() => {
               data-toolbar-upload
               data-toolbar-modeling
               data-tour="datasets-upload"
-              title="进入地质建模：上传或选择地质数据集，显式选择 SRID 并校验后建模"
+              title="进入地质建模：上传或选择地质数据集，选择坐标系并校验后建模"
               @click="openGeologyWizard"
             >
               <template #icon><NIcon><PrismOutline /></NIcon></template>
@@ -1427,7 +1427,7 @@ const emptyStateHint = computed(() => {
 
             <div class="dataset-facts">
               <div class="dataset-fact">
-                <span class="dataset-fact__label">SRID</span>
+                <span class="dataset-fact__label">坐标系</span>
                 <span class="dataset-fact__value font-mono-code">
                   {{ sridDisplay(activeDataset) }}
                 </span>
@@ -1464,7 +1464,7 @@ const emptyStateHint = computed(() => {
                 :title="
                   activeIsReady
                     ? '打开地质建模，可调整插值参数重新建模或查看质检结果'
-                    : '打开地质建模，完成 SRID 选择、质检与建模'
+                    : '打开地质建模，完成坐标系选择、质检与建模'
                 "
                 data-detail-action="geology-wizard"
                 @click="openGeologyWizardFor(activeDataset)"
@@ -1502,7 +1502,7 @@ const emptyStateHint = computed(() => {
                 :title="
                   activeIsReady
                     ? '按属性高度挤出生成 3D Tiles 白模'
-                    : '仅 ready 状态的矢量数据集可生成白模'
+                    : '仅就绪状态的矢量数据集可生成白模'
                 "
                 data-detail-action="extrude"
                 @click="openExtrudeModal(activeDataset)"
@@ -1587,7 +1587,7 @@ const emptyStateHint = computed(() => {
               <NDescriptionsItem label="ID">
                 <span class="font-mono-code">{{ activeDataset.id }}</span>
               </NDescriptionsItem>
-              <NDescriptionsItem label="类别 category">
+              <NDescriptionsItem label="类别">
                 <StatusBadge kind="category" :value="activeDataset.category" />
               </NDescriptionsItem>
               <NDescriptionsItem label="所属文件夹">
@@ -1604,14 +1604,14 @@ const emptyStateHint = computed(() => {
               <NDescriptionsItem label="状态">
                 <StatusBadge kind="datasetStatus" :value="activeDataset.status" />
               </NDescriptionsItem>
-              <NDescriptionsItem label="源数据集 sourceDatasetId">
+              <NDescriptionsItem label="源数据集">
                 <template v-if="activeDataset.sourceDatasetId">
                   <span class="font-mono-code text-xs">#{{ activeDataset.sourceDatasetId }}</span>
-                  <span class="ml-2 text-[11px] text-slate-400">派生来源（clip / buffer / 白模产物）</span>
+                  <span class="ml-2 text-[11px] text-slate-400">派生来源（裁剪 / 缓冲区 / 白模）</span>
                 </template>
                 <span v-else class="text-slate-400">-（原始数据集）</span>
               </NDescriptionsItem>
-              <NDescriptionsItem label="原始文件大小 fileSizeBytes">
+              <NDescriptionsItem label="原始文件大小">
                 <template v-if="activeDataset.fileSizeBytes !== null && activeDataset.fileSizeBytes !== undefined">
                   <span class="font-mono-code text-xs">{{ formatBytes(activeDataset.fileSizeBytes) }}</span>
                   <span class="ml-2 font-mono-code text-[11px] text-slate-400">
@@ -1620,12 +1620,12 @@ const emptyStateHint = computed(() => {
                 </template>
                 <span v-else class="text-slate-400">-</span>
               </NDescriptionsItem>
-              <NDescriptionsItem label="SRID">
+              <NDescriptionsItem label="坐标系编号">
                 <span class="font-mono-code">
                   {{ sridDisplay(activeDataset) }}
                 </span>
               </NDescriptionsItem>
-              <NDescriptionsItem label="范围 BBOX">
+              <NDescriptionsItem label="范围">
                 <span class="font-mono-code text-xs">{{ formatBbox(activeDataset.bbox) }}</span>
               </NDescriptionsItem>
               <NDescriptionsItem label="三维定位中心">
@@ -1651,15 +1651,15 @@ const emptyStateHint = computed(() => {
               <NCollapseItem name="technical" title="技术元数据">
                 <template #header-extra>
                   <span class="hidden font-mono-code text-[10px] text-slate-500 sm:inline">
-                    rawKey / artifactKey / tableName / metaJson
+                    文件路径 / 数据表 / 扩展元数据
                   </span>
                 </template>
                 <div class="space-y-3" data-technical-meta>
                   <NDescriptions bordered :column="1" label-placement="left" size="small">
-                    <NDescriptionsItem label="rawKey">
+                    <NDescriptionsItem label="原始文件">
                       <span class="font-mono-code text-xs break-all">{{ activeDataset.rawKey || '-' }}</span>
                     </NDescriptionsItem>
-                    <NDescriptionsItem label="artifactKey">
+                    <NDescriptionsItem label="处理结果">
                       <div class="space-y-0.5">
                         <div class="font-mono-code text-xs break-all">
                           {{ activeDataset.artifactKey || '-' }}
@@ -1667,7 +1667,7 @@ const emptyStateHint = computed(() => {
                         <div class="text-[11px] text-slate-400">{{ activeArtifactHint }}</div>
                       </div>
                     </NDescriptionsItem>
-                    <NDescriptionsItem label="PostGIS 表名 tableName">
+                    <NDescriptionsItem label="PostGIS 表名">
                       <span class="font-mono-code text-xs break-all">
                         {{ activeDataset.tableName || '-' }}
                       </span>

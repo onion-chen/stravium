@@ -391,7 +391,7 @@ interface GeologyDebugApi {
 const GEOLOGY_SOURCE_LABELS: Record<string, string> = {
   layer: '图层样式',
   admin: '管理端图层样式',
-  manifest: '清单内联样式',
+  manifest: '模型内嵌样式',
   api: '方案库',
   fallback: '内置兜底',
 }
@@ -630,7 +630,7 @@ const gravityExaggerationText = computed(() => {
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
 })
 const gravityLoadingLabel = computed(() => {
-  if (gravityLoadingKind.value === 'manifest') return '正在加载重力数据 manifest…'
+  if (gravityLoadingKind.value === 'manifest') return '正在加载重力数据…'
   if (gravityLoadingKind.value === 'frame') return `正在加载历元「${gravityCurrentLabel.value}」帧…`
   return ''
 })
@@ -677,7 +677,7 @@ const geologyModeTargetLabel = computed(() =>
 )
 const geologyLoadingLabel = computed(() => {
   if (!geologyLoading.value) return ''
-  return geologyManifest.value ? '正在加载地层 GLB 与贴图…' : '正在加载地质模型 manifest…'
+  return geologyManifest.value ? '正在加载地层模型与贴图…' : '正在加载地质模型…'
 })
 const geologyOriginText = computed(() => {
   const origin = geologyOrigin
@@ -696,7 +696,7 @@ const sceneHintText = computed(() => {
       ? '左键点击地质体 / 钻孔柱查看地层属性（优先）· 空白处可点查重力数据 · 可旋转进入地下'
       : '左键点击地质体 / 钻孔柱查看地层属性 · 可旋转进入地下'
   }
-  if (gravityManifest.value) return '左键点击重力数据采样 · bbox 外沿用白模点查'
+  if (gravityManifest.value) return '左键点击重力数据采样 · 范围外沿用白模点查'
   if (loadedTilesetCount.value > 0) return '左键点击白模要素高亮并查看横向属性表'
   if (loadedWfsCount.value > 0) return '左键点击矢量要素查看属性 · 左键旋转 · 滚轮缩放 · 右键倾斜视角'
   if (!hasVisible3dLayers.value && hasAnyCesiumLayers.value) {
@@ -1231,13 +1231,13 @@ function copySceneTable() {
 function copySceneUrl() {
   const entry = sceneFeatureEntry.value
   if (!entry) return
-  void copyText(entry.requestLabel, '已复制模型服务 URL')
+  void copyText(entry.requestLabel, '已复制模型服务地址')
 }
 
 function copySceneRaw() {
   const entry = sceneFeatureEntry.value
   if (!entry) return
-  void copyText(entry.rawContent, '已复制白模要素原始 JSON')
+  void copyText(entry.rawContent, '已复制要素完整数据')
 }
 
 // ---------------------------------------------------------------------------
@@ -1277,7 +1277,7 @@ async function refreshSceneLayers() {
   if (terrainLayer) {
     const url = terrainBaseUrl(terrainLayer)
     try {
-      if (!url) throw new Error('缺少 terrain layer.json 地址')
+      if (!url) throw new Error('缺少地形服务地址')
       // 地形 layer.json 及后续 .terrain 瓦片都需要携带登录 Bearer（Cesium 会从 Resource 继承请求头）
       const provider = await Cesium.CesiumTerrainProvider.fromUrl(authResource(url))
       if (seq !== refreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
@@ -1823,13 +1823,13 @@ function clearGravityVisuals() {
 }
 
 function renderGravity2D() {
-  if (!Cesium || !viewer || viewer.isDestroyed()) throw new GravityFieldError('Cesium 场景不可用，无法渲染重力数据', 'UNKNOWN')
+  if (!Cesium || !viewer || viewer.isDestroyed()) throw new GravityFieldError('三维场景暂不可用，无法显示重力数据，请稍后重试', 'UNKNOWN')
   const manifest = gravityManifest.value
   const frame = gravityFrame.value
   if (!manifest || !frame) return
   ensureGravityDataSources()
   const ds = gravity2dDataSource
-  if (!ds) throw new GravityFieldError('重力数据源初始化失败', 'UNKNOWN')
+  if (!ds) throw new GravityFieldError('重力数据显示初始化失败，请重试', 'UNKNOWN')
   const canvas = buildGravityCanvas(frame, manifest.grid.width, manifest.grid.height, {
     colormap: gravityColormap.value,
     range: gravityRange.value,
@@ -1864,14 +1864,14 @@ function applyGravity2DOpacity() {
 }
 
 function renderGravity3D() {
-  if (!Cesium || !viewer || viewer.isDestroyed()) throw new GravityFieldError('Cesium 场景不可用，无法渲染 3D 起伏', 'UNKNOWN')
+  if (!Cesium || !viewer || viewer.isDestroyed()) throw new GravityFieldError('三维场景暂不可用，无法显示 3D 起伏，请稍后重试', 'UNKNOWN')
   const manifest = gravityManifest.value
   const frame = gravityFrame.value
   clearGravity3D()
   if (!manifest || !frame) return
   ensureGravityDataSources()
   const ds = gravity3dDataSource
-  if (!ds) throw new GravityFieldError('重力数据 3D 数据源初始化失败', 'UNKNOWN')
+  if (!ds) throw new GravityFieldError('重力数据 3D 起伏初始化失败，请重试', 'UNKNOWN')
   const build = buildGravityReliefCells(frame, manifest.grid, {
     colormap: gravityColormap.value,
     range: gravityRange.value,
@@ -1945,9 +1945,9 @@ function gravityErrorMessage(err: unknown, phase: 'manifest' | 'frame'): string 
   if (err instanceof GravityFieldError) return err.message
   const detail = err instanceof Error ? err.message : String(err)
   if (phase === 'manifest') {
-    return `重力数据 manifest 加载失败：${detail || '网络请求失败'}`
+    return `重力数据加载失败：${detail || '网络请求失败，请检查网络后重试'}`
   }
-  return `重力数据帧加载失败：${detail || '网络请求失败'}`
+  return `重力数据历元加载失败：${detail || '网络请求失败，请检查网络后重试'}`
 }
 
 function isAbortError(err: unknown): boolean {
@@ -2130,14 +2130,14 @@ async function loadCurrentGravityFrame() {
     } catch (err) {
       if (isAbortError(err)) return
       throw new GravityFieldError(
-        `历元「${epoch.label}」的帧加载失败：网络请求失败（${err instanceof Error ? err.message : String(err)}）`,
+        `历元「${epoch.label}」加载失败：网络请求失败（${err instanceof Error ? err.message : String(err)}）`,
         'FRAME_HTTP',
       )
     }
     if (generation !== gravityGeneration || seq !== gravityFrameSeq || unmounted) return
     if (!response.ok) {
       throw new GravityFieldError(
-        `历元「${epoch.label}」的帧加载失败（HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}）`,
+        `历元「${epoch.label}」加载失败（HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}）`,
         'FRAME_HTTP',
       )
     }
@@ -2154,7 +2154,7 @@ async function loadCurrentGravityFrame() {
     }
     if (!computeGravityFrameRange(parsed)) {
       throw new GravityFieldError(
-        `历元「${epoch.label}」的帧没有有效数值（全部为 NaN/Infinity）`,
+        `历元「${epoch.label}」没有有效数值，请检查数据文件或切换其他历元`,
         'EMPTY',
       )
     }
@@ -2186,7 +2186,7 @@ function applyGravityFrameData(frame: Float32Array): boolean {
   if (first) {
     const defaultRange = resolveGravityRange(frame, manifest.valueRange)
     if (!defaultRange) {
-      gravityError.value = '重力数据首帧没有有效数值（全部为 NaN/Infinity）'
+      gravityError.value = '重力数据没有有效数值，请检查数据文件后重试'
       gravityFailedAt.value = 'frame'
       gravityReady.value = false
       gravityFrame.value = null
@@ -2241,14 +2241,14 @@ async function loadActiveGravity() {
     } catch (err) {
       if (isAbortError(err)) return
       throw new GravityFieldError(
-        `重力数据 manifest 加载失败：网络请求失败（${err instanceof Error ? err.message : String(err)}）`,
+        `重力数据加载失败：网络请求失败（${err instanceof Error ? err.message : String(err)}）`,
         'MANIFEST_HTTP',
       )
     }
     if (generation !== gravityGeneration || unmounted) return
     if (!response.ok) {
       throw new GravityFieldError(
-        `重力数据 manifest 加载失败（HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}）`,
+        `重力数据加载失败（HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}）`,
         'MANIFEST_HTTP',
       )
     }
@@ -2256,7 +2256,7 @@ async function loadActiveGravity() {
     try {
       payload = await response.json()
     } catch {
-      throw new GravityFieldError('重力数据 manifest 解析失败：返回内容不是有效的 JSON', 'MANIFEST')
+      throw new GravityFieldError('重力数据无法解析：返回内容格式无效', 'MANIFEST')
     }
     if (generation !== gravityGeneration || unmounted) return
     let parsed: GravityManifest
@@ -2265,7 +2265,7 @@ async function loadActiveGravity() {
     } catch (err) {
       if (err instanceof GravityFieldError) throw err
       throw new GravityFieldError(
-        `重力数据 manifest 解析失败：${err instanceof Error ? err.message : String(err)}`,
+        `重力数据解析失败：${err instanceof Error ? err.message : String(err)}`,
         'MANIFEST',
       )
     }
@@ -2662,7 +2662,7 @@ async function fetchGeologyJson(
   try {
     return await response.json()
   } catch {
-    throw new Error(`${label}解析失败：返回内容不是有效的 JSON`)
+    throw new Error(`${label}解析失败：返回内容格式无效`)
   }
 }
 
@@ -3053,7 +3053,7 @@ async function loadOneGeologyStratum(
       if (isAbortError(err)) return
       if (generation !== geologyGeneration || unmounted) return
       degraded = true
-      degradedReason = `贴图加载失败，已自动降级为纯色（${errMessage(err)}）`
+      degradedReason = `贴图加载失败，已自动改用纯色（${errMessage(err)}）`
       addGeologyWarning(`地层「${ui.stratumName}」${degradedReason}`)
     }
   }
@@ -3081,7 +3081,7 @@ async function loadOneGeologyStratum(
     ui.pending = false
     ui.error = errMessage(err)
     geologyFailedStrata.value += 1
-    addGeologyWarning(`地层「${ui.stratumName}」着色器创建失败：${ui.error}`)
+    addGeologyWarning(`地层「${ui.stratumName}」材质初始化失败：${ui.error}`)
     return
   }
   // 3) 加载 GLB：forwardAxis=X / upAxis=Y 使 glTF (+X 东, +Y 上, -Z 北) 对齐 ENU
@@ -3144,7 +3144,7 @@ async function loadOneGeologyStratum(
     ui.hasModel = false
     ui.error = errMessage(err)
     geologyFailedStrata.value += 1
-    addGeologyWarning(`地层「${ui.stratumName}」GLB 加载失败：${ui.error}`)
+    addGeologyWarning(`地层「${ui.stratumName}」模型加载失败：${ui.error}`)
   }
 }
 
@@ -3172,7 +3172,7 @@ async function loadActiveGeology(): Promise<void> {
   const controller = new AbortController()
   geologyAbort = controller
   try {
-    const rawManifest = await fetchGeologyJson(manifestUrl, controller.signal, '地质模型 manifest')
+    const rawManifest = await fetchGeologyJson(manifestUrl, controller.signal, '地质模型数据')
     if (generation !== geologyGeneration || unmounted) return
     const manifest = normalizeGeologyManifest(rawManifest, manifestUrl)
     const origin = resolveGeologyOrigin(manifest, layer.bbox ?? null)
@@ -3205,10 +3205,10 @@ async function loadActiveGeology(): Promise<void> {
         texturesById: new Map(),
         scheme: null,
         source: 'fallback',
-        note: '样式上下文加载失败：已使用内置地质纯色方案兜底。',
+        note: '配色方案加载失败，已使用内置纯色方案。',
         usingFallback: true,
       }
-      addGeologyWarning(`样式上下文加载失败：${errMessage(err)}；已使用内置纯色兜底`)
+      addGeologyWarning(`配色方案加载失败：${errMessage(err)}；已使用内置纯色方案`)
     }
     if (generation !== geologyGeneration || unmounted) return
 
@@ -3234,10 +3234,10 @@ async function loadActiveGeology(): Promise<void> {
     geologyUsingFallback.value = context.usingFallback
     geologyContextNote.value = context.note
     if (!manifest.originValid) {
-      addGeologyWarning('manifest 未提供有效 origin，已回退到图层范围中心作为锚点')
+      addGeologyWarning('模型数据未提供有效坐标原点，已改用图层范围中心定位')
     }
     if (manifest.strata.length === 0) {
-      addGeologyWarning('manifest 未包含地层 GLB（strata 为空）')
+      addGeologyWarning('模型数据中不含地层模型')
     }
     if (visibleGeologyLayers.value.length > 1) {
       addGeologyWarning(
@@ -3252,7 +3252,7 @@ async function loadActiveGeology(): Promise<void> {
     if (generation !== geologyGeneration || unmounted) return
     if (geologyStrataRuntime.length > 0 && geologyLoadedStrata.value === 0) {
       geologyReady.value = false
-      geologyError.value = '地质模型地层加载失败：所有地层 GLB 均未能载入'
+      geologyError.value = '地质模型地层加载失败：所有地层模型都未能加载，请检查数据是否完整后重试'
       restoreGeologySceneState()
     } else {
       geologyReady.value = true
@@ -3300,7 +3300,7 @@ async function refreshStratumShader(rt: GeologyStratumRuntime, seq: number): Pro
     } catch (err) {
       if (seq !== geologyStyleGeneration || unmounted) return
       degraded = true
-      degradedReason = `贴图加载失败，已自动降级为纯色（${errMessage(err)}）`
+      degradedReason = `贴图加载失败，已自动改用纯色（${errMessage(err)}）`
       addGeologyWarning(`地层「${ui.stratumName}」${degradedReason}`)
     }
   }
@@ -4826,7 +4826,7 @@ defineExpose({
             <span>
               {{ gravityTimeVarying ? `时变 · ${gravityEpochCount} 历元` : `${GRAVITY_STATIC_LABEL} · ${gravityEpochCount} 历元` }}
             </span>
-            <span v-if="gravityManifest.bboxSource === 'default'" class="gis-gravity-warn">bbox 缺省为全球</span>
+            <span v-if="gravityManifest.bboxSource === 'default'" class="gis-gravity-warn">范围缺省为全球</span>
           </div>
           <div v-if="gravityTimeRangeText" class="gis-gravity-meta mt-0.5 text-[11px]">
             时间范围 <span class="font-mono-code">{{ gravityTimeRangeText }}</span>
@@ -4897,7 +4897,7 @@ defineExpose({
                 type="button"
                 class="gis-gravity-mini-btn shrink-0"
                 data-gravity-range-reset
-                title="恢复默认值域（manifest.valueRange，缺省时为首帧 min/max）"
+                title="恢复默认值域（无预设时取首帧最小值和最大值）"
                 @click="resetGravityRange"
               >重置</button>
             </div>
@@ -4972,15 +4972,15 @@ defineExpose({
             </div>
             <div v-if="gravityMode === '3d'" class="gis-gravity-muted mt-1 text-[10px] leading-relaxed">
               <template v-if="gravityDownsampled">
-                大网格已块平均降采样至 {{ gravityReliefSampleWidth }} × {{ gravityReliefSampleHeight }}（≤ {{ 1500 }} 单元）。
+                网格过大，已平均降采样至 {{ gravityReliefSampleWidth }} × {{ gravityReliefSampleHeight }}（最多 {{ 1500 }} 个单元）。
               </template>
-              <template v-else>逐网格单元按归一化值 × {{ gravityExaggerationText }} 起伏，可调夸张系数。</template>
+              <template v-else>每个网格按数值大小 × {{ gravityExaggerationText }} 起伏，可调夸张系数。</template>
               切回 2D 会清除 3D 单元并恢复矩形栅格。
             </div>
           </div>
 
           <div class="gis-gravity-hint">
-            左键点击场景（bbox 内）采样数值与单位；bbox 外仍沿用 3D Tiles 白模点查。
+            左键点击数据范围以内可采样数值与单位；范围以外仍可点查三维白模。
             <template v-if="gravityTimeVarying">下方时间轴可播放历元，倍速 0.5× / 1× / 2× / 4×。</template>
           </div>
         </template>
@@ -5098,7 +5098,7 @@ defineExpose({
             <span class="gis-geology-muted">· {{ geologySchemeSourceLabel }}</span>
           </div>
           <div v-if="geologyUsingFallback" class="gis-geology-warn mt-0.5 text-[10px] leading-relaxed" data-geology-fallback>
-            方案未生效：当前使用内置兜底纯色规则（配色方案暂不可用）。
+            配色方案未生效，已改用内置纯色方案。
           </div>
           <div v-if="geologyContextNote" class="gis-geology-muted mt-0.5 text-[10px] leading-relaxed">
             {{ geologyContextNote }}
@@ -5120,8 +5120,8 @@ defineExpose({
           <div class="gis-geology-section">
             <div class="gis-geology-section-head">
               <span>配色模式</span>
-              <span class="gis-geology-muted font-mono-code text-[10px]">
-                {{ geologyDisplayMode === 'scheme' ? 'SCHEME' : 'SOLID' }}
+              <span class="gis-geology-muted text-[10px]">
+                {{ geologyDisplayMode === 'scheme' ? '方案' : '纯色' }}
               </span>
             </div>
             <button
@@ -5141,7 +5141,7 @@ defineExpose({
               <span class="gis-geology-mode-hint">切换到{{ geologyModeTargetLabel }}</span>
             </button>
             <div class="gis-geology-muted mt-1 text-[10px] leading-relaxed">
-              配色方案按方案规则显示纯色 / 贴图 / 底色+花纹；纯色模式忽略贴图，仅使用每层生效颜色。贴图失败会自动降级纯色。
+              配色方案按方案规则显示纯色、贴图或底色加花纹；纯色模式不显示贴图，只使用每层生效的颜色。贴图加载失败时自动改用纯色。
             </div>
           </div>
 
@@ -5267,7 +5267,7 @@ defineExpose({
               </span>
             </div>
             <div v-if="geologyStrataCount === 0" class="gis-geology-muted mt-1.5 text-[11px] leading-relaxed">
-              清单未包含地层 GLB，暂无可渲染地层。
+              模型数据中不含地层模型，暂无可显示的地层。
             </div>
             <div
               v-for="(stratum, index) in geologyStrataUi"
@@ -5315,7 +5315,7 @@ defineExpose({
                     <span>{{ GEOLOGY_FILL_MODE_LABELS[stratum.requestedFillMode] }}</span>
                     <span v-if="stratum.matched">· {{ stratum.ruleLabel }}</span>
                     <span v-else>· 兜底色</span>
-                    <span v-if="stratum.degraded" class="gis-geology-warn" :title="stratum.degradedReason">· 已降级纯色</span>
+                    <span v-if="stratum.degraded" class="gis-geology-warn" :title="stratum.degradedReason">· 已改用纯色</span>
                     <span v-if="stratum.pending" class="gis-geology-muted">· 加载中…</span>
                     <span v-else-if="stratum.error" class="gis-geology-error-text" :title="stratum.error">· 加载失败</span>
                     <span v-else-if="!stratum.loaded" class="gis-geology-muted">· 未加载</span>
@@ -5359,7 +5359,7 @@ defineExpose({
                 :data-geology-degraded="stratum.degraded ? stratum.stratumCode : undefined"
                 data-geology-degraded-reason
               >
-                {{ stratum.degradedReason || '贴图不可用，已降级纯色' }}
+                {{ stratum.degradedReason || '贴图不可用，已改用纯色' }}
               </div>
               <div
                 v-else-if="stratum.error"
@@ -5413,7 +5413,7 @@ defineExpose({
           <span class="gis-gravity-unit font-mono-code text-xs" data-gravity-pick-unit>{{ gravityPick.unit }}</span>
         </div>
         <div v-if="gravityPick.value === null" class="gis-gravity-muted mt-1 text-[10px] leading-relaxed" data-gravity-pick-empty>
-          该位置无有效数值（NaN / Infinity 按无数据处理），请尝试相邻位置。
+          该位置没有有效数值，请点击相邻位置重试。
         </div>
         <div class="gis-gravity-pick-rows mt-1.5">
           <div class="gis-gravity-popup-row">
@@ -5437,7 +5437,7 @@ defineExpose({
           </div>
         </div>
         <div class="gis-gravity-muted mt-1.5 text-[10px] leading-relaxed">
-          双线性采样（当前帧 · 色带与值域变化时同步更新）
+          按周围网格插值取值（当前历元；切换色带或值域时同步更新）
         </div>
       </div>
     </div>
@@ -5555,7 +5555,7 @@ defineExpose({
               <span class="gis-geology-swatch inline-block align-middle" :style="{ background: geologyPick.color }" />
               {{ GEOLOGY_FILL_MODE_LABELS[geologyPick.fillMode] }}
               <span class="font-mono-code">{{ geologyPick.color }}</span>
-              <span v-if="geologyPick.degraded" class="gis-geology-warn">（已降级纯色）</span>
+              <span v-if="geologyPick.degraded" class="gis-geology-warn">（已改用纯色）</span>
             </span>
           </div>
           <div class="gis-geology-popup-row">
@@ -5572,8 +5572,8 @@ defineExpose({
             </span>
           </div>
           <div v-if="geologyPick.degraded" class="gis-geology-popup-row">
-            <span class="gis-geology-popup-label">降级原因</span>
-            <span class="gis-geology-popup-value gis-geology-warn">{{ geologyPick.degradedReason || '贴图不可用，已降级纯色' }}</span>
+            <span class="gis-geology-popup-label">改用纯色原因</span>
+            <span class="gis-geology-popup-value gis-geology-warn">{{ geologyPick.degradedReason || '贴图不可用，已改用纯色' }}</span>
           </div>
           <div v-if="geologyPick.description" class="gis-geology-pick-desc mt-1.5 text-[11px] leading-relaxed">
             {{ geologyPick.description }}
@@ -5850,19 +5850,19 @@ defineExpose({
               @click="sceneFeatureEntry.debugOpen = !sceneFeatureEntry.debugOpen"
             >
               <span class="gis-debug-caret">{{ sceneFeatureEntry.debugOpen ? '▾' : '▸' }}</span>
-              查看调试详情
+              查看服务地址与完整数据
             </button>
             <div v-if="sceneFeatureEntry.debugOpen" class="gis-feature-debug-body mt-2">
               <div class="mb-2 flex items-center justify-between gap-2">
-                <span class="font-mono-code text-[10px] text-slate-500">模型服务 URL</span>
-                <button type="button" class="gis-copy-btn" @click="copySceneUrl">复制 URL</button>
+                <span class="font-mono-code text-[10px] text-slate-500">模型服务地址</span>
+                <button type="button" class="gis-copy-btn" @click="copySceneUrl">复制地址</button>
               </div>
               <div class="gis-debug-url font-mono-code text-[10px]">
-                {{ sceneFeatureEntry.requestLabel || '（当前图层无服务 URL）' }}
+                {{ sceneFeatureEntry.requestLabel || '（当前图层无服务地址）' }}
               </div>
               <div class="mb-1 mt-3 flex items-center justify-between gap-2">
-                <span class="font-mono-code text-[10px] text-slate-500">原始 JSON（要素属性）</span>
-                <button type="button" class="gis-copy-btn" @click="copySceneRaw">复制原始 JSON</button>
+                <span class="font-mono-code text-[10px] text-slate-500">完整数据（要素属性）</span>
+                <button type="button" class="gis-copy-btn" @click="copySceneRaw">复制完整数据</button>
               </div>
               <pre class="gis-debug-raw mb-0 mt-1 whitespace-pre-wrap break-all font-mono-code text-[10px]">{{ sceneFeatureEntry.rawContent }}</pre>
             </div>

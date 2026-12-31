@@ -1187,7 +1187,7 @@ export const STYLE_PRESETS: StylePreset[] = [
   {
     id: 'water_blue',
     name: '水系蓝线',
-    description: '清爽蓝线配圆润端点，适合河流与水系',
+    description: '蓝色线配圆头端点，适合河流与水系',
     focusGroup: 'line',
     apply: (style) => {
       style.renderMode = 'single'
@@ -1427,7 +1427,7 @@ const FIELD_NAME_HINT = '字段名只能以字母或下划线开头，且只包�
 /** 校验样式配置，返回面向用户的自然语言错误（无错误返回 null）。 */
 export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: boolean): string | null {
   const checkColor = (value: string, label: string) => {
-    if (!isHexColor(value)) return `${label}格式不正确，请重新选择`
+    if (!isHexColor(value)) return `${label}格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
     return null
   }
   if (rasterOnly) {
@@ -1437,7 +1437,7 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
     if (style.raster.colorizer) {
       const cz = style.raster.colorizer
       if (cz.defaultColor && !isHexColor(cz.defaultColor)) {
-        return '无数据默认颜色格式不正确，请重新选择'
+        return '无数据默认颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色'
       }
       if (!Array.isArray(cz.stops) || cz.stops.length < 2 || cz.stops.length > 64) {
         return '伪彩色色带需要 2 到 64 个颜色断点'
@@ -1445,13 +1445,13 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
       for (let i = 0; i < cz.stops.length; i += 1) {
         const stop = cz.stops[i]
         if (!Number.isFinite(stop.value)) {
-          return `第 ${i + 1} 个色带断点的数值不正确`
+          return `第 ${i + 1} 个色带断点的数值不正确，请填写数字`
         }
         if (i > 0 && stop.value <= cz.stops[i - 1].value) {
           return `第 ${i + 1} 个色带断点的数值必须大于上一个（需严格递增）`
         }
         if (!isHexColor(stop.color)) {
-          return `第 ${i + 1} 个色带断点的颜色格式不正确，请重新选择`
+          return `第 ${i + 1} 个色带断点的颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
         }
       }
     }
@@ -1471,7 +1471,7 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
     checkColor(style.polygon.strokeColor, '面边界颜色')
   if (polygonColorErr) return polygonColorErr
   if (style.polygon.patternColor && !isHexColor(style.polygon.patternColor)) {
-    return '面填充图案颜色格式不正确，请重新选择'
+    return '面填充图案颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色'
   }
   const labelColorErr =
     checkColor(style.label.color, '文字颜色') ||
@@ -1509,16 +1509,16 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
     for (let i = 0; i < style.categorized.items.length; i += 1) {
       const item = style.categorized.items[i]
       const color = symbolMainColor(item.symbol, null, style)
-      if (!isHexColor(color)) return `第 ${i + 1} 行图例颜色格式不正确`
+      if (!isHexColor(color)) return `第 ${i + 1} 行图例颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
       if (item.symbol?.strokeColor && !isHexColor(item.symbol.strokeColor)) {
-        return `第 ${i + 1} 行图例描边颜色格式不正确`
+        return `第 ${i + 1} 行图例描边颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
       }
       if (String(item.value).length > 200) {
         return `第 ${i + 1} 行取值太长了，请控制在 200 个字符以内`
       }
     }
     if (style.categorized.otherSymbol.fillColor && !isHexColor(style.categorized.otherSymbol.fillColor)) {
-      return '「其他」图例颜色格式不正确'
+      return '「其他」图例颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色'
     }
   }
 
@@ -1536,10 +1536,10 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
         return `第 ${i + 1} 个区间的最小值不能大于最大值`
       }
       const color = symbolMainColor(br.symbol, null, style)
-      if (!isHexColor(color)) return `第 ${i + 1} 个区间颜色格式不正确`
+      if (!isHexColor(color)) return `第 ${i + 1} 个区间颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
     }
     if (style.graduated.otherSymbol.fillColor && !isHexColor(style.graduated.otherSymbol.fillColor)) {
-      return '「其他」图例颜色格式不正确'
+      return '「其他」图例颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色'
     }
   }
 
@@ -1564,14 +1564,14 @@ export function validateGisStyle(style: ResolvedGisStyleConfig, rasterOnly: bool
         return `第 ${i + 1} 条规则的最小缩放层级不能大于最大缩放层级`
       }
       if (rule.symbol?.fillColor && !isHexColor(rule.symbol.fillColor)) {
-        return `第 ${i + 1} 条规则的填充颜色格式不正确`
+        return `第 ${i + 1} 条规则的填充颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
       }
       if (rule.symbol?.strokeColor && !isHexColor(rule.symbol.strokeColor)) {
-        return `第 ${i + 1} 条规则的描边颜色格式不正确`
+        return `第 ${i + 1} 条规则的描边颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色`
       }
     }
     if (style.ruleBased.otherSymbol.fillColor && !isHexColor(style.ruleBased.otherSymbol.fillColor)) {
-      return '「其他」规则颜色格式不正确'
+      return '「其他」规则颜色格式不正确，请填写 #RRGGBB 格式的十六进制颜色'
     }
   }
 

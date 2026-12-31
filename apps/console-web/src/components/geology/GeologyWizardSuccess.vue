@@ -57,16 +57,15 @@ function statusLabel(status: string): string {
       <div class="geo-success__icon" aria-hidden="true">
         <NIcon size="34"><CheckmarkCircleOutline /></NIcon>
       </div>
-      <div class="geo-success__kicker">TASK SUBMITTED · HEAVY QUEUE</div>
+      <div class="geo-success__kicker">提交成功</div>
       <h3 class="geo-success__title">建模任务已提交</h3>
       <p class="geo-success__desc">
-        钻孔地质建模任务已进入 <strong>heavy</strong> 队列等待调度；完成后将生成三维地层模型（地层 GLB、钻孔柱与
-        manifest），届时可前往「地质模型数据集」发布 <code>geology_model</code> 图层。
+        钻孔地质建模任务正在等待处理。完成后会生成三维地层模型（地层 GLB 和钻孔柱），届时可在「地质模型数据集」中发布地质模型图层。
       </p>
 
       <dl class="geo-success__meta">
         <div class="geo-success__row">
-          <dt class="geo-success__k">任务编号 jobId</dt>
+          <dt class="geo-success__k">任务编号</dt>
           <dd class="geo-success__v">
             <span class="font-mono-code text-sm font-semibold text-cyan-300" data-success-job-id-text>
               #{{ jobId }}
@@ -74,34 +73,32 @@ function statusLabel(status: string): string {
           </dd>
         </div>
         <div class="geo-success__row">
-          <dt class="geo-success__k">任务类型 jobType</dt>
-          <dd class="geo-success__v">
-            <code class="geo-success__inline-code">{{ jobType }}</code>
-          </dd>
+          <dt class="geo-success__k">任务类型</dt>
+          <dd class="geo-success__v">钻孔地质建模</dd>
         </div>
         <div class="geo-success__row">
-          <dt class="geo-success__k">目标数据集 datasetId</dt>
+          <dt class="geo-success__k">目标数据集</dt>
           <dd class="geo-success__v">
             <code class="geo-success__inline-code">#{{ datasetId }}</code>
             <span class="break-all">{{ datasetName || '地质数据集' }}</span>
           </dd>
         </div>
         <div class="geo-success__row">
-          <dt class="geo-success__k">队列 queue</dt>
+          <dt class="geo-success__k">处理方式</dt>
           <dd class="geo-success__v">
-            <NTag size="tiny" :bordered="false" :type="heavy ? 'warning' : 'info'" round class="font-mono-code">
-              {{ heavy ? 'heavy' : queue || 'heavy' }}
+            <NTag size="tiny" :bordered="false" :type="heavy ? 'warning' : 'info'" round>
+              {{ heavy ? '后台处理' : '轻量处理' }}
             </NTag>
             <span class="text-[11px] text-slate-500">
-              {{ heavy ? '重任务队列，可能需数分钟，请耐心等待' : '轻任务队列' }}
+              {{ heavy ? '可能需要几分钟，请耐心等待' : '通常很快完成' }}
             </span>
           </dd>
         </div>
         <div class="geo-success__row">
-          <dt class="geo-success__k">当前状态 status</dt>
+          <dt class="geo-success__k">当前状态</dt>
           <dd class="geo-success__v">
             <StatusBadge kind="jobStatus" :value="status || 'pending'" />
-            <code class="font-mono-code text-[11px] text-slate-400">{{ status || 'pending' }} · {{ statusLabel(status || 'pending') }}</code>
+            <code class="font-mono-code text-[11px] text-slate-400">{{ statusLabel(status || 'pending') }}</code>
           </dd>
         </div>
         <div class="geo-success__row">
@@ -109,7 +106,7 @@ function statusLabel(status: string): string {
           <dd class="geo-success__v text-[11.5px] leading-relaxed">
             <template v-if="sourceMode === 'upload'">
               上传钻孔文件 <span class="break-all font-medium text-slate-200">{{ fileName || '—' }}</span>
-              （已自动创建数据集并提交 <code class="geo-success__inline-code">probe</code> 探测任务）
+              （已自动创建数据集，并提交钻孔数据检查任务）
             </template>
             <template v-else>已有地质数据集（直接提交建模任务，未重复上传文件）</template>
           </dd>
@@ -135,11 +132,11 @@ function statusLabel(status: string): string {
         <div class="flex items-start gap-1.5">
           <NIcon class="mt-0.5 shrink-0 text-slate-500"><TimeOutline /></NIcon>
           <span>
-            任务进度：<code>/jobs?datasetId={{ datasetId }}</code> · 数据集详情：<code>/datasets/geology?datasetId={{ datasetId }}</code>
+            任务编号 <code>#{{ jobId }}</code> · 数据集编号 <code>#{{ datasetId }}</code>
           </span>
         </div>
         <div class="mt-1.5">
-          「查看任务进度」按 datasetId 筛选本次任务；「查看地质数据集」打开目标数据集，待状态变为 ready 后可发布图层；「再建一个」将清空当前文件、质检结果与参数并重新加载配色方案与数据集列表。
+          「查看任务进度」会按当前数据集筛选本次任务；「查看地质数据集」会打开目标数据集，状态变为「就绪」后可发布图层；「再建一个」会清空当前文件、质检结果和参数，并重新加载配色方案与数据集列表。
         </div>
       </div>
     </div>

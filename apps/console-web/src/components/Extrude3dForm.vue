@@ -171,22 +171,22 @@ function validateForm(): boolean {
   const heightField = (form.heightField || '').trim()
   const baseField = (form.baseHeightField || '').trim()
   if (!heightField) {
-    errors.heightField = '请选择高度字段 heightField（必填）'
+    errors.heightField = '请选择高度字段'
   } else if (!FIELD_RE.test(heightField)) {
-    errors.heightField = 'heightField 须以字母或下划线开头，仅含字母、数字与下划线（≤64 位）'
+    errors.heightField = '高度字段名须以字母或下划线开头，只能包含字母、数字和下划线，最长 64 个字符'
   }
   if (baseField && !FIELD_RE.test(baseField)) {
-    errors.baseHeightField = 'baseHeightField 须以字母或下划线开头，仅含字母、数字与下划线（≤64 位）'
+    errors.baseHeightField = '基底高程字段名须以字母或下划线开头，只能包含字母、数字和下划线，最长 64 个字符'
   }
   if (form.heightScale === null || !Number.isFinite(Number(form.heightScale)) || Number(form.heightScale) <= 0) {
-    errors.heightScale = '高度缩放 heightScale 必须为大于 0 的数值'
+    errors.heightScale = '高度缩放须大于 0'
   }
   if (form.defaultHeight === null || !Number.isFinite(Number(form.defaultHeight)) || Number(form.defaultHeight) < 0) {
-    errors.defaultHeight = '默认高度 defaultHeight 必须为不小于 0 的数值'
+    errors.defaultHeight = '默认高度不能小于 0'
   }
   const outputName = form.outputName.trim()
   if (!outputName) {
-    errors.outputName = '请输入输出数据集名称 outputName'
+    errors.outputName = '请输入输出数据集名称'
   } else if (outputName.length > 160) {
     errors.outputName = '输出数据集名称不能超过 160 个字符'
   }
@@ -243,18 +243,14 @@ defineExpose({ validateForm, handleSubmit })
 
 <template>
   <div v-if="!dataset" class="py-6 text-center text-sm text-slate-400">
-    请选择 ready 状态的矢量数据集
+    请选择状态为「就绪」的矢量数据集
   </div>
   <div v-else class="space-y-3">
     <NAlert type="info" :show-icon="true">
       <div class="text-xs leading-relaxed">
-        将按 <code class="font-mono-code">heightField</code> 字段高度（乘以
-        <code class="font-mono-code">heightScale</code>）把源矢量面挤出为白模 3D Tiles。
-        后端会在同一事务中自动创建派生
-        <span class="font-medium">「三维模型数据集」</span>
-        （<code class="font-mono-code">model_3d</code>，状态
-        <code class="font-mono-code">processing</code>）；任务完成后请前往「三维模型数据集」查看、发布为
-        3D Tiles 图层，并在 2D/3D 浏览中预览。
+        会按所选高度字段的值（乘以高度缩放）把矢量面挤出为白模 3D Tiles，并自动创建一个新的
+        <span class="font-medium">「三维模型数据集」</span>。
+        任务完成后，请到「三维模型数据集」查看并发布为 3D Tiles 图层，再在 2D/3D 浏览中预览。
       </div>
     </NAlert>
 
@@ -262,7 +258,6 @@ defineExpose({ validateForm, handleSubmit })
       <NIcon class="text-cyan-300"><CubeOutline /></NIcon>
       <span class="text-slate-400">源矢量数据集：</span>
       <span class="font-medium text-cyan-200">{{ sourceInfo }}</span>
-      <span class="ml-auto font-mono-code text-[10px] text-slate-500">{{ dataset.category }} · {{ dataset.status }}</span>
     </div>
 
     <div v-if="detailLoading || fieldsLoading" class="flex items-center gap-2 text-xs text-slate-400">
@@ -283,8 +278,8 @@ defineExpose({ validateForm, handleSubmit })
           clearable
           :loading="fieldsLoading"
           :options="fieldOptions"
-          placeholder="请选择或输入高度字段 heightField"
-          aria-label="高度字段 heightField"
+          placeholder="请选择或输入高度字段"
+          aria-label="高度字段"
         />
       </NFormItem>
       <div v-if="!fieldsLoading && fields.length === 0" class="-mt-2 mb-3 text-[11px] text-amber-300/90">
@@ -292,7 +287,7 @@ defineExpose({ validateForm, handleSubmit })
       </div>
 
       <NFormItem
-        label="基底高程字段 baseHeightField（可选，缺省按 0 处理）"
+        label="基底高程字段（可选，未填按 0 处理）"
         :validation-status="errors.baseHeightField ? 'error' : undefined"
         :feedback="errors.baseHeightField"
       >
@@ -303,14 +298,14 @@ defineExpose({ validateForm, handleSubmit })
           clearable
           :loading="fieldsLoading"
           :options="fieldOptions"
-          placeholder="可选：选择或输入 baseHeightField"
-          aria-label="基底高程字段 baseHeightField"
+          placeholder="可选：选择或输入基底高程字段"
+          aria-label="基底高程字段"
         />
       </NFormItem>
 
       <div class="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
         <NFormItem
-          label="高度缩放 heightScale（默认 1.0）"
+          label="高度缩放（默认 1.0）"
           :validation-status="errors.heightScale ? 'error' : undefined"
           :feedback="errors.heightScale"
         >
@@ -325,7 +320,7 @@ defineExpose({ validateForm, handleSubmit })
           />
         </NFormItem>
         <NFormItem
-          label="默认高度 defaultHeight（米，默认 10.0）"
+          label="默认高度（米，默认 10.0）"
           :validation-status="errors.defaultHeight ? 'error' : undefined"
           :feedback="errors.defaultHeight"
         >
@@ -342,7 +337,7 @@ defineExpose({ validateForm, handleSubmit })
       </div>
 
       <NFormItem
-        label="输出数据集名称 outputName（派生 model_3d 数据集名）"
+        label="输出数据集名称（新三维模型数据集的名称）"
         :validation-status="errors.outputName ? 'error' : undefined"
         :feedback="errors.outputName"
       >
@@ -355,7 +350,7 @@ defineExpose({ validateForm, handleSubmit })
       </NFormItem>
 
       <NFormItem
-        label="白模颜色 color（默认 #E2E8F0）"
+        label="白模颜色（默认 #E2E8F0）"
         :validation-status="errors.color ? 'error' : undefined"
         :feedback="errors.color"
       >
@@ -370,16 +365,14 @@ defineExpose({ validateForm, handleSubmit })
             v-model:value="form.color"
             placeholder="#E2E8F0"
             class="font-mono-code"
-            aria-label="白模颜色 color"
+            aria-label="白模颜色"
           />
         </div>
       </NFormItem>
     </NForm>
 
     <div class="text-[11px] leading-relaxed text-slate-500">
-      提交接口：<code class="font-mono-code">POST /api/v1/admin/jobs</code>（jobType =
-      <code class="font-mono-code">extrude_3dtiles</code>，走 heavy 重队列）。heightScale 默认 1.0、
-      defaultHeight 默认 10.0（字段为空 / 非数值 / 负值时回退），颜色默认 #E2E8F0。
+      高度缩放默认 1.0，默认高度默认 10.0 米（字段为空、不是数字或为负数时使用默认值），白模颜色默认 #E2E8F0。
     </div>
 
     <NSpace justify="end" class="!mt-4">

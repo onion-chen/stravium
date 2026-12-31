@@ -338,7 +338,7 @@ export function parseOgcErrorText(
           pickText(top.trace_id) ||
           headerTrace
         if (message || traceId) {
-          return { message: message || '服务返回错误响应', traceId: traceId || null }
+          return { message: message || '服务返回错误，请稍后重试', traceId: traceId || null }
         }
       }
     } catch {
@@ -352,7 +352,7 @@ export function parseOgcErrorText(
     if (plain) return { message: plain.slice(0, 500), traceId: headerTrace }
   }
 
-  return { message: '服务返回异常响应', traceId: headerTrace }
+  return { message: '服务返回异常，请稍后重试', traceId: headerTrace }
 }
 
 /** 生成对用户可读的非 2xx 查询失败提示：透出后端 error.message 与 traceId。 */
@@ -362,7 +362,7 @@ export function formatOgcHttpError(
   headerTraceId?: string | null,
 ): string {
   const detail = parseOgcErrorText(responseText, headerTraceId)
-  const tracePart = detail.traceId ? `（traceId: ${detail.traceId}）` : ''
+  const tracePart = detail.traceId ? `（排查编号：${detail.traceId}）` : ''
   return `查询失败（HTTP ${httpStatus}）：${detail.message}${tracePart}`
 }
 

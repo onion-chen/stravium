@@ -230,7 +230,7 @@ export function validateToolboxOutputSubdir(value: string): string | null {
   }
   const segments = raw.replace(/\\/g, '/').split('/')
   for (const segment of segments) {
-    if (segment === '..') return '目录名不能包含 ..'
+    if (segment === '..') return '目录名不能包含 ..（上级目录符号）'
     if (ILLEGAL_SUBDIR_CHARS.test(segment)) return '目录名不能包含 < > : " | ? * 等特殊字符'
   }
   return null

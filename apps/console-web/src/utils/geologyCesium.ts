@@ -44,7 +44,7 @@ export const GEOLOGY_DEFAULT_GLOBE_OPACITY = 0.35
 
 export const GEOLOGY_FILL_MODE_LABELS: Record<GeologyFillMode, string> = {
   solid: '纯色',
-  texture: '贴图',
+  texture: '成品贴图',
   tinted_texture: '底色+花纹',
 }
 
@@ -387,7 +387,7 @@ export async function loadGeologyTexturePixels(
   url: string,
   signal?: AbortSignal,
 ): Promise<GeologyTexturePixels> {
-  if (!url) throw new Error('贴图地址为空')
+  if (!url) throw new Error('贴图地址为空，无法加载贴图')
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const element = new Image()
@@ -408,7 +408,7 @@ export async function loadGeologyTexturePixels(
     }
     element.onerror = () => {
       cleanup()
-      reject(new Error('贴图图片解码失败'))
+      reject(new Error('贴图图片无法解析，请更换图片后重试'))
     }
     signal?.addEventListener('abort', onAbort, { once: true })
     element.src = url
@@ -416,7 +416,7 @@ export async function loadGeologyTexturePixels(
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const naturalWidth = image.naturalWidth || image.width
   const naturalHeight = image.naturalHeight || image.height
-  if (!naturalWidth || !naturalHeight) throw new Error('贴图尺寸无效')
+  if (!naturalWidth || !naturalHeight) throw new Error('贴图尺寸无效，请更换图片后重试')
   const ratio = Math.min(1, MAX_TEXTURE_PIXELS / Math.max(naturalWidth, naturalHeight))
   const width = Math.max(1, Math.round(naturalWidth * ratio))
   const height = Math.max(1, Math.round(naturalHeight * ratio))
@@ -424,7 +424,7 @@ export async function loadGeologyTexturePixels(
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error('无法创建贴图画布')
+  if (!context) throw new Error('无法处理贴图，请刷新页面后重试')
   context.drawImage(image, 0, 0, width, height)
   const imageData = context.getImageData(0, 0, width, height)
   return { data: new Uint8Array(imageData.data), width, height }
@@ -613,7 +613,7 @@ export function isGeologyPickModelMeta(value: unknown): value is GeologyPickMode
 
 /** 规则匹配说明（UI 文案）。 */
 export function geologyRuleLabel(rule: GeologyRule | null | undefined): string {
-  if (!rule) return '兜底调色板'
+  if (!rule) return '默认配色'
   if (rule.stratumCode) return `地层编码 ${rule.stratumCode}`
   if (rule.lithologyCode) return `岩性 ${rule.lithologyCode}`
   const keyword = rule.matchKeywords?.find((item) => item.trim())

@@ -350,13 +350,13 @@ function copySceneTable() {
 function copySceneUrl() {
   const entry = sceneFeatureEntry.value
   if (!entry) return
-  void copyText(entry.requestLabel, '已复制模型服务 URL')
+  void copyText(entry.requestLabel, '已复制模型服务地址')
 }
 
 function copySceneRaw() {
   const entry = sceneFeatureEntry.value
   if (!entry) return
-  void copyText(entry.rawContent, '已复制白模要素原始 JSON')
+  void copyText(entry.rawContent, '已复制要素完整数据')
 }
 
 function disposeTilesets() {
@@ -392,7 +392,7 @@ async function refreshSceneLayers() {
   if (terrainLayer) {
     const url = terrainBaseUrl(terrainLayer)
     try {
-      if (!url) throw new Error('缺少 terrain layer.json 地址')
+      if (!url) throw new Error('缺少地形服务地址')
       const provider = await Cesium.CesiumTerrainProvider.fromUrl(authResource(url))
       if (seq !== refreshSeq || unmounted || !viewer || viewer.isDestroyed()) return
       viewer.terrainProvider = provider
@@ -613,7 +613,7 @@ defineExpose({
       <div class="gis-scene-basemap-switch rounded-md border border-cyan-500/25 bg-[#0b1120]/90 p-0.5 shadow-lg backdrop-blur">
         <NRadioGroup v-model:value="basemapMode" size="small">
           <NRadioButton value="blank">无底图</NRadioButton>
-          <NRadioButton value="osm">OSM</NRadioButton>
+          <NRadioButton value="osm">在线底图</NRadioButton>
         </NRadioGroup>
       </div>
       <NButton
@@ -654,7 +654,7 @@ defineExpose({
       v-if="ready && !hasVisible3dLayers && !layerLoading"
       class="pointer-events-none absolute inset-x-4 top-1/2 z-10 mx-auto max-w-md -translate-y-1/2 rounded-lg border border-cyan-500/20 bg-[#0b1120]/85 px-4 py-3 text-center text-xs leading-relaxed text-slate-300 shadow-lg backdrop-blur"
     >
-      当前没有可见的地形或 3D Tiles 图层。请在左侧勾选 terrain / 3D Tiles 图层后再查看 Cesium 三维场景。
+      当前没有显示地形或 3D Tiles 图层。请在左侧勾选后再查看三维场景。
     </div>
 
     <!-- Loading overlay -->
@@ -790,19 +790,19 @@ defineExpose({
               @click="sceneFeatureEntry.debugOpen = !sceneFeatureEntry.debugOpen"
             >
               <span class="gis-debug-caret">{{ sceneFeatureEntry.debugOpen ? '▾' : '▸' }}</span>
-              查看原始 JSON / 模型服务 URL
+              查看服务地址与完整数据
             </button>
             <div v-if="sceneFeatureEntry.debugOpen" class="gis-feature-debug-body mt-2">
               <div class="mb-2 flex items-center justify-between gap-2">
-                <span class="font-mono-code text-[10px] text-slate-500">模型服务 URL</span>
-                <button type="button" class="gis-copy-btn" @click="copySceneUrl">复制 URL</button>
+                <span class="font-mono-code text-[10px] text-slate-500">模型服务地址</span>
+                <button type="button" class="gis-copy-btn" @click="copySceneUrl">复制地址</button>
               </div>
               <div class="gis-debug-url font-mono-code text-[10px]">
-                {{ sceneFeatureEntry.requestLabel || '（当前图层无服务 URL）' }}
+                {{ sceneFeatureEntry.requestLabel || '（当前图层无服务地址）' }}
               </div>
               <div class="mb-1 mt-3 flex items-center justify-between gap-2">
-                <span class="font-mono-code text-[10px] text-slate-500">原始 JSON（要素属性）</span>
-                <button type="button" class="gis-copy-btn" @click="copySceneRaw">复制原始 JSON</button>
+                <span class="font-mono-code text-[10px] text-slate-500">完整数据（要素属性）</span>
+                <button type="button" class="gis-copy-btn" @click="copySceneRaw">复制完整数据</button>
               </div>
               <pre class="gis-debug-raw mb-0 mt-1 whitespace-pre-wrap break-all font-mono-code text-[10px]">{{ sceneFeatureEntry.rawContent }}</pre>
             </div>

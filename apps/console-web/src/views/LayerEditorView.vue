@@ -162,12 +162,12 @@ const rules: FormRules = {
     { max: 160, message: '名称长度不能超过 160', trigger: ['blur', 'input'] },
   ],
   slug: [
-    { required: true, message: '请输入图层 slug', trigger: ['blur', 'input'] },
+    { required: true, message: '请输入服务标识', trigger: ['blur', 'input'] },
     {
       validator: (_rule, val: string) => {
         if (!val) return true
         if (!SLUG_RE.test(val)) {
-          return new Error('slug 须为 2–120 位，以小写字母或数字开头，仅含小写字母、数字、- 或 _')
+          return new Error('服务标识须为 2–120 位，以小写字母或数字开头，仅含小写字母、数字、- 或 _')
         }
         return true
       },
@@ -178,7 +178,7 @@ const rules: FormRules = {
     {
       validator: (_rule, val) => {
         if (val === null || val === undefined || val === '') {
-          return new Error('请选择状态为 ready 的数据集')
+          return new Error('请选择已就绪的数据集')
         }
         return true
       },
@@ -415,7 +415,7 @@ function engineAvailable(engine: PreviewEngine): boolean {
 
 const geologySchemeOptions = computed(() => {
   const options: Array<{ label: string; value: number }> = [
-    { label: '默认方案（租户默认）', value: 0 },
+    { label: '默认方案', value: 0 },
   ]
   for (const scheme of geologySchemes.value) {
     const tags = [scheme.isDefault ? '默认' : '', scheme.isBuiltin ? '内置' : '']
@@ -618,7 +618,7 @@ function regenerateSlug() {
     form.slug = next
     return
   }
-  message.info('请先填写图层名称或选择数据集，再自动生成 slug')
+  message.info('请先填写图层名称或选择数据集，再自动生成服务标识')
 }
 
 function resetStyleDefaults() {
@@ -688,7 +688,7 @@ async function loadGeologySchemes() {
       if (defaultScheme) form.geologyStyle.schemeId = defaultScheme.id
     }
   } catch {
-    geologySchemeLoadError.value = '配色方案目录加载失败；可保留「默认方案」由服务端选择默认方案。'
+    geologySchemeLoadError.value = '配色方案列表加载失败；可保留「默认方案」继续使用。'
     geologySchemes.value = []
   } finally {
     geologySchemeLoading.value = false
@@ -819,7 +819,7 @@ function validateGeologyStyleFields(): string | null {
   const schemeId = form.geologyStyle.schemeId
   if (schemeId !== null) {
     if (!Number.isInteger(schemeId) || schemeId <= 0) {
-      return '配色方案 schemeId 必须为正整数或留空使用租户默认方案'
+      return '配色方案编号无效，请重新选择，或留空使用默认方案'
     }
     if (
       geologySchemes.value.length > 0 &&
@@ -829,11 +829,11 @@ function validateGeologyStyleFields(): string | null {
     }
   }
   if (form.geologyStyle.displayMode !== 'scheme' && form.geologyStyle.displayMode !== 'solid') {
-    return '显示模式 displayMode 仅支持 scheme 或 solid'
+    return '显示模式仅支持「跟随方案」或「纯色」'
   }
   const z = Number(form.geologyStyle.verticalExaggeration)
   if (!Number.isFinite(z) || z <= 0) {
-    return '垂直夸张 verticalExaggeration 必须为大于 0 的有限数值'
+    return '垂直夸张须为大于 0 的数字'
   }
   return null
 }
@@ -861,7 +861,7 @@ async function handleSave() {
   }
   if (form.minZoom > form.maxZoom) {
     advancedOpen.value = true
-    message.warning('最小缩放层级 minZoom 不能大于最大缩放层级 maxZoom')
+    message.warning('最小缩放层级不能大于最大缩放层级')
     return
   }
   if (form.datasetId === null) return
@@ -953,7 +953,7 @@ async function handleSave() {
     }
   } catch (err) {
     if (err instanceof ApiError && err.code === 40901) {
-      slugConflictMsg.value = err.message || '图层 slug 已存在，请更换其他唯一标识'
+      slugConflictMsg.value = err.message || '该服务标识已被使用，请换一个'
       advancedOpen.value = true
     }
   } finally {
@@ -1089,7 +1089,7 @@ onMounted(async () => {
             </p>
 
             <NFormItem
-              label="关联数据集（仅限 ready 状态）"
+              label="关联数据集（仅限已就绪）"
               path="datasetId"
               :label-props="{ for: 'layer-dataset-select' }"
             >
@@ -1167,7 +1167,7 @@ onMounted(async () => {
             <NGrid :cols="2" :x-gap="12">
               <NGridItem>
                 <NFormItem
-                  label="服务类型 serviceType"
+                  label="服务类型"
                   path="serviceType"
                   :label-props="{ for: 'layer-service-type-select' }"
                 >
@@ -1181,7 +1181,7 @@ onMounted(async () => {
               </NGridItem>
               <NGridItem>
                 <NFormItem
-                  label="协议版本 serviceVersion"
+                  label="协议版本"
                   path="serviceVersion"
                   :label-props="{ for: 'layer-service-version-select' }"
                 >
@@ -1256,10 +1256,10 @@ onMounted(async () => {
               <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-orange-300">
-                    地质模型样式 // Geology Style
+                    地质模型样式
                   </div>
                   <p class="layer-panel-intro layer-panel-intro--tight">
-                    选择配色方案、显示模式与垂直夸张；单层显隐、透明度、垂直爆炸与 Z-Scale 可在右侧预览工作台实时调整。
+                    选择配色方案、显示模式与垂直夸张；单层显隐、透明度、垂直爆炸与 Z-Scale 可在右侧预览中实时调整。
                   </p>
                 </div>
                 <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
@@ -1277,14 +1277,14 @@ onMounted(async () => {
                 </template>
               </div>
 
-              <NFormItem label="配色方案 schemeId">
+              <NFormItem label="配色方案">
                 <div class="w-full space-y-2">
                   <NSelect
                     :value="form.geologyStyle.schemeId ?? 0"
                     :options="geologySchemeOptions"
                     :loading="geologySchemeLoading"
                     filterable
-                    placeholder="选择配色方案（默认使用租户默认方案）"
+                    placeholder="选择配色方案（默认使用默认方案）"
                     data-geology-scheme-select
                     @update:value="
                       (value) => {
@@ -1307,18 +1307,18 @@ onMounted(async () => {
                 </div>
               </NFormItem>
 
-              <NFormItem label="显示模式 displayMode">
+              <NFormItem label="显示模式">
                 <NRadioGroup
                   v-model:value="form.geologyStyle.displayMode"
                   aria-label="地质模型显示模式"
                   data-geology-display-mode
                 >
-                  <NRadioButton value="scheme">跟随方案 scheme</NRadioButton>
-                  <NRadioButton value="solid">强制纯色 solid</NRadioButton>
+                  <NRadioButton value="scheme">跟随方案</NRadioButton>
+                  <NRadioButton value="solid">纯色</NRadioButton>
                 </NRadioGroup>
               </NFormItem>
 
-              <NFormItem label="垂直夸张 verticalExaggeration（Z-Scale）">
+              <NFormItem label="垂直夸张（Z-Scale）">
                 <NInputNumber
                   v-model:value="form.geologyStyle.verticalExaggeration"
                   :min="0.1"
@@ -1330,8 +1330,8 @@ onMounted(async () => {
               </NFormItem>
 
               <div class="layer-hint layer-hint--inline">
-                <strong>显示模式：</strong>scheme 按方案规则的 solid / texture / tinted_texture 渲染；solid 强制全部地层使用规则底色或兜底色，适合低配端与对比分析。
-                <strong>垂直夸张：</strong>沿 Local ENU 的 Up 轴缩放地层与钻孔柱（1.0 为原始比例）。
+                <strong>显示模式：</strong>「跟随方案」按方案规则渲染；「纯色」让全部地层使用规则底色或兜底色，适合低性能设备或对比查看。
+                <strong>垂直夸张：</strong>沿垂直方向缩放地层与钻孔柱，1.0 为原始比例。
               </div>
 
               <div class="text-xs text-slate-400 leading-relaxed">
@@ -1379,14 +1379,14 @@ onMounted(async () => {
                 class="studio-advanced-panel layer-advanced-panel mt-2"
                 data-advanced-panel
               >
-              <NFormItem label="唯一标识 slug" path="slug" :label-props="{ for: 'layer-slug-input' }">
+              <NFormItem label="服务标识" path="slug" :label-props="{ for: 'layer-slug-input' }">
                 <div class="w-full">
                   <div class="flex items-center gap-2">
                     <NInput
                       v-model:value="form.slug"
                       placeholder="china-rivers"
                       class="font-mono-code flex-1"
-                      :input-props="{ id: 'layer-slug-input', 'aria-label': '唯一标识 slug' }"
+                      :input-props="{ id: 'layer-slug-input', 'aria-label': '服务标识' }"
                       data-slug-input
                       @update:value="handleSlugInput"
                     />
@@ -1411,7 +1411,7 @@ onMounted(async () => {
 
               <NGrid :cols="2" :x-gap="12">
                 <NGridItem>
-                  <NFormItem label="最小缩放 minZoom" :label-props="{ for: 'layer-min-zoom' }">
+                  <NFormItem label="最小缩放层级" :label-props="{ for: 'layer-min-zoom' }">
                     <NInputNumber
                       v-model:value="form.minZoom"
                       :min="0"
@@ -1422,7 +1422,7 @@ onMounted(async () => {
                   </NFormItem>
                 </NGridItem>
                 <NGridItem>
-                  <NFormItem label="最大缩放 maxZoom" :label-props="{ for: 'layer-max-zoom' }">
+                  <NFormItem label="最大缩放层级" :label-props="{ for: 'layer-max-zoom' }">
                     <NInputNumber
                       v-model:value="form.maxZoom"
                       :min="0"
@@ -1528,7 +1528,7 @@ onMounted(async () => {
 
         <NAlert v-if="!savedLayer" type="info" :show-icon="true">
           <span class="text-xs">
-          请先在左侧完成基础信息配置并点击「创建图层」，保存后即可在此预览 2D 瓦片、MVT 矢量瓦片、Three.js 单体模型 / 地质模型、Cesium 三维场景（terrain / 3D Tiles / 重力数据 / 地质模型）或空间范围轮廓；预览框支持 OpenLayers / Cesium / Three.js 三引擎手动切换（不兼容的引擎按钮会禁用并提示原因）。
+          请先在左侧填写基础信息并点击「创建图层」，保存后可在此预览图层，并在 OpenLayers / Cesium / Three.js 之间切换；当前图层不支持的引擎会禁用。
           </span>
         </NAlert>
 
@@ -1538,10 +1538,10 @@ onMounted(async () => {
           :show-icon="true"
         >
           <span v-if="savedLayer.serviceType === 'gravity_field'" class="text-xs">
-            Cesium 重力数据预览已启用：支持 RdBu / Turbo / Viridis 色带、值域拉伸、透明度、色标图例、3D 起伏、鼠标点查与时间轴播放；数据来自 <code class="font-mono-code">/gravity/{{ savedLayer.slug }}/manifest.json</code>。
+            Cesium 重力数据预览已启用：支持 RdBu / Turbo / Viridis 色带、值域拉伸、透明度、色标图例、3D 起伏、鼠标点查与时间轴播放。
           </span>
           <span v-else-if="savedLayer.serviceType === 'geology_model'" class="text-xs">
-            Cesium 地质模型预览已启用：通过 ENU 锚点加载 manifest / strata GLB / boreholes，支持地表半透明看地下、方案/纯色切换、单层显隐与透明度、垂直爆炸、Z-Scale、钻孔柱与点击分层属性；数据来自 <code class="font-mono-code">/geology/{{ savedLayer.id }}/manifest.json</code>。
+            Cesium 地质模型预览已启用：支持地表半透明查看地下、方案/纯色切换、单层显隐与透明度、垂直爆炸、Z-Scale、钻孔柱与点击查看分层属性。
           </span>
           <span v-else-if="savedLayer.serviceType === 'terrain' || savedLayer.serviceType === '3dtiles'" class="text-xs">
             3D（Cesium）已启用：左键点击白模要素会高亮并弹出横向属性表；地形与 3D Tiles 加载失败时会在场景内给出提示。
@@ -1560,13 +1560,13 @@ onMounted(async () => {
           :show-icon="true"
         >
           <span v-if="savedLayer.serviceType === 'three_model'" class="text-xs">
-            Three.js 模型预览已启用：支持 GLB / GLTF / OBJ / FBX / STL / PLY、OrbitControls 交互、网格 / 坐标轴 / 线框 / 自动旋转、glTF 动画与模型统计 HUD；服务地址 <code class="font-mono-code">/models/{{ savedLayer.slug }}</code>。
+            Three.js 模型预览已启用：支持 GLB / GLTF / OBJ / FBX / STL / PLY，可切换网格、坐标轴、线框与自动旋转，支持 glTF 动画与模型统计。
           </span>
           <span v-else-if="savedLayer.serviceType === 'geology_model'" class="text-xs">
-            Three.js 地质模型预览已启用：以 Local ENU 原点加载地层 GLB 与钻孔柱，支持方案/纯色切换、贴图失败自动降级、未命中地层兜底色、单层显隐/透明度、垂直爆炸、Z-Scale 与点击查看分层属性；manifest 来自 <code class="font-mono-code">/geology/{{ savedLayer.id }}/manifest.json</code>。
+            Three.js 地质模型预览已启用：加载地层模型与钻孔柱，支持方案/纯色切换、贴图失败自动降级、单层显隐与透明度、垂直爆炸、Z-Scale 与点击查看分层属性。
           </span>
           <span v-else class="text-xs">
-            当前服务类型不是 three_model 单体模型；Three.js 引擎仅加载 Three.js 模型，请切回推荐引擎。
+            当前服务类型不是 Three.js 模型，请切换到推荐引擎查看。
           </span>
         </NAlert>
 
@@ -1576,7 +1576,7 @@ onMounted(async () => {
           :show-icon="true"
         >
           <span class="text-xs">
-            当前为 MVT 矢量瓦片预览（<code class="font-mono-code">/mvt/{{ savedLayer.slug }}/&#123;z&#125;/&#123;x&#125;/&#123;y&#125;.pbf</code>），上方 2D 地图会按矢量瓦片直接渲染；可点击右上角「复制服务地址」在 MapLibre / QGIS 等客户端使用。
+            当前为 MVT 矢量瓦片预览，上方 2D 地图会直接渲染矢量瓦片；可点击右上角「复制服务地址」在 MapLibre / QGIS 等客户端使用。
           </span>
         </NAlert>
 
@@ -1586,7 +1586,7 @@ onMounted(async () => {
           :show-icon="true"
         >
           <span class="text-xs">
-            WFS 暂不在此渲染，上方地图已以虚线标注空间范围（若有 bbox），可点击右上角「复制服务地址」在 QGIS 中预览。
+            WFS 暂不在此渲染，上方地图以虚线标注数据范围，可点击右上角「复制服务地址」在 QGIS 中查看。
           </span>
         </NAlert>
 

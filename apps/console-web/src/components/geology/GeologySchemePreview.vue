@@ -41,7 +41,7 @@ function swatchTitle(rule: PreviewableRule, index: number): string {
     `颜色 ${rule.color || '未填写'}`,
   ]
   if (rule.fillMode !== 'solid') {
-    pieces.push(texture ? `贴图 ${texture.name}（${texture.code}）` : '贴图缺失，回退纯色')
+    pieces.push(texture ? `贴图 ${texture.name}（${texture.code}）` : '缺少贴图，使用纯色')
   }
   return pieces.join(' · ')
 }

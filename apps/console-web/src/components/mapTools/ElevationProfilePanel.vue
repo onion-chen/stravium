@@ -216,7 +216,7 @@ function onSvgLeave() {
         v-if="hoverSample"
         class="gis-profile-tooltip pointer-events-none absolute right-3 top-2 rounded border px-2 py-1 font-mono-code text-[11px] shadow"
       >
-        距起点 {{ formatDistance(hoverSample.distance, distanceUnit) }} · 海拔 {{ formatElevation(hoverSample.elevation) }}
+        距起点 {{ formatDistance(hoverSample.distance, distanceUnit) }} · 高程 {{ formatElevation(hoverSample.elevation) }}
       </div>
     </div>
   </div>

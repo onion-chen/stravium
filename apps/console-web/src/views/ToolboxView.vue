@@ -203,7 +203,7 @@ async function loadTools(): Promise<void> {
   try {
     tools.value = await listToolboxTools({ silentError: true })
   } catch {
-    toolsError.value = '工具列表没有加载出来，请检查网络或稍后重试。'
+    toolsError.value = '工具列表加载失败，请检查网络后重试。'
   } finally {
     loadingTools.value = false
   }
@@ -216,7 +216,7 @@ async function loadSettings(): Promise<void> {
   try {
     settings.value = await getToolboxSettings({ silentError: true })
   } catch {
-    settingsError.value = '数据目录信息没有读取出来，请检查网络或稍后重试。'
+    settingsError.value = '数据目录信息加载失败，请检查网络后重试。'
   } finally {
     loadingSettings.value = false
   }
@@ -330,7 +330,7 @@ onMounted(() => {
             </span>
           </div>
           <p class="tb-subtitle m-0 mt-1 text-xs leading-relaxed">
-            选择工具、指定输入文件或平台数据集、调整参数并提交处理任务
+            选择工具，指定输入文件或平台数据集，调整参数后提交处理任务
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -459,7 +459,7 @@ onMounted(() => {
           class="tb-muted flex flex-wrap items-center justify-between gap-2 text-xs"
           data-testid="toolbox-settings-error"
         >
-          <span>还没有读取到数据目录信息。</span>
+          <span>尚未读取到数据目录信息，请重试。</span>
           <NButton size="tiny" secondary data-testid="toolbox-settings-retry" @click="loadSettings">
             重试
           </NButton>
@@ -535,7 +535,7 @@ onMounted(() => {
       </div>
 
       <div v-else-if="toolGroups.length === 0" class="tb-empty-panel py-14">
-        <NEmpty description="暂时没有可用工具" />
+        <NEmpty description="暂时没有可用工具，请稍后刷新重试" />
       </div>
 
       <div v-else-if="filteredGroups.length === 0" class="tb-empty-panel py-14">

@@ -41,9 +41,9 @@ export const FILL_MODE_LABELS: Record<GeologyFillMode, string> = {
 }
 
 export const FILL_MODE_OPTIONS: Array<{ label: string; value: GeologyFillMode }> = [
-  { label: '纯色 solid', value: 'solid' },
-  { label: '成品贴图 texture', value: 'texture' },
-  { label: '底色+花纹 tinted_texture', value: 'tinted_texture' },
+  { label: '纯色', value: 'solid' },
+  { label: '成品贴图', value: 'texture' },
+  { label: '底色+花纹', value: 'tinted_texture' },
 ]
 
 export const TEXTURE_TYPE_LABELS: Record<GeologyTextureType, string> = {
@@ -52,8 +52,8 @@ export const TEXTURE_TYPE_LABELS: Record<GeologyTextureType, string> = {
 }
 
 export const TEXTURE_TYPE_OPTIONS: Array<{ label: string; value: GeologyTextureType }> = [
-  { label: '成品贴图 color_texture', value: 'color_texture' },
-  { label: '花纹蒙版 pattern_mask', value: 'pattern_mask' },
+  { label: '成品贴图', value: 'color_texture' },
+  { label: '花纹蒙版', value: 'pattern_mask' },
 ]
 
 export interface LithologyChoice {

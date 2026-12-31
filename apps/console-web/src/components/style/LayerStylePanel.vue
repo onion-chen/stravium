@@ -219,7 +219,7 @@ function handleApplyTemplate(tpl: GisStyleTemplateView) {
     if (resolved.label.enabled) labelOpen.value = true
     message.success(`已套用模板「${tpl.name}」`)
   } catch {
-    message.error('模板内容暂时无法读取，请稍后重试')
+    message.error('这个模板暂时无法读取，请稍后重试')
   }
 }
 
@@ -344,7 +344,7 @@ function removeRasterColorStop(index: number) {
 function addRuleItem() {
   const rules = style.ruleBased.rules
   if (rules.length >= 64) {
-    message.warning('规则数量最多 64 条')
+    message.warning('最多添加 64 条规则')
     return
   }
   const index = rules.length
@@ -468,7 +468,7 @@ async function handleClassify() {
 function addCategoryItem() {
   const items = style.categorized.items
   if (items.length >= 100) {
-    message.warning('分类图例最多 100 项')
+    message.warning('最多添加 100 项分类图例')
     return
   }
   const index = items.length
@@ -533,7 +533,7 @@ async function handleAutoGraduate() {
   const ds = ensureDatasetForStats()
   if (!ds) return
   if (hasFieldTypeInfo.value && !hasNumericFields.value) {
-    message.warning('当前数据集没有可用于分级的数值字段')
+    message.warning('当前数据集没有数值字段，无法分级')
     return
   }
   const count = Math.min(20, Math.max(2, Math.round(Number(classCount.value) || 5)))
@@ -613,7 +613,7 @@ function updateBreakRange(br: ResolvedGraduatedBreak, key: 'min' | 'max', value:
 function addGraduatedBreak() {
   const breaks = style.graduated.breaks
   if (breaks.length >= 32) {
-    message.warning('分级区间最多 32 个')
+    message.warning('最多添加 32 个分级区间')
     return
   }
   const last = breaks[breaks.length - 1]
@@ -726,7 +726,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
         />
       </NFormItem>
       <div class="style-inline-hint">
-        最近邻保留原始像素边界，双线性过渡更平滑，兰索斯更锐利；保存后右侧地图会按新样式显示。
+        最近邻保留原始像素边界，双线性更平滑，兰索斯更锐利。保存后右侧地图会按新样式显示。
       </div>
 
       <div class="style-group mt-2" data-style-raster-colorizer>
@@ -1177,7 +1177,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               @click="handleClassify"
             >
               <template #icon><NIcon><SparklesOutline /></NIcon></template>
-              一键分类
+              生成图例
             </NButton>
           </div>
         </NFormItem>
@@ -1193,7 +1193,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
           <span />
         </div>
         <div v-if="style.categorized.items.length === 0" class="style-empty-tip">
-          选择字段后点击「一键分类」，会自动读取全部取值并配色。
+          选择字段后点击「生成图例」，会自动读取字段取值并生成配色。
         </div>
         <div
           v-for="(item, index) in style.categorized.items"
@@ -1400,16 +1400,16 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               @click="handleAutoGraduate"
             >
               <template #icon><NIcon><SparklesOutline /></NIcon></template>
-              自动分级
+              生成区间
             </NButton>
           </div>
         </NFormItem>
         <div v-if="hasFieldTypeInfo && !hasNumericFields" class="style-inline-hint mb-2">
           <template v-if="nonNumericFieldNames.length > 0">
-            当前数据集只有文本或其他非数值字段（{{ nonNumericFieldNames.join('、') }}），无法使用分级渲染；请改用「分类渲染」或选择包含数值字段的数据集。
+            当前数据集只有文本或其他非数值字段（{{ nonNumericFieldNames.join('、') }}），无法分级；请改用「分类渲染」或选择包含数值字段的数据集。
           </template>
           <template v-else>
-            当前数据集没有可用于分级的数值字段；请改用「分类渲染」或选择包含数值字段的数据集。
+            当前数据集没有数值字段，无法分级；请改用「分类渲染」或选择包含数值字段的数据集。
           </template>
         </div>
 
@@ -1467,7 +1467,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
           <span />
         </div>
         <div v-if="style.graduated.breaks.length === 0" class="style-empty-tip">
-          选择数值字段后点击「自动分级」，会按所选算法和色带生成区间。
+          选择数值字段后点击「生成区间」，会按所选算法和色带生成分级区间。
         </div>
         <div
           v-for="(item, index) in style.graduated.breaks"

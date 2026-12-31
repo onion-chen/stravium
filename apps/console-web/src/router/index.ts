@@ -173,7 +173,7 @@ const routes: RouteRecordRaw[] = [
         path: 'api-keys',
         name: 'api-keys',
         component: () => import('@/views/ApiKeysView.vue'),
-        meta: { title: 'API Key 与桌面端接入' },
+        meta: { title: 'API Key 管理' },
       },
     ],
   },
@@ -204,7 +204,7 @@ router.beforeEach(async (to) => {
   authStore.syncFromStorage()
 
   if (to.meta.title) {
-    document.title = `${String(to.meta.title)} - GIS 数据处理控制台`
+    document.title = `${String(to.meta.title)} - GIS 控制台`
   }
 
   if (to.path === '/login' && authStore.isAuthenticated) {

@@ -142,7 +142,7 @@ export async function detectDownloadBlobError(blob: Blob): Promise<string | null
       // 非法 JSON 仍按异常响应处理
     }
   }
-  return '下载失败，请稍后重试'
+  return '下载失败：服务返回了错误内容，请稍后重试'
 }
 
 /** 触发浏览器直接下载（预签名直链或 Blob URL）。 */

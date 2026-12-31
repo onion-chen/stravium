@@ -148,7 +148,7 @@ const columns: DataTableColumns<GisApiKey> = [
     render: (row) => h('span', { class: 'font-medium text-slate-100' }, row.name),
   },
   {
-    title: '密钥前缀 keyPrefix',
+    title: '密钥前缀',
     key: 'keyPrefix',
     width: 150,
     render: (row) =>
@@ -159,7 +159,7 @@ const columns: DataTableColumns<GisApiKey> = [
       ),
   },
   {
-    title: '作用域 scopes',
+    title: '权限范围',
     key: 'scopes',
     minWidth: 150,
     render: (row) =>
@@ -288,7 +288,7 @@ const columns: DataTableColumns<GisApiKey> = [
 ]
 
 const modalTitle = computed(() =>
-  modalMode.value === 'create' ? '签发新 API Key' : '编辑 API Key 权限',
+  modalMode.value === 'create' ? '签发 API Key' : '编辑 API Key 权限',
 )
 
 /** 编辑时详情未返回或失败前不展示表单，避免误改。 */
@@ -321,8 +321,8 @@ const scopeCountLabel = computed(() => {
 
 const scopeModeDescription = computed(() =>
   form.scopeMode === 'all'
-    ? '可访问全部公开与私有已发布服务，后续新增的服务也会自动包含。'
-    : '公开图层默认放行，无需手动勾选；私有图层按需勾选授权（不选私有图层即仅访问公开图层）。',
+    ? '可访问全部公开与私有服务，后续新增的服务也会自动包含。'
+    : '公开图层默认放行，无需手动勾选；私有图层按需勾选授权，不选则只能访问公开图层。',
 )
 
 const submitDisabled = computed(() => {
@@ -451,7 +451,7 @@ async function loadServiceTree() {
     if (seq !== treeRequestSeq) return
     serviceTree.value = null
     treeError.value =
-      err instanceof ApiError && err.message ? err.message : '请稍后重试，或改用「全部服务」'
+      err instanceof ApiError && err.message ? err.message : '服务列表加载失败，请重试或改用「全部服务」'
   } finally {
     if (seq === treeRequestSeq) treeLoading.value = false
   }
@@ -468,7 +468,7 @@ async function loadKeyDetail(id: number) {
   } catch (err) {
     if (seq !== detailRequestSeq) return
     detailError.value =
-      err instanceof ApiError && err.message ? err.message : '请稍后重试'
+      err instanceof ApiError && err.message ? err.message : '密钥信息加载失败，请重试'
   } finally {
     if (seq === detailRequestSeq) detailLoading.value = false
   }
@@ -510,7 +510,7 @@ async function handleSave() {
   if (!name) {
     validation = '请输入 API Key 名称'
   } else if (!form.scopes.length) {
-    validation = '请至少选择一项权限作用域'
+    validation = '请至少选择一项权限范围'
   }
   if (validation) {
     formError.value = validation
@@ -562,7 +562,7 @@ async function handleSave() {
 function confirmRevoke(row: GisApiKey) {
   dialog.warning({
     title: '确认吊销 API Key',
-    content: `确定吊销「${row.name}（${row.keyPrefix}）」吗？吊销后立即生效，使用此密钥的桌面端（QGIS/ArcGIS/Cesium）请求将被拒绝。`,
+    content: `确定吊销「${row.name}（${row.keyPrefix}）」吗？吊销后立即生效，使用该密钥的请求（如 QGIS、ArcGIS、Cesium）将被拒绝。`,
     positiveText: '确认吊销',
     negativeText: '取消',
     positiveButtonProps: { type: 'error' },
@@ -590,7 +590,7 @@ onMounted(() => {
         <div>
           <div class="text-sm font-semibold text-slate-100">访问密钥列表</div>
           <div class="text-xs text-slate-400 mt-0.5">
-            用于 QGIS / ArcGIS / Cesium 或外部脚本访问 OGC / 瓦片 / 3D 服务；公开图层默认放行，私有图层按需勾选授权，请求头配置见「接入指引」
+            用于 QGIS、ArcGIS、Cesium 或外部脚本访问地图、瓦片与 3D 服务。公开图层默认放行，私有图层按需授权；请求头配置见「接入指引」。
           </div>
         </div>
         <NSpace>
@@ -627,7 +627,7 @@ onMounted(() => {
         size="small"
       >
         <template #empty>
-          <EmptyState text="暂无 API Key" hint="点击右上角「签发密钥」创建" />
+          <EmptyState text="暂无 API Key" hint="还没有密钥，点击右上角「签发密钥」创建" />
         </template>
       </NDataTable>
     </NCard>
@@ -637,8 +637,8 @@ onMounted(() => {
       <NDrawerContent title="客户端接入指引（QGIS / ArcGIS / Cesium）" closable>
         <div class="space-y-3" data-integration-guide>
           <p class="m-0 text-xs leading-relaxed text-slate-400">
-            在 QGIS / ArcGIS / CesiumJS 或外部脚本中访问公开与私有 OGC、瓦片与 3D 服务时，请在请求头携带
-            <code class="font-mono-code text-cyan-300">X-API-Key: &lt;你的密钥&gt;</code>。密钥明文仅在签发成功时展示一次，请先点击「签发密钥」获取并妥善保存。
+            在 QGIS / ArcGIS / CesiumJS 或外部脚本中访问地图、瓦片与 3D 服务时，请在请求头携带
+            <code class="font-mono-code text-cyan-300">X-API-Key: &lt;你的密钥&gt;</code>。密钥仅在签发成功时显示一次，请及时保存。
           </p>
 
           <div class="apikey-guide-callout" data-guide-scope-note>
@@ -695,9 +695,7 @@ onMounted(() => {
                   时只看该文件夹直属的服务。
                 </li>
                 <li>
-                  示例中的 <code class="text-cyan-300">&lt;文件夹ID&gt;</code> 请换成实际文件夹编号；可从
-                  <code class="text-cyan-300">GET /api/v1/admin/api-keys/service-tree</code>
-                  返回的 <code class="text-cyan-300">folders[].id</code> 查看。
+                  示例中的 <code class="text-cyan-300">&lt;文件夹ID&gt;</code> 请换成实际文件夹编号，可在授权服务范围中查看。
                 </li>
                 <li>
                   公开服务默认返回；私有服务只有已授权且在筛选范围内才会返回；如果密钥本身有效但没有访问某个私有服务的权限，请求该服务会返回
@@ -728,15 +726,9 @@ onMounted(() => {
                   一样，默认包含全部公开服务，并叠加该密钥已授权的私有服务。
                 </li>
                 <li>
-                  <code class="text-cyan-300">mode=tree</code>（默认）按文件夹树返回，结果在
-                  <code class="text-cyan-300">folders</code>
-                  与
-                  <code class="text-cyan-300">uncategorizedServices</code>
-                  中；
+                  <code class="text-cyan-300">mode=tree</code>（默认）按文件夹树返回，
                   <code class="text-cyan-300">mode=flat</code>
-                  只返回平铺的
-                  <code class="text-cyan-300">services</code>
-                  列表，方便调用方自行整理。
+                  返回平铺的服务列表，方便调用方自行整理。
                 </li>
                 <li>
                   支持分页与筛选：<code class="text-cyan-300">page</code>（默认 1）、
@@ -747,13 +739,7 @@ onMounted(() => {
                   <code class="text-cyan-300">keyword</code>（按服务名称或标识搜索）。
                 </li>
                 <li>
-                  返回结果包含
-                  <code class="text-cyan-300">total</code>、
-                  <code class="text-cyan-300">hasMore</code>
-                  与单页上限
-                  <code class="text-cyan-300">maxSize</code>；当
-                  <code class="text-cyan-300">hasMore=false</code>
-                  时表示已到最后一页。
+                  返回结果包含总数、单页上限，以及是否还有下一页，便于分页获取。
                 </li>
               </ol>
               <div class="apikey-guide-code mt-2">
@@ -806,9 +792,9 @@ onMounted(() => {
 
             <NCollapseItem title="MVT 矢量瓦片（MapLibre / OpenLayers / QGIS）" name="mvt">
               <ol class="m-0 pl-5 text-xs text-slate-300 space-y-1.5 leading-relaxed">
-                <li>MVT 服务地址格式为 <code class="font-mono-code text-cyan-300">/mvt/{slug}/&#123;z&#125;/&#123;x&#125;/&#123;y&#125;.pbf?v=&#123;styleVersion&#125;</code>（协议版本 <code class="text-cyan-300">MVT 1.0</code>）。</li>
+                <li>MVT 服务地址格式为 <code class="font-mono-code text-cyan-300">/mvt/{服务标识}/&#123;z&#125;/&#123;x&#125;/&#123;y&#125;.pbf?v=&#123;版本&#125;</code>（协议版本 <code class="text-cyan-300">MVT 1.0</code>）。</li>
                 <li>地图引擎/客户端发起的每个瓦片请求都需携带请求头 <code class="text-cyan-300">X-API-Key: &lt;你的密钥&gt;</code>；浏览器端 MapLibre 可通过 `transformRequest` 注入，QGIS 可在图层自定义请求头中配置。</li>
-                <li>私有 MVT 图层需使用后端的矢量切片端点；如地图服务尚未启用 MVT 端点，请先确认 gis-map-server 已升级到 v1.5。</li>
+                <li>私有 MVT 图层请使用对应的矢量瓦片服务地址；如提示 MVT 不可用，请联系管理员确认服务版本。</li>
               </ol>
             </NCollapseItem>
 
@@ -900,14 +886,14 @@ onMounted(() => {
             />
           </NFormItem>
 
-          <NFormItem label="权限作用域 scopes" required>
+          <NFormItem label="权限范围" required>
             <NSelect
               v-model:value="form.scopes"
               multiple
               tag
               :options="scopeOptions"
               :disabled="saving"
-              placeholder="请选择权限作用域"
+              placeholder="请选择权限范围"
               data-apikey-scopes
             />
           </NFormItem>
@@ -1026,9 +1012,9 @@ onMounted(() => {
       :mask-closable="false"
     >
       <div v-if="createdKeyInfo" class="space-y-4">
-        <NAlert type="warning" title="请立即保存您的明文密钥">
+        <NAlert type="warning" title="请立即保存您的密钥">
           <div class="text-xs leading-relaxed">
-            出于安全考虑，系统仅存储密钥哈希，<strong>关闭此弹窗后将无法再次查看完整明文</strong>。
+            系统不会保存密钥明文，<strong>关闭此弹窗后将无法再次查看完整密钥</strong>，请现在复制并妥善保存。
           </div>
         </NAlert>
 
@@ -1059,7 +1045,7 @@ onMounted(() => {
 
       <template #footer>
         <NSpace justify="end">
-          <NButton type="primary" @click="plainKeyModalShow = false">我已妥善保存，关闭弹窗</NButton>
+          <NButton type="primary" @click="plainKeyModalShow = false">我已保存，关闭</NButton>
         </NSpace>
       </template>
     </NModal>

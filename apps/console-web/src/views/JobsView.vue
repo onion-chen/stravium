@@ -152,16 +152,16 @@ const createForm = reactive<{
 })
 
 const statusOptions = [
-  { label: '等待中 (pending)', value: 'pending' },
-  { label: '运行中 (running)', value: 'running' },
-  { label: '成功 (succeeded)', value: 'succeeded' },
-  { label: '失败 (failed)', value: 'failed' },
-  { label: '已取消 (canceled)', value: 'canceled' },
+  { label: '等待中', value: 'pending' },
+  { label: '运行中', value: 'running' },
+  { label: '成功', value: 'succeeded' },
+  { label: '失败', value: 'failed' },
+  { label: '已取消', value: 'canceled' },
 ]
 
 const queueOptions = [
-  { label: '轻量队列 (light)', value: 'light' },
-  { label: '重计算队列 (heavy)', value: 'heavy' },
+  { label: '轻量处理', value: 'light' },
+  { label: '后台处理', value: 'heavy' },
 ]
 
 const datasetMap = computed(() => {
@@ -280,9 +280,9 @@ const columns: DataTableColumns<GisJob> = [
       ),
   },
   {
-    title: '队列',
+    title: '处理类型',
     key: 'queue',
-    width: 72,
+    width: 92,
     render: (row) => h(StatusBadge, { kind: 'jobQueue', value: row.queue }),
   },
   {
@@ -306,7 +306,7 @@ const columns: DataTableColumns<GisJob> = [
       }),
   },
   {
-    title: '重试',
+    title: '重试次数',
     key: 'retryCount',
     width: 60,
     render: (row) => h('span', { class: 'font-mono-code text-xs text-slate-400' }, row.retryCount ?? 0),
@@ -571,13 +571,13 @@ async function handleCreateJob() {
       const parsed = JSON.parse(trimmed)
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         advancedOpen.value = true
-        message.warning('参数 JSON 必须为对象格式 {}')
+        message.warning('参数需为 JSON 对象，例如 {}')
         return
       }
       parsedParams = parsed as Record<string, unknown>
     } catch {
       advancedOpen.value = true
-      message.warning('参数 JSON 格式有误，请检查语法')
+      message.warning('参数不是有效的 JSON，请检查格式')
       return
     }
   }
@@ -600,14 +600,14 @@ async function handleCreateJob() {
 
 async function handleRetry(row: GisJob) {
   await retryJob(row.id)
-  message.success(`任务 #${row.id} 已重新入队`)
+  message.success(`任务 #${row.id} 已重新排队`)
   await fetchList()
 }
 
 function confirmCancel(row: GisJob) {
   dialog.warning({
     title: '确认取消任务',
-    content: `确定取消任务 #${row.id}（${jobTypeLabel(row.jobType)}）吗？运行中的任务将尝试中断。`,
+    content: `确定取消任务 #${row.id}（${jobTypeLabel(row.jobType)}）吗？运行中的任务会被中断。`,
     positiveText: '确认取消',
     negativeText: '返回',
     positiveButtonProps: { type: 'error' },
@@ -651,7 +651,7 @@ onMounted(async () => {
             </NTag>
           </div>
           <p class="m-0 mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-            查看处理进度和结果，失败或已取消的任务可以重试，等待中或运行中的任务可以取消。需要发起新任务时，推荐前往「数据工坊」选择工具并按步骤提交。
+            查看处理进度和结果。失败或已取消的任务可以重试，等待中或运行中的任务可以取消。需要新建任务时，建议前往「数据工坊」选择工具并按步骤提交。
           </p>
         </div>
 
@@ -667,7 +667,7 @@ onMounted(async () => {
             </NButton>
           </NSpace>
           <span class="font-mono-code text-[10px] tracking-wide text-slate-500">
-            推荐：数据工坊 · 6 大组 17 类工具 · 选工具 → 选输入 → 填参数并提交
+            常用入口：数据工坊 · 6 大组 17 类工具 · 选工具 → 选输入 → 填参数并提交
           </span>
         </div>
       </div>
@@ -698,7 +698,7 @@ onMounted(async () => {
           <NSelect
             v-model:value="query.queue"
             clearable
-            placeholder="筛选队列"
+            placeholder="筛选处理类型"
             :options="queueOptions"
             class="w-44"
             @update:value="handleFilterChange"
@@ -741,8 +741,8 @@ onMounted(async () => {
       >
         <template #empty>
           <EmptyState
-            text="暂无任务数据"
-            hint="可调整筛选条件，或点击右上角「新建任务」前往数据工坊发起处理"
+            text="暂无任务"
+            hint="可调整筛选条件，或点击右上角「新建任务」前往数据工坊提交处理"
           />
         </template>
       </NDataTable>
@@ -770,7 +770,7 @@ onMounted(async () => {
     >
       <NForm label-placement="top">
         <div class="mb-3 rounded-lg border border-cyan-500/15 bg-cyan-500/[0.05] px-3 py-2 text-[11px] leading-relaxed text-slate-400">
-          高级自定义入口：适合需要手写 JSON 参数等高级场景；常规新建任务推荐使用「数据工坊」，选工具、选输入、填参数并提交即可，无需手写 JSON。
+          仅适用于需要手动填写 JSON 参数的场景；日常任务请使用「数据工坊」，按步骤选择工具并提交。
         </div>
 
         <NFormItem label="目标数据集" required>
@@ -793,123 +793,95 @@ onMounted(async () => {
 
         <NAlert v-if="isExtrudeJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">矢量挤出白模（extrude_3dtiles）</span>：仅适用于 ready
-            状态的 vector 数据集；后端会自动创建派生「三维模型数据集」并生成 3D Tiles 白模。
+            <span class="font-medium">矢量挤出白模</span>：仅适用于就绪状态的矢量数据集，会生成派生的三维模型数据集和 3D Tiles 白模。
             <code class="font-mono-code">heightField</code> 必填，
             <code class="font-mono-code">baseHeightField</code> 可选；
             <code class="font-mono-code">heightScale</code> 默认 1.0、
             <code class="font-mono-code">defaultHeight</code> 默认 10.0、
-            <code class="font-mono-code">color</code> 默认 #E2E8F0。任务完成后到「三维模型数据集」查看并发布为
-            3D Tiles 图层，再在 2D/3D 浏览中切换 Cesium 预览。
+            <code class="font-mono-code">color</code> 默认 #E2E8F0。完成后到「三维模型」查看并发布为
+            3D Tiles 图层，在 Cesium 中预览。
           </div>
         </NAlert>
 
         <NAlert v-if="isImageryTilesJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">影像瓦片切片（build_imagery_tiles）</span>：仅适用于 ready
-            状态的 imagery 数据集；后端会自动创建派生栅格数据集并输出 Web Mercator XYZ 瓦片。
-            <code class="font-mono-code">minZoom</code> 0–22 默认 0，
-            <code class="font-mono-code">maxZoom</code> 0–22 默认 14 且不小于 minZoom；
-            <code class="font-mono-code">format</code> 可选 png / webp / jpg（默认 png），
-            <code class="font-mono-code">tileSize</code> 可选 256 / 512（默认 256），
-            <code class="font-mono-code">resampling</code> 可选 bilinear / nearest / cubic（默认 bilinear），
-            <code class="font-mono-code">outputName</code> 可选。完成后到「栅格数据集」查看并发布。
+            <span class="font-medium">影像瓦片切片</span>：仅适用于就绪状态的栅格数据集，会生成派生的栅格数据集和 Web Mercator XYZ 瓦片。
+            <code class="font-mono-code">minZoom</code> 0–22，默认 0；
+            <code class="font-mono-code">maxZoom</code> 0–22，默认 14，且不小于 minZoom；
+            <code class="font-mono-code">format</code> 可选 png / webp / jpg（默认 png）；
+            <code class="font-mono-code">tileSize</code> 可选 256 / 512（默认 256）；
+            <code class="font-mono-code">resampling</code> 可选 bilinear / nearest / cubic（默认 bilinear）；
+            <code class="font-mono-code">outputName</code> 可选。完成后到「栅格数据」查看并发布。
           </div>
         </NAlert>
 
         <NAlert v-if="isPackage3DTilesJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">打包 3D Tiles（package_3dtiles）</span>：适用于上传后的
-            model_3d 数据集——支持 3D Tiles ZIP 包（根目录含
-            <code class="font-mono-code">tileset.json</code>）或单
+            <span class="font-medium">打包 3D Tiles</span>：适用于已上传的三维模型数据集，支持根目录含
+            <code class="font-mono-code">tileset.json</code> 的 3D Tiles ZIP 包，或将单个
             <code class="font-mono-code">.glb</code> / <code class="font-mono-code">.gltf</code>
-            自动封装为 3D Tiles；控制面按 rawKey 后缀分流，
-            <code class="font-mono-code">.zip</code>、<code class="font-mono-code">.3ds</code>
-            等非单体模型后缀会进入本算子（上传成功时已自动投递，通常无需手动新建）。参数为
-            <code class="font-mono-code">{}</code>；Worker 校验并打包
-            <code class="font-mono-code">tileset.json</code> 与模型文件至
-            <code class="font-mono-code">gis-models</code>（<code class="font-mono-code">models/{datasetId}/</code>），
-            将 <code class="font-mono-code">tileCount</code> / <code class="font-mono-code">fileFormats</code> /
-            <code class="font-mono-code">geometricError</code> 等 3D Tiles 元数据写入数据集；完成后到「三维模型数据集」查看
-            「3D Tiles 元数据」并发布为 <code class="font-mono-code">3dtiles</code> 1.0 / 1.1 服务，在 Cesium 中预览。
-            <code class="font-mono-code">heavy</code> 队列；各后缀的 Worker 解析支持以 gis-processor 为准。
+            文件封装为 3D Tiles。上传成功时已自动提交该任务，通常无需手动创建；参数为
+            <code class="font-mono-code">{}</code>。完成后到「三维模型」查看 3D Tiles 元数据并发布 3D Tiles 服务，在 Cesium 中预览。
           </div>
         </NAlert>
 
         <NAlert v-if="isConvertModelJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">三维模型格式转换（convert_model_3d）</span>：仅适用于含 rawKey 的
-            model_3d 数据集；后端会自动创建派生三维模型数据集并转换格式。
+            <span class="font-medium">三维模型格式转换</span>：仅适用于含原始文件的三维模型数据集，会生成派生的三维模型数据集并转换格式。
             <code class="font-mono-code">targetFormat</code> 可选 glb / gltf / obj / 3dtiles；
             <code class="font-mono-code">upAxis</code> 可选 Y / Z，
             <code class="font-mono-code">scale</code> 默认 1.0，
             <code class="font-mono-code">draco</code> 默认 false，
-            <code class="font-mono-code">outputName</code> 可选。完成后到「三维模型数据集」查看：转换为 glb / gltf /
-            obj 时查看「单体模型元数据」并发布为 <code class="font-mono-code">three_model</code> 服务（Three.js
-            预览）；转换为 3dtiles 时查看「3D Tiles 元数据」并发布为 <code class="font-mono-code">3dtiles</code>
-            服务（Cesium 预览）。
+            <code class="font-mono-code">outputName</code> 可选。转换为 glb / gltf / obj 后到「三维模型」查看单体模型元数据，在 Three.js 中预览；转换为 3D Tiles 后查看 3D Tiles 元数据，在 Cesium 中预览。
           </div>
         </NAlert>
 
         <NAlert v-if="isReprojectJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">坐标系重投影（reproject）</span>：适用于 ready 状态的 vector 或 imagery
-            数据集；将源数据重投影到目标 EPSG 坐标系。
+            <span class="font-medium">坐标系重投影</span>：适用于就绪状态的矢量或栅格数据集，将源数据重投影到目标 EPSG 坐标系。
             <code class="font-mono-code">targetSrid</code> 须为 2000–100000 的整数（默认 4490，即 EPSG:4490），
             <code class="font-mono-code">outputName</code> 可选（默认「源名称（EPSG:{targetSrid}）」）。
-            后端会自动创建与源同类别的派生数据集（vector → vector，imagery → imagery）；任务完成后到对应类别数据集页（矢量数据集
-            或栅格数据集）查看并发布。<code class="font-mono-code">heavy</code> 队列。
+            任务会生成同类别派生数据集，完成后到对应数据集页查看并发布。
           </div>
         </NAlert>
 
         <NAlert v-if="isSimplifyJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">矢量抽稀简化（simplify）</span>：仅适用于 ready 状态的 vector 数据集；按容差抽稀几何节点。
-            <code class="font-mono-code">tolerance</code> 必须大于 0（默认 0.0001，步进 0.0001），
-            <code class="font-mono-code">preserveTopology</code> 为布尔开关（默认 true，保留拓扑），
+            <span class="font-medium">矢量抽稀简化</span>：仅适用于就绪状态的矢量数据集，按容差抽稀几何节点。
+            <code class="font-mono-code">tolerance</code> 须大于 0（默认 0.0001，步进 0.0001），
+            <code class="font-mono-code">preserveTopology</code> 为布尔值（默认 true，保留拓扑），
             <code class="font-mono-code">outputName</code> 可选（默认「源名称（抽稀）」）。
-            后端会自动创建派生矢量数据集；任务完成后到「矢量数据集」查看并发布。<code class="font-mono-code">heavy</code> 队列。
+            任务会生成派生矢量数据集，完成后到「矢量数据」查看并发布。
           </div>
         </NAlert>
 
         <NAlert v-if="isContourJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">DEM 等高线提取（contour）</span>：仅适用于 ready 状态的 terrain 数据集；按等高距从 DEM 提取等高线。
-            <code class="font-mono-code">interval</code> 必须大于 0（单位米，默认 50.0，步进 5），
+            <span class="font-medium">DEM 等高线提取</span>：仅适用于就绪状态的地形数据集，按等高距从 DEM 提取等高线。
+            <code class="font-mono-code">interval</code> 须大于 0（单位米，默认 50.0，步进 5），
             <code class="font-mono-code">elevationField</code> 须匹配
             <code class="font-mono-code">/^[A-Za-z_][A-Za-z0-9_]{0,63}$/</code>（默认 elevation），
             <code class="font-mono-code">outputName</code> 可选（默认「源名称（等高线）」）。
-            后端会从 terrain 数据集派生矢量（vector）数据集；任务完成后到「矢量数据集」查看并发布。<code class="font-mono-code">heavy</code> 队列。
+            任务会生成派生矢量数据集，完成后到「矢量数据」查看并发布。
           </div>
         </NAlert>
 
         <NAlert v-if="isIngestThreeModelJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">Three.js 模型入库（ingest_three_model）</span>：适用于上传后的
-            model_3d 单体模型数据集（控制面按 rawKey 后缀自动分流：<code class="font-mono-code">.glb</code> /
-            <code class="font-mono-code">.gltf</code> / <code class="font-mono-code">.obj</code> /
-            <code class="font-mono-code">.fbx</code> / <code class="font-mono-code">.stl</code> /
-            <code class="font-mono-code">.ply</code> → <code class="font-mono-code">ingest_three_model</code>；
-            其余后缀如 <code class="font-mono-code">.zip</code> / <code class="font-mono-code">.3ds</code> →
-            <code class="font-mono-code">package_3dtiles</code>；上传成功时已自动投递对应任务，通常无需手动新建）。参数为
-            <code class="font-mono-code">{}</code>；Worker 会安全解析 GLB / GLTF / OBJ / FBX / STL / PLY / ZIP，
-            提取包围盒、网格数、顶点数、三角面数与动画列表写入数据集元数据，并将单体模型产物上传到
-            <code class="font-mono-code">gis-models</code>（<code class="font-mono-code">three/{datasetId}/</code>）；
-            完成后到「三维模型数据集」查看「单体模型元数据」并发布为 <code class="font-mono-code">three_model</code> 1.0
-            服务，在 Three.js 预览工作台体验交互与动画。<code class="font-mono-code">heavy</code>
-            队列；真实入库依赖 gis-processor v1.7。
+            <span class="font-medium">Three.js 模型入库</span>：适用于已上传的三维单体模型数据集，支持
+            <code class="font-mono-code">.glb</code> / <code class="font-mono-code">.gltf</code> /
+            <code class="font-mono-code">.obj</code> / <code class="font-mono-code">.fbx</code> /
+            <code class="font-mono-code">.stl</code> / <code class="font-mono-code">.ply</code> 等格式。上传成功时已自动提交，通常无需手动创建；参数为
+            <code class="font-mono-code">{}</code>。完成后到「三维模型」查看单体模型元数据，在 Three.js 中预览模型与动画。
           </div>
         </NAlert>
 
         <NAlert v-if="isIngestGravityFieldJobType" type="warning" class="mb-4" :show-icon="true">
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">重力数据入库（ingest_gravity_field）</span>：仅适用于上传后的
-            gravity_field 数据集（上传成功时已自动投递同类型入库任务）。参数为
-            <code class="font-mono-code">{}</code>；Worker 解析 NetCDF / GeoTIFF / 球谐系数 / CSV / JSON / ZIP，
-            按历元生成 <code class="font-mono-code">frames/{index:04d}.f32</code>（小端 Float32，北到南行优先）与
-            <code class="font-mono-code">manifest.json</code>（含物理量、单位、网格、值域、时变与历元信息）；
-            完成后到「重力数据集」查看「重力数据元数据」，并发布为 <code class="font-mono-code">gravity_field</code> 1.0 服务，
-            在 Cesium 中查看色带、3D 起伏、点查与时间轴。<code class="font-mono-code">heavy</code> 队列；真实入库依赖 gis-processor v1.7。
+            <span class="font-medium">重力数据入库</span>：仅适用于已上传的重力数据集，上传成功时已自动提交同类型任务。参数为
+            <code class="font-mono-code">{}</code>；支持 NetCDF / GeoTIFF / 球谐系数 / CSV / JSON / ZIP，
+            按历元生成数据文件与元数据。完成后到「重力数据」查看元数据并发布为重力数据服务，
+            在 Cesium 中查看色带、3D 起伏、点查与时间轴。
           </div>
         </NAlert>
 
@@ -921,19 +893,14 @@ onMounted(async () => {
           data-geology-model-hint
         >
           <div class="text-xs leading-relaxed">
-            <span class="font-medium">钻孔地质建模（build_geology_model）</span>：仅适用于含
-            <code class="font-mono-code">rawKey</code> 的 <code class="font-mono-code">geology</code>
-            数据集（不要求 ready）；直接对源数据集建模，不创建派生数据集。
-            参数：<code class="font-mono-code">srid</code> 必填整数（2000–100000，需显式指定，模板默认 4490），
+            <span class="font-medium">钻孔地质建模</span>：仅适用于含原始文件的地质数据集，直接对源数据集建模，不创建派生数据集。
+            参数：<code class="font-mono-code">srid</code> 必填整数（2000–100000，模板默认 4490），
             <code class="font-mono-code">interpolation</code> 可选 kriging / rbf / idw（默认 kriging），
             <code class="font-mono-code">gridSize</code> 可选 10–500 的整数（默认 100），
             <code class="font-mono-code">bufferRatio</code> 可选 0–1 的数值（默认 0.1），
-            <code class="font-mono-code">schemeId</code> 可选正整数（绑定配色方案，缺省使用默认方案）。
-            提交后数据集状态置为 <code class="font-mono-code">processing</code>；任务完成后产物写入
-            <code class="font-mono-code">geology/{datasetId}</code>（manifest.json / boreholes.json /
-            model.glb / strata/*.glb / surfaces.bin），并将数据集标记为
-            <code class="font-mono-code">ready</code>，可在「地质模型数据集」查看「地质模型元数据」。
-            属于 <code class="font-mono-code">heavy</code> 队列；推荐在「数据集管理 → 地质模型」的「地质建模」页签完成上传、质检与建模。
+            <code class="font-mono-code">schemeId</code> 可选正整数（绑定配色方案，默认使用默认方案）。
+            提交后数据集状态变为处理中，完成后变为就绪，可在「地质模型」查看元数据。
+            推荐在「数据集管理 → 地质模型」的「地质建模」页签完成上传、质检与建模。
             <div class="mt-1.5">
               <NButton
                 size="tiny"
@@ -950,11 +917,11 @@ onMounted(async () => {
 
         <NAlert type="info" class="mb-4" :show-icon="true">
           <div class="text-xs">
-            当前任务默认路由至
+            当前任务会在
             <NTag size="tiny" :type="expectedQueue === 'light' ? 'info' : 'warning'" :bordered="false">
-              {{ expectedQueue }}
+              {{ expectedQueue === 'light' ? '轻量处理' : '后台处理' }}
             </NTag>
-            队列（<code>probe</code> → <code>light</code>，其余计算/入库/打包/建模任务 → <code>heavy</code>）。
+            中执行。
           </div>
         </NAlert>
 
@@ -971,7 +938,7 @@ onMounted(async () => {
           >
             <NIcon class="text-slate-400"><OptionsOutline /></NIcon>
             <span class="font-medium text-slate-200">高级选项</span>
-            <span class="ml-1 hidden text-[11px] text-slate-500 sm:inline">任务参数 params（JSON），已按任务类型预填默认模板</span>
+            <span class="ml-1 hidden text-[11px] text-slate-500 sm:inline">任务参数（JSON），已按任务类型预填默认模板</span>
             <NIcon class="ml-auto shrink-0 text-slate-500 transition-transform" :class="{ 'rotate-180': advancedOpen }">
               <ChevronDownOutline />
             </NIcon>
@@ -985,7 +952,7 @@ onMounted(async () => {
               class="studio-advanced-panel mt-2"
               data-advanced-panel
             >
-              <NFormItem label="任务参数 params（JSON 对象）">
+              <NFormItem label="任务参数（JSON 对象）">
                 <NInput
                   v-model:value="createForm.paramsText"
                   type="textarea"
@@ -995,12 +962,11 @@ onMounted(async () => {
                 />
               </NFormItem>
               <div class="studio-hint pb-1">
-                已按「数据集 + 任务类型」填入默认模板，无需修改可直接提交；如需自定义请保持合法 JSON
-                对象格式，留空等同于 <code class="font-mono-code">{}</code>。
+                已按「数据集 + 任务类型」填入默认模板，可直接提交；如需自定义，请保持 JSON 对象格式，留空等同于 <code class="font-mono-code">{}</code>。
               </div>
             </div>
             <div v-else key="jobs-adv-closed" class="studio-hint mt-1">
-              已按当前任务类型填入默认参数模板，可直接提交；展开「高级选项」可查看或编辑 JSON。
+              已按当前任务类型填入默认参数，可直接提交；展开「高级选项」可查看或编辑 JSON。
             </div>
           </Transition>
         </div>
@@ -1066,31 +1032,31 @@ onMounted(async () => {
             <NDescriptionsItem label="类型">
               <span>{{ jobTypeLabel(activeJob.jobType) }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="队列">
+            <NDescriptionsItem label="处理类型">
               <StatusBadge kind="jobQueue" :value="activeJob.queue" />
             </NDescriptionsItem>
             <NDescriptionsItem label="状态">
               <StatusBadge kind="jobStatus" :value="activeJob.status" />
             </NDescriptionsItem>
-            <NDescriptionsItem label="workerId">
+            <NDescriptionsItem label="执行节点">
               <span class="font-mono-code text-xs">{{ activeJob.workerId || '-' }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="leaseUntil">
+            <NDescriptionsItem label="占用有效期至">
               <span class="font-mono-code text-xs">{{ formatDateTime(activeJob.leaseUntil) }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="retryCount">
+            <NDescriptionsItem label="重试次数">
               {{ activeJob.retryCount ?? 0 }}
             </NDescriptionsItem>
-            <NDescriptionsItem label="traceId">
+            <NDescriptionsItem label="排查编号">
               <span class="font-mono-code text-xs break-all">{{ activeJob.traceId || '-' }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="幂等键 idempotencyKey">
+            <NDescriptionsItem label="请求编号">
               <span class="font-mono-code text-xs break-all">{{ activeJob.idempotencyKey || '-' }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="开始执行 startedAt">
+            <NDescriptionsItem label="开始时间">
               <span class="font-mono-code text-xs">{{ formatDateTime(activeJob.startedAt) }}</span>
             </NDescriptionsItem>
-            <NDescriptionsItem label="完成时间 finishedAt">
+            <NDescriptionsItem label="完成时间">
               <span class="font-mono-code text-xs">{{ formatDateTime(activeJob.finishedAt) }}</span>
             </NDescriptionsItem>
             <NDescriptionsItem label="创建时间">
@@ -1101,7 +1067,7 @@ onMounted(async () => {
             </NDescriptionsItem>
           </NDescriptions>
 
-          <JsonViewer title="任务参数 paramsJson" :value="activeJob.paramsJson" max-height="240px" />
+          <JsonViewer title="任务参数" :value="activeJob.paramsJson" max-height="240px" />
         </div>
       </NDrawerContent>
     </NDrawer>

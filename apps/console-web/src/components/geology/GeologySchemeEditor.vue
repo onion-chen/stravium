@@ -221,19 +221,19 @@ function validateAll(): ValidationResult {
       map.match = '至少填写地层编码、岩性编码或匹配关键词之一'
     }
     if (!FILL_MODES.includes(rule.fillMode)) {
-      map.fillMode = '填充模式无效，请选择纯色 / 成品贴图 / 底色+花纹'
+      map.fillMode = '请选择填充模式：纯色、成品贴图或底色+花纹'
     }
     if (!isValidHexColor(rule.color)) {
-      map.color = '颜色必填，须为 #RGB 或 #RRGGBB 格式的十六进制色值（如 #C8A97E）'
+      map.color = '请填写颜色，格式如 #C8A97E（#RGB 或 #RRGGBB）'
     }
     if (
       rule.textureId !== null &&
       (typeof rule.textureId !== 'number' || !Number.isFinite(rule.textureId) || rule.textureId <= 0)
     ) {
-      map.textureId = '贴图 ID 无效，请重新选择贴图或清空'
+      map.textureId = '所选贴图无效，请重新选择或清空'
     }
     if (rule.uvScale === null || !Number.isFinite(rule.uvScale) || rule.uvScale <= 0) {
-      map.uvScale = 'UV 缩放须为大于 0 的数值'
+      map.uvScale = 'UV 缩放须大于 0'
     }
     if (
       rule.opacity === null ||
@@ -263,7 +263,7 @@ function validateAll(): ValidationResult {
 function applyValidation(result: ValidationResult) {
   errors.value = result.errors
   ruleErrors.value = result.ruleErrors
-  validationSummary.value = result.count > 0 ? `请修正 ${result.count} 项校验问题后再保存。` : ''
+  validationSummary.value = result.count > 0 ? `请先修正 ${result.count} 项问题再保存。` : ''
 }
 
 /** 首次提交后实时校验：用户修正字段时错误提示即时消失。 */
@@ -388,8 +388,8 @@ function draftSubtitle(rule: RuleDraft): string {
   if (rule.fillMode !== 'solid') {
     const texture = textureFor(rule)
     if (texture) parts.push(`贴图 ${texture.name}`)
-    else if (rule.textureId !== null) parts.push(`贴图 #${rule.textureId} 不可用`)
-    else parts.push('未配置贴图 · 回退纯色')
+    else if (rule.textureId !== null) parts.push('所选贴图不可用')
+    else parts.push('未选择贴图 · 使用纯色')
   }
   return parts.join(' · ')
 }
@@ -414,7 +414,7 @@ function textureOptionsFor(fillMode: GeologyFillMode, currentId: number | null) 
     !options.some((option) => option.value === currentId)
   ) {
     options.push({
-      label: `#${currentId} · 贴图不存在或不可访问（请重新选择）`,
+      label: '当前贴图不存在或无权访问，请重新选择',
       value: currentId,
     })
   }
@@ -440,27 +440,27 @@ function textureHint(rule: RuleDraft): TextureHint {
   }
   if (rule.textureId === null) {
     return {
-      text: '未选择贴图：保存后渲染会自动回退为规则底色，不会报错。',
+      text: '未选择贴图：保存后会使用规则底色显示。',
       tone: 'warn',
     }
   }
   const texture = texturesById.value.get(rule.textureId)
   if (!texture) {
     return {
-      text: `贴图 #${rule.textureId} 不存在或不可访问，保存可能失败；请重新选择。`,
+      text: '所选贴图不存在或无权访问，请重新选择。',
       tone: 'error',
     }
   }
   if (!textureHasVisual(texture)) {
     return {
-      text: '所选贴图无可用文件 / SVG 花纹，渲染时会回退为规则底色。',
+      text: '所选贴图没有可用图片或 SVG 花纹，显示时会使用规则底色。',
       tone: 'warn',
     }
   }
   const recommended = recommendedTextureType(rule.fillMode)
   if (recommended && texture.textureType !== recommended) {
     return {
-      text: `当前为${textureTypeLabel(texture.textureType)}，与「${fillModeLabel(rule.fillMode)}」推荐的${textureTypeLabel(recommended)}不一致；仍可使用，请确认效果。`,
+      text: `当前贴图类型为${textureTypeLabel(texture.textureType)}，与「${fillModeLabel(rule.fillMode)}」推荐的${textureTypeLabel(recommended)}不一致；仍可使用，请确认效果。`,
       tone: 'warn',
     }
   }
@@ -525,7 +525,7 @@ function close() {
   modalShow.value = false
 }
 
-const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
+const modeLabel = computed(() => (isEdit.value ? '编辑' : '创建'))
 </script>
 
 <template>
@@ -544,7 +544,7 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
       <div class="editor-head">
         <div class="editor-head__eyebrow">
           <NIcon size="14"><LayersOutline /></NIcon>
-          <span>SCHEME EDITOR</span>
+          <span>配色方案</span>
           <span class="editor-head__sep">/</span>
           <span>{{ modeLabel }}</span>
           <span v-if="isEdit && scheme" class="editor-head__id">#{{ scheme.id }}</span>
@@ -553,8 +553,8 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
         <div class="editor-head__sub">
           {{
             isEdit
-              ? '调整名称、说明、默认状态与匹配规则；保存后立即生效，并保留当前所在页签。'
-              : '填写名称并添加匹配规则；至少填写一种匹配条件，颜色必填。创建后可随时编辑或复制派生。'
+              ? '可调整名称、说明、默认状态和匹配规则；保存后立即生效，并保留当前所在页签。'
+              : '填写名称并添加匹配规则；每条规则至少填写一种匹配条件，颜色必填。创建后可随时编辑或复制后修改。'
           }}
         </div>
       </div>
@@ -597,7 +597,7 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
           <div class="editor-section__head">
             <div class="editor-section__title">基础信息</div>
             <div class="editor-section__hint">
-              名称必填（不超过 128 字符），说明不超过 1000 字符；默认方案将作为新建地质图层的首选配色。
+              名称必填，最多 128 个字符；说明最多 1000 个字符。默认方案会作为新建地质图层的首选配色。
             </div>
           </div>
 
@@ -650,11 +650,11 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
                   aria-label="设为默认方案"
                 />
                 <span class="default-switch-row__text">
-                  {{ isDefault ? '保存后成为租户默认配色方案' : '不设为默认，仅保存为普通配色方案' }}
+                  {{ isDefault ? '保存后设为默认配色方案' : '不设为默认，仅保存为普通配色方案' }}
                 </span>
               </div>
               <div class="field-hint">
-                同一租户仅保留一个默认方案；开启后，其他方案的默认标记会被自动取消。
+                所有方案中只能有一个默认方案；开启后，其他方案的默认标记会自动取消。
               </div>
             </div>
           </div>
@@ -703,8 +703,8 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
                 <span class="editor-rules-head__unit">条</span>
               </div>
               <div class="editor-section__hint">
-                匹配优先级：地层编码 stratumCode → 岩性编码 lithologyCode → 关键词 matchKeywords →
-                兜底纯色；同一优先级按规则顺序取第一条命中。每条规则至少填写一种匹配条件，颜色必填。
+                匹配顺序：地层编码 → 岩性编码 → 关键词 → 默认纯色；同一优先级按规则顺序取第一条命中。
+                每条规则至少填写一种匹配条件，颜色必填。
               </div>
             </div>
             <NButton
@@ -726,7 +726,7 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
             </div>
             <div class="rules-empty__title">尚未添加匹配规则</div>
             <div class="rules-empty__text">
-              没有规则时，该方案不会命中任何地层，渲染将回退到兜底调色板；建议至少添加一条规则。也可以在保存后再补充。
+              没有规则时，该方案不会匹配任何地层，会使用系统默认配色；可以现在添加一条规则，也可以保存后再补充。
             </div>
             <NButton
               size="small"
@@ -953,7 +953,7 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
                 <div class="rule-field f-color">
                   <label class="rule-label">
                     颜色 <span class="req">*</span>
-                    <span class="opt">底色 / 兜底色</span>
+                    <span class="opt">底色 / 默认色</span>
                   </label>
                   <div class="color-field">
                     <div class="color-picker-wrap">
@@ -1082,7 +1082,7 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
           <div class="editor-section__head">
             <div class="editor-section__title">规则色块预览</div>
             <div class="editor-section__hint">
-              实时预览当前草稿：纯色 / 成品贴图 / 底色+花纹；贴图缺失、无可用素材或加载失败时显示「!」并回退为规则底色。
+              预览当前编辑的规则：纯色、成品贴图或底色+花纹。贴图缺失、没有可用素材或加载失败时会显示「!」，并改用规则底色。
             </div>
           </div>
           <div class="editor-preview-card">
@@ -1099,7 +1099,7 @@ const modeLabel = computed(() => (isEdit.value ? 'EDIT' : 'NEW'))
         <div class="editor-footer__hint">
           {{ rules.length }} 条规则{{ isDefault ? ' · 保存后设为默认方案' : '' }}
           <span class="editor-footer__dot">·</span>
-          匹配优先级：地层 → 岩性 → 关键词
+          匹配顺序：地层 → 岩性 → 关键词
         </div>
         <div class="editor-footer__actions">
           <NButton

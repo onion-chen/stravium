@@ -96,8 +96,8 @@ const config = computed<{
       return { label: String(val), type: 'default' }
 
     case 'jobQueue':
-      if (val === 'light') return { label: 'light', type: 'info' }
-      if (val === 'heavy') return { label: 'heavy', type: 'warning' }
+      if (val === 'light') return { label: '轻量处理', type: 'info' }
+      if (val === 'heavy') return { label: '后台处理', type: 'warning' }
       return { label: String(val), type: 'default' }
 
     case 'visibility':

@@ -59,7 +59,7 @@ function loadImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement>
     }
     image.onerror = () => {
       cleanup()
-      reject(new Error('贴图图片解码失败'))
+      reject(new Error('贴图图片无法解析，请更换图片后重试'))
     }
     signal?.addEventListener('abort', onAbort, { once: true })
     image.src = url
@@ -70,7 +70,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || ''))
-    reader.onerror = () => reject(new Error('贴图文件读取失败'))
+    reader.onerror = () => reject(new Error('贴图文件读取失败，请重试'))
     reader.readAsDataURL(blob)
   })
 }
@@ -86,7 +86,7 @@ function absoluteTextureUrl(texture: GeologyTexture): string {
 /** 下载并校验贴图文件，返回同源 data URL（避免 CORS / taint / 加载失败无感知）。 */
 async function fetchTextureDataUrl(texture: GeologyTexture, signal?: AbortSignal): Promise<string> {
   const url = absoluteTextureUrl(texture)
-  if (!url) throw new Error('贴图文件缺失')
+  if (!url) throw new Error('贴图文件缺失，请重新上传贴图')
   const response = await layerFetch(url, {
     signal,
     cache: 'no-store',
@@ -94,7 +94,7 @@ async function fetchTextureDataUrl(texture: GeologyTexture, signal?: AbortSignal
   })
   if (!response.ok) throw new Error(`贴图文件加载失败（HTTP ${response.status}）`)
   const blob = await response.blob()
-  if (!blob.size) throw new Error('贴图文件为空')
+  if (!blob.size) throw new Error('贴图文件为空，请重新选择文件')
   const dataUrl = await blobToDataUrl(blob)
   // 预解码，确保后续 WebGL 上传 / canvas 合成不会因坏图失败
   await loadImage(dataUrl, signal)
@@ -127,7 +127,7 @@ async function buildPreparedTexture(
     }
     return fetchTextureDataUrl(texture, signal)
   }
-  if (fillMode !== 'tinted_texture') throw new Error('纯色模式无需贴图')
+  if (fillMode !== 'tinted_texture') throw new Error('当前为纯色模式，无需加载贴图')
 
   // tinted_texture：底色 + 花纹蒙版
   if (texture.svgPattern && !texture.previewUrl && !texture.objectKey) {
@@ -141,7 +141,7 @@ async function buildPreparedTexture(
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('无法创建贴图合成画布')
+  if (!context) throw new Error('无法处理贴图，请刷新页面后重试')
   context.fillStyle = normalizeHexColor(baseColor, '#C8A97E')
   context.fillRect(0, 0, width, height)
 
@@ -189,7 +189,7 @@ export async function prepareGeologyTextureUrl(
   baseColor: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (fillMode === 'solid') throw new Error('纯色模式无需贴图')
+  if (fillMode === 'solid') throw new Error('当前为纯色模式，无需加载贴图')
   const color = normalizeHexColor(baseColor, '#C8A97E')
   const key = cacheKey(texture, fillMode, color)
   let task = textureCache.get(key)

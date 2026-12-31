@@ -48,7 +48,7 @@ function fmtCount(value: unknown): string {
         <div class="min-w-0">
           <h3 class="geo-strata__title">地层摘要</h3>
           <p class="geo-strata__sub">
-            共 {{ total }} 个地层 · 来自质检结果 <code class="geo-strata__code">strataSummary</code>
+            共 {{ total }} 个地层 · 来自质检结果
           </p>
         </div>
       </div>
@@ -58,7 +58,7 @@ function fmtCount(value: unknown): string {
     <div v-if="rows.length === 0" class="geo-strata__empty" data-stratum-summary-empty>
       <EmptyState
         text="暂无地层摘要数据"
-        hint="质检响应未返回 strataSummary；可重新质检，或检查钻孔分层表是否包含有效地层记录。"
+        hint="这次质检结果里没有地层摘要。可以重新质检，或检查钻孔分层表里是否有有效地层记录。"
       />
     </div>
 
@@ -75,35 +75,27 @@ function fmtCount(value: unknown): string {
           <tr>
             <th scope="col" class="is-sticky">
               <span class="geo-th__label">地层代号</span>
-              <span class="geo-th__code">stratumCode</span>
             </th>
             <th scope="col">
               <span class="geo-th__label">地层名称</span>
-              <span class="geo-th__code">stratumName</span>
             </th>
             <th scope="col">
-              <span class="geo-th__label">岩性代码</span>
-              <span class="geo-th__code">lithologyCode</span>
+              <span class="geo-th__label">岩性编码</span>
             </th>
             <th scope="col" class="is-num">
               <span class="geo-th__label">出现次数</span>
-              <span class="geo-th__code">occurrenceCount</span>
             </th>
             <th scope="col" class="is-num">
               <span class="geo-th__label">涉及钻孔</span>
-              <span class="geo-th__code">boreholeCount</span>
             </th>
             <th scope="col" class="is-num">
               <span class="geo-th__label">平均厚度 (m)</span>
-              <span class="geo-th__code">avgThickness</span>
             </th>
             <th scope="col" class="is-num">
               <span class="geo-th__label">最小顶深 (m)</span>
-              <span class="geo-th__code">minTopDepth</span>
             </th>
             <th scope="col" class="is-num">
               <span class="geo-th__label">最大底深 (m)</span>
-              <span class="geo-th__code">maxBottomDepth</span>
             </th>
           </tr>
         </thead>

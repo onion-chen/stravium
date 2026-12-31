@@ -71,9 +71,9 @@ function buildRuleDisplay(rule: GeologyRule): RuleDisplay {
   if (rule.fillMode === 'solid') {
     textureText = '纯色模式不使用贴图'
   } else if (rule.textureId === null) {
-    textureText = '未配置（回退纯色）'
+    textureText = '未选择（使用纯色）'
   } else if (!texture) {
-    textureText = `#${rule.textureId} 不存在或无权访问`
+    textureText = '贴图不存在或无权访问'
   } else {
     textureText = `${texture.name} · ${texture.code}`
   }
@@ -126,9 +126,9 @@ function close() {
         <div class="viewer-head">
           <div class="viewer-eyebrow">
             <span class="viewer-eyebrow__dot" aria-hidden="true" />
-            <span>SCHEME · #{{ scheme.id }}</span>
+            <span>配色方案 · #{{ scheme.id }}</span>
             <span class="viewer-eyebrow__sep">/</span>
-            <span>{{ scheme.isBuiltin ? 'BUILTIN' : 'CUSTOM' }}</span>
+            <span>{{ scheme.isBuiltin ? '内置' : '自定义' }}</span>
           </div>
           <h3 class="viewer-name" data-scheme-viewer-name>{{ scheme.name }}</h3>
           <div class="viewer-tags">
@@ -163,10 +163,10 @@ function close() {
               <InformationCircleOutline v-else />
             </NIcon>
             <span v-if="scheme.isBuiltin">
-              系统内置方案只读：可查看或复制派生，禁止直接修改 / 删除；复制派生出的自定义方案可自由编辑。
+              系统内置方案只读：可以查看或复制后修改，不能直接修改或删除；复制出的自定义方案可以自由编辑。
             </span>
             <span v-else>
-              自定义方案：可在方案列表中编辑、复制派生、设为默认或删除；此视图仅展示当前已保存的配置。
+              自定义方案：可在方案列表中编辑、复制后修改、设为默认或删除；这里只显示已保存的配置。
             </span>
           </div>
         </div>
@@ -184,11 +184,11 @@ function close() {
         <div class="viewer-section">
           <div class="viewer-section__head">
             <span class="viewer-section__title">匹配规则（{{ scheme.rules.length }}）</span>
-            <span class="viewer-section__sub">优先级：地层编码 → 岩性编码 → 关键词 → 兜底纯色</span>
+            <span class="viewer-section__sub">匹配顺序：地层编码 → 岩性编码 → 关键词 → 默认纯色</span>
           </div>
 
           <div v-if="scheme.rules.length === 0" class="viewer-rules-empty" data-viewer-rules-empty>
-            该方案尚未配置规则，渲染时将使用兜底调色板。
+            该方案还没有规则，显示时会使用系统默认配色。
           </div>
           <ol v-else class="viewer-rules">
             <li
@@ -222,7 +222,7 @@ function close() {
                     type="warning"
                     :bordered="false"
                   >
-                    缺贴图 · 回退纯色
+                    缺少贴图 · 使用纯色
                   </NTag>
                   <NTag
                     v-if="displayFor(index).mismatch"
@@ -257,7 +257,7 @@ function close() {
                     class="match-chip is-empty"
                   >
                     <span class="match-chip__k">匹配</span>
-                    <span class="match-chip__v">兜底规则（未设置条件）</span>
+                    <span class="match-chip__v">默认规则（未设置条件）</span>
                   </span>
                 </div>
 

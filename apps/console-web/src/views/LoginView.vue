@@ -117,7 +117,7 @@ const assetLegend: AssetLegendItem[] = [
 
 const rules: FormRules = {
   username: [{ required: true, message: '请输入用户名', trigger: ['blur', 'input'] }],
-  password: [{ required: true, message: '请输入口令', trigger: ['blur', 'input'] }],
+  password: [{ required: true, message: '请输入密码', trigger: ['blur', 'input'] }],
 }
 
 const activeAsset = computed<GeoAssetLayer>(
@@ -202,7 +202,7 @@ function startCooldown(seconds = 60) {
 }
 
 function withTrace(message: string, traceId?: string): string {
-  return traceId ? `${message}（traceId: ${traceId}）` : message
+  return traceId ? `${message}（排查编号：${traceId}）` : message
 }
 
 function parseWaitSeconds(message?: string): number {
@@ -271,7 +271,7 @@ async function handleSubmit() {
         errorText.value = withTrace(err.message, err.traceId)
       }
     } else {
-      errorText.value = '登录请求失败，请检查后端服务状态'
+      errorText.value = '登录失败，请确认服务正常后重试'
     }
   } finally {
     verifying.value = false
@@ -405,7 +405,7 @@ onBeforeUnmount(() => {
             "
           >
             <span class="sonar-dot" style="width: 5px; height: 5px" aria-hidden="true" />
-            <span>地理信息管理与服务发布平台</span>
+            <span>空间数据管理与服务发布平台</span>
           </div>
 
           <h1
@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
             style="--stagger-index: 2"
             :class="isLight ? 'text-slate-600' : 'text-slate-300/85'"
           >
-            覆盖矢量数据、栅格数据、地形数据、三维模型、重力数据与地质模型，提供从数据入库、加工处理、样式配置到多引擎预览的一站式控制台。
+            管理矢量、栅格、地形、三维模型、重力与地质数据，支持数据入库、加工处理、样式配置和地图预览。
           </p>
 
           <!-- 制图图例面板：悬停联动背景地理要素 -->
@@ -712,7 +712,7 @@ onBeforeUnmount(() => {
                   v-model:value="formModel.password"
                   type="password"
                   show-password-on="click"
-                  placeholder="请输入口令"
+                  placeholder="请输入密码"
                   autocomplete="current-password"
                   :disabled="isCoolingDown"
                 >

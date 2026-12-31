@@ -1199,11 +1199,11 @@ function copyFeatureTable(entry: FeatureInfoEntry) {
 }
 
 function copyRequestUrl(entry: FeatureInfoEntry) {
-  void copyText(entry.requestLabel, '已复制请求 URL')
+  void copyText(entry.requestLabel, '已复制请求地址')
 }
 
 function copyRawResponse(entry: FeatureInfoEntry) {
-  void copyText(entry.rawContent || entry.content, entry.isError ? '已复制原始错误响应' : '已复制原始 JSON')
+  void copyText(entry.rawContent || entry.content, entry.isError ? '已复制错误详情' : '已复制完整数据')
 }
 
 function createMapInstance() {
@@ -1555,7 +1555,7 @@ defineExpose({
           未命中可查询图层。
         </div>
         <div v-else-if="activeFeatureEntries.length === 0" class="gis-empty-message text-sm text-slate-300">
-          当前位置无要素数据
+          当前位置没有要素数据
         </div>
         <div v-else class="space-y-3">
           <div v-if="hasEmptyColumns && !featureInfoLoading" class="gis-feature-toolbar flex items-center justify-end">
@@ -1674,18 +1674,18 @@ defineExpose({
                 @click="entry.debugOpen = !entry.debugOpen"
               >
                 <span class="gis-debug-caret">{{ entry.debugOpen ? '▾' : '▸' }}</span>
-                查看调试详情
+                查看请求地址与完整数据
               </button>
               <div v-if="entry.debugOpen" class="gis-feature-debug-body">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[10px] font-mono-code text-slate-500">请求 URL</span>
-                  <button type="button" class="gis-copy-btn" @click="copyRequestUrl(entry)">复制 URL</button>
+                  <span class="text-[10px] font-mono-code text-slate-500">请求地址</span>
+                  <button type="button" class="gis-copy-btn" @click="copyRequestUrl(entry)">复制地址</button>
                 </div>
                 <div class="gis-debug-url mt-1 text-[10px] font-mono-code">{{ entry.requestLabel }}</div>
                 <div class="mt-2 flex items-center justify-between gap-2">
-                  <span class="text-[10px] font-mono-code text-slate-500">{{ entry.isError ? '原始错误响应' : '原始 JSON' }}</span>
+                  <span class="text-[10px] font-mono-code text-slate-500">{{ entry.isError ? '错误详情' : '完整数据' }}</span>
                   <button type="button" class="gis-copy-btn" @click="copyRawResponse(entry)">
-                    {{ entry.isError ? '复制原始响应' : '复制原始 JSON' }}
+                    {{ entry.isError ? '复制错误详情' : '复制完整数据' }}
                   </button>
                 </div>
                 <pre class="gis-debug-raw mt-1 mb-0 text-[10px] font-mono-code whitespace-pre-wrap break-all">{{ entry.rawContent || entry.content }}</pre>
