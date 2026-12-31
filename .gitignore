@@ -1,0 +1,46 @@
+# 环境与密钥（严禁提交）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 通用日志与临时文件
+logs/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+
+# Java / Maven
+target/
+
+# Node / 前端构建
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Python / uv / 测试缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# 本机运行数据与工作目录
+data/
+work/
+**/work/
+**/data/
+!**/src/**
