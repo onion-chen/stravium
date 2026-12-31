@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title desc">
+  <title id="title">GIS Console Mark (Light)</title>
+  <desc id="desc">High-contrast Spatial Prism hexagonal logo mark designed for light UI and print backgrounds.</desc>
+  <defs>
+    <linearGradient id="hex-grad-light" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#0891B2" />
+      <stop offset="52%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+    <linearGradient id="bottom-fill-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.28" />
+    </linearGradient>
+    <linearGradient id="mid-fill-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D9488" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#0891B2" stop-opacity="0.22" />
+    </linearGradient>
+    <linearGradient id="top-fill-light" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0891B2" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.22" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Hexagon Frame -->
+  <polygon points="64,8 112.5,36 112.5,92 64,120 15.5,92 15.5,36"
+           fill="#F8FAFC" fill-opacity="0.6" stroke="url(#hex-grad-light)" stroke-width="4.2" stroke-linejoin="round" />
+
+  <!-- Survey Corner Dots -->
+  <circle cx="64" cy="8" r="3.4" fill="#0891B2" />
+  <circle cx="64" cy="120" r="3.4" fill="#7C3AED" />
+
+  <!-- Bottom Layer: 3D Models -->
+  <g>
+    <polygon points="28,80 64,96.5 64,102 28,85.5" fill="#2563EB" fill-opacity="0.88" />
+    <polygon points="100,80 64,96.5 64,102 100,85.5" fill="#7C3AED" fill-opacity="0.92" />
+    <polygon points="64,63.5 100,80 64,96.5 28,80"
+             fill="url(#bottom-fill-light)" stroke="#7C3AED" stroke-width="2" stroke-linejoin="round" />
+  </g>
+
+  <!-- Middle Layer: Terrain DEM & Geology -->
+  <g>
+    <polygon points="28,63 64,79.5 64,84 28,67.5" fill="#0D9488" fill-opacity="0.92" />
+    <polygon points="100,63 64,79.5 64,84 100,67.5" fill="#0891B2" fill-opacity="0.92" />
+    <polygon points="64,46.5 100,63 64,79.5 28,63"
+             fill="url(#mid-fill-light)" stroke="#0D9488" stroke-width="2" stroke-linejoin="round" />
+    <path d="M 40 64 C 48 59, 55 69, 64 67 C 73 65, 80 59, 88 63"
+          fill="none" stroke="#0F766E" stroke-opacity="0.85" stroke-width="1.6" stroke-linecap="round" />
+  </g>
+
+  <!-- Top Layer: Vector & OGC Tiles -->
+  <g>
+    <polygon points="28,46 64,62.5 64,66 28,49.5" fill="#0891B2" fill-opacity="0.92" />
+    <polygon points="100,46 64,62.5 64,66 100,49.5" fill="#2563EB" fill-opacity="0.9" />
+    <polygon points="64,29.5 100,46 64,62.5 28,46"
+             fill="url(#top-fill-light)" stroke="#0891B2" stroke-width="2.2" stroke-linejoin="round" />
+    <g stroke="#0F172A" stroke-opacity="0.28" stroke-width="1.2" stroke-linecap="round">
+      <line x1="46" y1="37.75" x2="82" y2="54.25" />
+      <line x1="82" y1="37.75" x2="46" y2="54.25" />
+    </g>
+  </g>
+
+  <!-- Central Control Beacon -->
+  <circle cx="64" cy="46" r="7.2" fill="#FFFFFF" stroke="#0F172A" stroke-width="2" />
+  <circle cx="64" cy="46" r="3.4" fill="#0891B2" />
+</svg>

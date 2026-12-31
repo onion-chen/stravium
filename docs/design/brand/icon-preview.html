@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GIS Console — 图标套件预览</title>
+  <link rel="icon" type="image/svg+xml" href="./gis-console-favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="./favicon.ico" />
+  <style>
+    :root {
+      --bg-canvas: #070b14;
+      --bg-surface: rgba(10, 16, 30, 0.82);
+      --bg-surface-elevated: rgba(17, 27, 48, 0.88);
+      --border-hairline: rgba(148, 163, 184, 0.18);
+      --border-strong: rgba(0, 229, 255, 0.36);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --cyan: #00e5ff;
+      --blue: #3b82f6;
+      --teal: #14b8a6;
+      --violet: #8b5cf6;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background:
+        radial-gradient(ellipse 60% 45% at 15% 0%, rgba(0, 229, 255, 0.12), transparent 60%),
+        radial-gradient(ellipse 55% 40% at 85% 95%, rgba(139, 92, 246, 0.14), transparent 60%),
+        linear-gradient(160deg, #070b14 0%, #0a101e 55%, #0d1424 100%);
+      padding: 40px 28px 64px;
+    }
+
+    .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      margin-bottom: 6px;
+    }
+    h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { font-size: 13.5px; color: var(--text-secondary); margin-top: 6px; }
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--cyan);
+      border: 1px solid var(--border-strong);
+      background: rgba(0, 229, 255, 0.08);
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .panel-title span.meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    /* Hero showcase */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 24px;
+      align-items: stretch;
+    }
+    @media (max-width: 820px) { .hero-grid { grid-template-columns: 1fr; } }
+
+    .hero-icon-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background:
+        linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+        #070b14;
+      background-size: 24px 24px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 28px;
+    }
+    .hero-icon-box img {
+      width: 220px;
+      height: 220px;
+      filter: drop-shadow(0 14px 36px rgba(0, 229, 255, 0.16));
+    }
+
+    .concept-body { display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+    .concept-body h2 { font-size: 20px; font-weight: 650; }
+    .concept-body p { font-size: 13.5px; line-height: 1.65; color: var(--text-secondary); }
+
+    .layer-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    @media (max-width: 560px) { .layer-list { grid-template-columns: 1fr; } }
+    .layer-item {
+      border: 1px solid var(--border-hairline);
+      background: rgba(148, 163, 184, 0.04);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+    .layer-item strong { display: block; font-size: 13px; color: var(--text-primary); margin-bottom: 2px; }
+    .layer-item span { font-size: 12px; color: var(--text-secondary); }
+
+    /* Variants Grid */
+    .variants-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 860px) { .variants-grid { grid-template-columns: repeat(2, 1fr); } }
+    .variant-card {
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .variant-stage {
+      height: 156px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .stage-dark { background: #090e1a; }
+    .stage-light { background: #f8fafc; }
+    .stage-slate { background: #1e293b; }
+    .stage-mono { background: #0a101e; color: #f1f5f9; gap: 20px; }
+    .stage-mono-light { background: #f8fafc; color: #0f172a; padding: 10px 12px; border-radius: 8px; display: inline-flex; }
+    .variant-meta {
+      padding: 12px 14px;
+      background: rgba(17, 27, 48, 0.7);
+      border-top: 1px solid var(--border-hairline);
+    }
+    .variant-meta .name { font-size: 13px; font-weight: 600; }
+    .variant-meta .file { font-family: var(--font-mono); font-size: 11px; color: var(--cyan); margin-top: 2px; }
+    .variant-meta .desc { font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; }
+
+    /* Size Matrix */
+    .size-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 28px;
+      padding: 8px 4px;
+    }
+    .size-cell { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .size-cell span { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+
+    /* Mockups */
+    .mockups-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    @media (max-width: 820px) { .mockups-grid { grid-template-columns: 1fr; } }
+
+    .mock-sidebar {
+      background: #090e1a;
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(17, 27, 48, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .brand-lockup img { width: 34px; height: 34px; }
+    .brand-title { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand-sub { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); margin-top: 1px; }
+
+    .brand-lockup-light {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+    }
+    .brand-lockup-light img { width: 34px; height: 34px; }
+    .brand-lockup-light .brand-sub { color: #475569; }
+
+    .mock-browser {
+      background: #0d1424;
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .browser-bar {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 10px 12px 0;
+      background: #070b14;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .traffic { display: flex; gap: 6px; padding-bottom: 11px; margin-right: 6px; }
+    .traffic i { width: 9px; height: 9px; border-radius: 50%; background: #334155; display: block; }
+    .tab {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #0d1424;
+      border: 1px solid var(--border-hairline);
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 7px 14px;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+    .tab img { width: 16px; height: 16px; }
+    .tab.inactive { background: transparent; border-color: transparent; color: var(--text-muted); }
+    .browser-url {
+      margin: 12px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(148, 163, 184, 0.08);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .browser-body {
+      padding: 4px 14px 18px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Palette */
+    .palette-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+    @media (max-width: 780px) { .palette-grid { grid-template-columns: repeat(3, 1fr); } }
+    .swatch {
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(17, 27, 48, 0.5);
+    }
+    .swatch-color { height: 48px; }
+    .swatch-info { padding: 8px 10px; }
+    .swatch-name { font-size: 11.5px; font-weight: 600; }
+    .swatch-hex { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="eyebrow">GIS Console · Brand Identity Kit</div>
+        <h1>Spatial Prism 空间棱镜图标套件</h1>
+        <p class="subtitle">基于平台视觉规范（深海蓝底座 + 青 / 蓝 / 青绿 / 紫空间资产色系）设计的纯矢量 SVG 图标方案</p>
+      </div>
+      <div class="badge">5 SVG + 1 ICO · Multi-Size</div>
+    </header>
+
+    <!-- Hero -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>主应用图标与设计理念</span>
+        <span class="meta">gis-console-icon.svg · 512×512</span>
+      </div>
+      <div class="hero-grid">
+        <div class="hero-icon-box">
+          <img src="./gis-console-icon.svg" alt="GIS Console 主应用图标" />
+          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">viewBox="0 0 512 512"</span>
+        </div>
+        <div class="concept-body">
+          <div>
+            <h2>六边形多层地理控制核（Spatial Prism）</h2>
+            <p style="margin-top: 10px;">
+              外框采用标准地理空间 H3 六边形网格语言，顶点配有精密测绘节点；内部以三层等轴测空间切片映射平台核心空间资产；中心高亮控制信标与十字准星象征控制面（<code>gis-console-server</code>）对计算面与出图面的统一调度。
+            </p>
+          </div>
+          <div class="layer-list">
+            <div class="layer-item">
+              <span class="dot" style="background: #00e5ff;"></span>
+              <div><strong>顶层 · 矢量与瓦片服务</strong><span>高亮青色透明棱面 + 经纬网格与节点</span></div>
+            </div>
+            <div class="layer-item">
+              <span class="dot" style="background: #14b8a6;"></span>
+              <div><strong>中层 · 地形与地质 / 重力</strong><span>青绿切片 + 流动等高线纹理</span></div>
+            </div>
+            <div class="layer-item">
+              <span class="dot" style="background: #8b5cf6;"></span>
+              <div><strong>底层 · 三维模型与控制基座</strong><span>蓝紫棱面 + 建筑线框切面</span></div>
+            </div>
+            <div class="layer-item">
+              <span class="dot" style="background: #67f0ff; box-shadow: 0 0 8px #00e5ff;"></span>
+              <div><strong>核心 · 空间控制信标</strong><span>垂直中轴串联三层，统一准星定位</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Variants -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>全场景适配变体</span>
+        <span class="meta">深色 / 浅色 / 标签页 / 单色</span>
+      </div>
+      <div class="variants-grid">
+        <div class="variant-card">
+          <div class="variant-stage stage-dark">
+            <img src="./gis-console-mark.svg" alt="深色透明底徽标" style="width: 104px; height: 104px;" />
+          </div>
+          <div class="variant-meta">
+            <div class="name">透明徽标（深色底）</div>
+            <div class="file">gis-console-mark.svg</div>
+            <div class="desc">用于控制台侧边栏、暗色文档封面</div>
+          </div>
+        </div>
+
+        <div class="variant-card">
+          <div class="variant-stage stage-light">
+            <img src="./gis-console-mark-light.svg" alt="浅色适配版徽标" style="width: 104px; height: 104px;" />
+          </div>
+          <div class="variant-meta">
+            <div class="name">透明徽标（浅色底）</div>
+            <div class="file">gis-console-mark-light.svg</div>
+            <div class="desc">加深青蓝紫对比度，适配白底报告/打印</div>
+          </div>
+        </div>
+
+        <div class="variant-card">
+          <div class="variant-stage stage-slate" style="gap: 14px;">
+            <img src="./gis-console-favicon.svg" alt="SVG Favicon" style="width: 52px; height: 52px;" />
+            <img src="./favicon.ico" alt="ICO Favicon" style="width: 48px; height: 48px;" />
+          </div>
+          <div class="variant-meta">
+            <div class="name">紧凑 Favicon 版（SVG / ICO）</div>
+            <div class="file">gis-console-favicon.svg · favicon.ico</div>
+            <div class="desc">ICO 内嵌 16 / 32 / 48px 三档 32-bit PNG</div>
+          </div>
+        </div>
+
+        <div class="variant-card">
+          <div class="variant-stage stage-mono">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12,2.2 20.5,7.1 20.5,16.9 12,21.8 3.5,16.9 3.5,7.1" />
+              <polygon points="12,6.4 17.6,9.3 12,12.2 6.4,9.3" />
+              <polyline points="6.4,12.6 12,15.5 17.6,12.6" />
+              <polyline points="6.4,15.7 12,18.6 17.6,15.7" />
+              <circle cx="12" cy="9.3" r="0.9" fill="currentColor" stroke="none" />
+            </svg>
+            <div class="stage-mono-light">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12,2.2 20.5,7.1 20.5,16.9 12,21.8 3.5,16.9 3.5,7.1" />
+                <polygon points="12,6.4 17.6,9.3 12,12.2 6.4,9.3" />
+                <polyline points="6.4,12.6 12,15.5 17.6,12.6" />
+                <polyline points="6.4,15.7 12,18.6 17.6,15.7" />
+                <circle cx="12" cy="9.3" r="0.9" fill="currentColor" stroke="none" />
+              </svg>
+            </div>
+          </div>
+          <div class="variant-meta">
+            <div class="name">单色线框版</div>
+            <div class="file">gis-console-mono.svg</div>
+            <div class="desc">currentColor 继承，适配按钮/水印</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Size Matrix -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>多尺寸清晰度矩阵</span>
+        <span class="meta">16 / 32 / 48px 同时提供 favicon.ico 实测对照</span>
+      </div>
+      <div class="size-row">
+        <div class="size-cell">
+          <img src="./favicon.ico" width="16" height="16" alt="ICO 16px" />
+          <span>ICO 16px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./favicon.ico" width="32" height="32" alt="ICO 32px" />
+          <span>ICO 32px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./favicon.ico" width="48" height="48" alt="ICO 48px" />
+          <span>ICO 48px</span>
+        </div>
+        <div class="size-cell" style="margin-left: 12px; padding-left: 20px; border-left: 1px solid var(--border-hairline);">
+          <img src="./gis-console-favicon.svg" width="16" height="16" alt="16px" />
+          <span>SVG 16px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./gis-console-favicon.svg" width="24" height="24" alt="24px" />
+          <span>SVG 24px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./gis-console-favicon.svg" width="32" height="32" alt="32px" />
+          <span>SVG 32px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./gis-console-icon.svg" width="48" height="48" alt="48px" />
+          <span>48px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./gis-console-icon.svg" width="64" height="64" alt="64px" />
+          <span>64px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./gis-console-icon.svg" width="128" height="128" alt="128px" />
+          <span>128px</span>
+        </div>
+        <div class="size-cell">
+          <img src="./gis-console-icon.svg" width="192" height="192" alt="192px" />
+          <span>192px</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real UI Mockups -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>真实场景模拟效果</span>
+        <span class="meta">控制台侧边栏 Logo 组合 &amp; 浏览器标签页</span>
+      </div>
+      <div class="mockups-grid">
+        <div class="mock-sidebar">
+          <div class="brand-lockup">
+            <img src="./gis-console-mark.svg" alt="Dark Logo" />
+            <div>
+              <div class="brand-title">GIS Console</div>
+              <div class="brand-sub">Spatial Control Plane</div>
+            </div>
+          </div>
+          <div class="brand-lockup-light">
+            <img src="./gis-console-mark-light.svg" alt="Light Logo" />
+            <div>
+              <div class="brand-title">GIS Console</div>
+              <div class="brand-sub">Spatial Control Plane</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mock-browser">
+          <div class="browser-bar">
+            <div class="traffic"><i></i><i></i><i></i></div>
+            <div class="tab">
+              <img src="./gis-console-favicon.svg" alt="Tab Favicon" />
+              <span>GIS Console — 空间数据控制台</span>
+            </div>
+            <div class="tab inactive">API 文档</div>
+          </div>
+          <div class="browser-url">http://127.0.0.1:5173/overview</div>
+          <div class="browser-body">浏览器标签栏已直接挂载 <code>gis-console-favicon.svg</code>，可直接在当前标签页确认实际缩放观感。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Palette -->
+    <section class="panel">
+      <div class="panel-title">
+        <span>品牌色板（对齐 tokens.css）</span>
+        <span class="meta">docs/ui-prototype/tokens.css</span>
+      </div>
+      <div class="palette-grid">
+        <div class="swatch">
+          <div class="swatch-color" style="background: #070b14;"></div>
+          <div class="swatch-info"><div class="swatch-name">Deep Navy</div><div class="swatch-hex">#070B14</div></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #0d1424;"></div>
+          <div class="swatch-info"><div class="swatch-name">Slate Base</div><div class="swatch-hex">#0D1424</div></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #00e5ff;"></div>
+          <div class="swatch-info"><div class="swatch-name">Vector Cyan</div><div class="swatch-hex">#00E5FF</div></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #3b82f6;"></div>
+          <div class="swatch-info"><div class="swatch-name">Imagery Blue</div><div class="swatch-hex">#3B82F6</div></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #14b8a6;"></div>
+          <div class="swatch-info"><div class="swatch-name">Terrain Teal</div><div class="swatch-hex">#14B8A6</div></div>
+        </div>
+        <div class="swatch">
+          <div class="swatch-color" style="background: #8b5cf6;"></div>
+          <div class="swatch-info"><div class="swatch-name">3D Violet</div><div class="swatch-hex">#8B5CF6</div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

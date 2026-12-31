@@ -1,0 +1,215 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">GIS Console Icon</title>
+  <desc id="desc">Spatial Prism hexagonal emblem representing multi-layer geospatial assets: Vector, Imagery COG, Terrain DEM, 3D Models, and Gravity control plane.</desc>
+  <defs>
+    <clipPath id="app-clip">
+      <rect x="12" y="12" width="488" height="488" rx="112" />
+    </clipPath>
+
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D1424" />
+      <stop offset="52%" stop-color="#0A101E" />
+      <stop offset="100%" stop-color="#070B14" />
+    </linearGradient>
+
+    <radialGradient id="glow-cyan" cx="50%" cy="28%" r="58%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#06B6D4" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#070B14" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="glow-violet" cx="76%" cy="76%" r="52%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#3B82F6" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#070B14" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="beacon-halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#67F0FF" stop-opacity="0.85" />
+      <stop offset="35%" stop-color="#00E5FF" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0" />
+    </radialGradient>
+
+    <linearGradient id="rim-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67F0FF" stop-opacity="0.48" />
+      <stop offset="50%" stop-color="#3B82F6" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.36" />
+    </linearGradient>
+
+    <linearGradient id="hex-grad" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#00E5FF" />
+      <stop offset="52%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#8B5CF6" />
+    </linearGradient>
+
+    <linearGradient id="layer-bottom-top" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.42" />
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.52" />
+    </linearGradient>
+    <linearGradient id="layer-bottom-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#4C1D95" stop-opacity="0.78" />
+    </linearGradient>
+    <linearGradient id="layer-bottom-right" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0.86" />
+    </linearGradient>
+
+    <linearGradient id="layer-mid-top" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14B8A6" stop-opacity="0.56" />
+      <stop offset="100%" stop-color="#0891B2" stop-opacity="0.44" />
+    </linearGradient>
+    <linearGradient id="layer-mid-left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D9488" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#0F766E" stop-opacity="0.86" />
+    </linearGradient>
+    <linearGradient id="layer-mid-right" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0891B2" stop-opacity="0.84" />
+      <stop offset="100%" stop-color="#115E59" stop-opacity="0.88" />
+    </linearGradient>
+
+    <linearGradient id="layer-top-fill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67F0FF" stop-opacity="0.46" />
+      <stop offset="50%" stop-color="#00E5FF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0.38" />
+    </linearGradient>
+    <linearGradient id="layer-top-edge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67F0FF" />
+      <stop offset="55%" stop-color="#00E5FF" />
+      <stop offset="100%" stop-color="#60A5FA" />
+    </linearGradient>
+
+    <linearGradient id="beam-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#67F0FF" stop-opacity="0.9" />
+      <stop offset="55%" stop-color="#14B8A6" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.4" />
+    </linearGradient>
+
+    <filter id="soft-glow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="8" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <pattern id="spatial-grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#94A3B8" stroke-width="1" stroke-opacity="0.065" />
+    </pattern>
+
+    <mask id="grid-fade">
+      <radialGradient id="grid-mask-grad" cx="50%" cy="50%" r="52%">
+        <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+        <stop offset="68%" stop-color="#FFFFFF" stop-opacity="0.42" />
+        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+      </radialGradient>
+      <rect x="0" y="0" width="512" height="512" fill="url(#grid-mask-grad)" />
+    </mask>
+  </defs>
+
+  <!-- Rounded App Icon Base -->
+  <g clip-path="url(#app-clip)">
+    <rect x="12" y="12" width="488" height="488" rx="112" fill="url(#bg-grad)" />
+    <rect x="12" y="12" width="488" height="488" fill="url(#glow-cyan)" />
+    <rect x="12" y="12" width="488" height="488" fill="url(#glow-violet)" />
+    <rect x="12" y="12" width="488" height="488" fill="url(#spatial-grid)" mask="url(#grid-fade)" />
+
+    <!-- Subtle Coordinate Crosshairs in Outer Corners -->
+    <g stroke="#67F0FF" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round">
+      <path d="M 76 66 V 86 M 66 76 H 86" />
+      <path d="M 436 66 V 86 M 426 76 H 446" />
+      <path d="M 76 426 V 446 M 66 436 H 86" />
+      <path d="M 436 426 V 446 M 426 436 H 446" />
+    </g>
+
+    <!-- Faint Orbital Ring -->
+    <circle cx="256" cy="256" r="196" fill="none" stroke="#94A3B8" stroke-opacity="0.1" stroke-width="1.2" stroke-dasharray="4 8" />
+  </g>
+
+  <!-- Outer Hairline Rim -->
+  <rect x="13" y="13" width="486" height="486" rx="111" fill="none" stroke="url(#rim-grad)" stroke-width="2" />
+
+  <!-- Outer H3 Hexagon Glow -->
+  <polygon points="256,80 408,168 408,344 256,432 104,344 104,168"
+           fill="none" stroke="url(#hex-grad)" stroke-width="6" stroke-opacity="0.28"
+           stroke-linejoin="round" filter="url(#soft-glow)" />
+
+  <!-- Outer H3 Hexagon Frame -->
+  <polygon points="256,80 408,168 408,344 256,432 104,344 104,168"
+           fill="#0A101E" fill-opacity="0.32" stroke="url(#hex-grad)" stroke-width="5.5"
+           stroke-linejoin="round" />
+
+  <!-- Inner Precision Hexagon Track -->
+  <polygon points="256,104 387,180 387,332 256,408 125,332 125,180"
+           fill="none" stroke="#67F0FF" stroke-opacity="0.14" stroke-width="1.5"
+           stroke-linejoin="round" />
+
+  <!-- Hexagon Survey Vertices -->
+  <g>
+    <circle cx="256" cy="80" r="6" fill="#070B14" stroke="#67F0FF" stroke-width="3" />
+    <circle cx="408" cy="168" r="5" fill="#070B14" stroke="#00E5FF" stroke-width="2.5" />
+    <circle cx="408" cy="344" r="5" fill="#070B14" stroke="#60A5FA" stroke-width="2.5" />
+    <circle cx="256" cy="432" r="6" fill="#070B14" stroke="#A78BFA" stroke-width="3" />
+    <circle cx="104" cy="344" r="5" fill="#070B14" stroke="#60A5FA" stroke-width="2.5" />
+    <circle cx="104" cy="168" r="5" fill="#070B14" stroke="#00E5FF" stroke-width="2.5" />
+  </g>
+
+  <!-- Vertical Control Axis -->
+  <line x1="256" y1="196" x2="256" y2="338" stroke="url(#beam-grad)" stroke-width="2.5" stroke-dasharray="4 5" stroke-linecap="round" />
+
+  <!-- Layer 3 (Bottom): 3D Models & Control Plane Base -->
+  <g>
+    <polygon points="144,306 256,358 256,374 144,322" fill="url(#layer-bottom-left)" />
+    <polygon points="368,306 256,358 256,374 368,322" fill="url(#layer-bottom-right)" />
+    <polygon points="256,254 368,306 256,358 144,306"
+             fill="url(#layer-bottom-top)" stroke="#8B5CF6" stroke-width="2.5" stroke-linejoin="round" />
+    <!-- Subtle 3D Tiles Wireframe Facet -->
+    <path d="M 192 306 L 256 336 L 320 306" fill="none" stroke="#C4B5FD" stroke-opacity="0.48" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  <!-- Layer 2 (Middle): Terrain DEM & Geology / Gravity -->
+  <g>
+    <polygon points="144,252 256,304 256,316 144,264" fill="url(#layer-mid-left)" />
+    <polygon points="368,252 256,304 256,316 368,264" fill="url(#layer-mid-right)" />
+    <polygon points="256,200 368,252 256,304 144,252"
+             fill="url(#layer-mid-top)" stroke="#2DD4BF" stroke-width="2.5" stroke-linejoin="round" />
+    <!-- Elevation Contour Curves -->
+    <path d="M 176 254 C 204 242, 224 272, 256 266 C 288 260, 310 242, 336 252"
+          fill="none" stroke="#99F6E4" stroke-opacity="0.62" stroke-width="2" stroke-linecap="round" />
+    <path d="M 200 268 C 226 260, 240 284, 268 278 C 292 272, 304 260, 318 264"
+          fill="none" stroke="#99F6E4" stroke-opacity="0.42" stroke-width="1.6" stroke-linecap="round" />
+  </g>
+
+  <!-- Layer 1 (Top): Vector Data & OGC Tiles -->
+  <g>
+    <polygon points="144,198 256,250 256,258 144,206" fill="#06B6D4" fill-opacity="0.65" />
+    <polygon points="368,198 256,250 256,258 368,206" fill="#2563EB" fill-opacity="0.68" />
+    <polygon points="256,146 368,198 256,250 144,198"
+             fill="url(#layer-top-fill)" stroke="url(#layer-top-edge)" stroke-width="3" stroke-linejoin="round" />
+    <!-- Isometric Tile / Graticule Lines -->
+    <g stroke="#E0FCFF" stroke-opacity="0.34" stroke-width="1.6" stroke-linecap="round">
+      <line x1="200" y1="172" x2="312" y2="224" />
+      <line x1="312" y1="172" x2="200" y2="224" />
+    </g>
+    <!-- Vector Feature Nodes -->
+    <circle cx="200" cy="172" r="3" fill="#67F0FF" fill-opacity="0.8" />
+    <circle cx="312" cy="172" r="3" fill="#67F0FF" fill-opacity="0.8" />
+    <circle cx="200" cy="224" r="3" fill="#67F0FF" fill-opacity="0.8" />
+    <circle cx="312" cy="224" r="3" fill="#67F0FF" fill-opacity="0.8" />
+  </g>
+
+  <!-- Central Control Beacon -->
+  <g>
+    <circle cx="256" cy="198" r="38" fill="url(#beacon-halo)" />
+    <circle cx="256" cy="198" r="20" fill="#070B14" fill-opacity="0.7" stroke="#67F0FF" stroke-width="2.5" />
+    <!-- Crosshair Ticks -->
+    <g stroke="#67F0FF" stroke-width="2.2" stroke-linecap="round">
+      <line x1="256" y1="170" x2="256" y2="178" />
+      <line x1="256" y1="218" x2="256" y2="226" />
+      <line x1="228" y1="198" x2="236" y2="198" />
+      <line x1="276" y1="198" x2="284" y2="198" />
+    </g>
+    <circle cx="256" cy="198" r="8.5" fill="#00E5FF" filter="url(#soft-glow)" />
+    <circle cx="256" cy="198" r="4.5" fill="#F0FDFF" />
+  </g>
+</svg>

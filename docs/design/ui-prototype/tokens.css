@@ -1,0 +1,147 @@
+/* ==========================================================================
+   GIS Console — Futuristic Sci-Fi UI System
+   3-Layer Design Token Architecture: Primitive -> Semantic -> Component
+   ========================================================================== */
+
+:root {
+  /* ------------------------------------------------------------------------
+     Layer 1: Primitive Tokens
+     ------------------------------------------------------------------------ */
+  --p-navy-950: #070b14;
+  --p-navy-925: #090e1a;
+  --p-navy-900: #0a101e;
+  --p-navy-850: #0d1424;
+  --p-navy-800: #111b30;
+  --p-navy-750: #16233e;
+  --p-navy-700: #1c2c4d;
+
+  --p-cyan-300: #67f0ff;
+  --p-cyan-400: #00e5ff;
+  --p-cyan-500: #06b6d4;
+  --p-cyan-600: #0891b2;
+
+  --p-blue-400: #60a5fa;
+  --p-blue-500: #3b82f6;
+  --p-blue-600: #2563eb;
+
+  --p-violet-400: #a78bfa;
+  --p-violet-500: #8b5cf6;
+
+  --p-teal-400: #14b8a6;
+  --p-emerald-400: #10b981;
+  --p-amber-400: #f59e0b;
+  --p-rose-400: #fb7185;
+  --p-rose-500: #f43f5e;
+
+  --p-slate-50: #f8fafc;
+  --p-slate-100: #f1f5f9;
+  --p-slate-200: #e2e8f0;
+  --p-slate-300: #cbd5e1;
+  --p-slate-400: #94a3b8;
+  --p-slate-500: #64748b;
+  --p-slate-600: #475569;
+  --p-slate-700: #334155;
+
+  /* ------------------------------------------------------------------------
+     Layer 2: Semantic Tokens
+     ------------------------------------------------------------------------ */
+  --bg-canvas: var(--p-navy-950);
+  --bg-canvas-end: var(--p-navy-850);
+  --bg-sidebar: rgba(9, 14, 26, 0.88);
+  --bg-topbar: rgba(7, 11, 20, 0.78);
+  --bg-surface: rgba(10, 16, 30, 0.78);
+  --bg-surface-solid: var(--p-navy-900);
+  --bg-surface-elevated: rgba(17, 27, 48, 0.84);
+  --bg-surface-active: rgba(22, 35, 62, 0.92);
+  --bg-surface-subtle: rgba(148, 163, 184, 0.045);
+  --bg-surface-hover-quiet: rgba(148, 163, 184, 0.07);
+  --bg-drawer: rgba(10, 16, 30, 0.94);
+
+  --text-primary: var(--p-slate-100);
+  --text-secondary: var(--p-slate-400);
+  --text-muted: var(--p-slate-500);
+  --text-inverse: #041018;
+
+  --accent-cyan: var(--p-cyan-400);
+  --accent-cyan-soft: rgba(0, 229, 255, 0.12);
+  --accent-cyan-tint: rgba(0, 229, 255, 0.07);
+  --accent-blue: var(--p-blue-500);
+  --accent-blue-soft: rgba(59, 130, 246, 0.14);
+  --accent-violet: var(--p-violet-500);
+  --accent-violet-soft: rgba(139, 92, 246, 0.14);
+  --accent-teal: var(--p-teal-400);
+  --accent-teal-soft: rgba(20, 184, 166, 0.14);
+
+  --status-success: var(--p-emerald-400);
+  --status-success-soft: rgba(16, 185, 129, 0.12);
+  --status-warning: var(--p-amber-400);
+  --status-warning-soft: rgba(245, 158, 11, 0.12);
+  --status-danger: var(--p-rose-500);
+  --status-danger-soft: rgba(244, 63, 94, 0.12);
+
+  /* Hairline Borders */
+  --border-hairline: rgba(148, 163, 184, 0.16);
+  --border-hairline-subtle: rgba(148, 163, 184, 0.1);
+  --border-hairline-strong: rgba(148, 163, 184, 0.28);
+  --border-aura-rim: rgba(0, 229, 255, 0.48);
+  --border-aura-rim-blue: rgba(59, 130, 246, 0.4);
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-xs: 0.6875rem;   /* 11px */
+  --text-sm: 0.75rem;     /* 12px */
+  --text-base: 0.8125rem; /* 13px */
+  --text-md: 0.875rem;    /* 14px */
+  --text-lg: 1rem;        /* 16px */
+  --text-xl: 1.25rem;     /* 20px */
+  --text-2xl: 1.5rem;     /* 24px */
+  --text-kpi: 1.625rem;   /* 26px */
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Border Radius */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Depth & Elevation */
+  --glass-blur: blur(16px);
+  --glass-blur-heavy: blur(22px);
+  --shadow-panel: 0 10px 28px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  --shadow-drawer: -18px 0 48px rgba(0, 0, 0, 0.55);
+
+  /* Selective Large Panel Hover Aura ONLY */
+  --shadow-panel-aura:
+    0 0 0 1px rgba(0, 229, 255, 0.36),
+    0 0 28px rgba(0, 229, 255, 0.16),
+    0 12px 36px rgba(59, 130, 246, 0.14),
+    inset 0 1px 0 rgba(0, 229, 255, 0.22);
+
+  /* ------------------------------------------------------------------------
+     Layer 3: Motion & Animation Tokens (Smooth & Fluid)
+     ------------------------------------------------------------------------ */
+  --ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 220ms;   /* Buttons, toggles, badges, row tint */
+  --dur-tab: 240ms;     /* Tabs, segmented controls, view morph */
+  --dur-aura-out: 260ms;/* Large panel aura leave */
+  --dur-aura-in: 300ms; /* Large panel aura enter */
+  --dur-drawer: 340ms;  /* Inspection drawer slide */
+  --dur-reveal: 380ms;  /* Charts, progress fills, panel reveal */
+
+  /* Shell Dimensions */
+  --sidebar-width: 248px;
+  --topbar-height: 64px;
+  --drawer-width: 540px;
+}
