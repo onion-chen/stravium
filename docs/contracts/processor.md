@@ -3,10 +3,10 @@
 | 字段 | 内容 |
 |---|---|
 | 文档版本 | v1.14 |
-| 更新日期 | 2026-12-28 |
-| 对应控制面 | `E:\projects\gis-console-server`（`V1`–`V11`；影像切片支持 `inspect-crs` 自动探测与手动指定 `sourceSrid`；数据工坊 6 组 17 个现行单职责工具） |
+| 更新日期 | 2026-12-31 |
+| 对应控制面 | `services/console-server`（`V1`–`V13`；影像切片支持 `inspect-crs` 自动探测与手动指定 `sourceSrid`；数据工坊 6 组 17 个现行单职责工具） |
 | 服务职责 | 独立异步空间计算与数据入库 Worker（GDAL 子进程隔离、无公网入口、双队列隔离，探针端口 `9090`；Registry 41 个算子 = 18 个既有 + 17 个现行单职责 `toolbox_*` + 6 个废弃兼容 `toolbox_*`，heavy 40 个） |
-| 活跃待办 | 仅在 [TASKS.md](./TASKS.md) 维护（本文档只存稳定契约真源） |
+| 活跃待办 | 仅在 [TASKS.md](../TASKS.md) 维护（本文档只存稳定契约真源） |
 
 ## 1. 队列路由与消息格式
 
@@ -88,7 +88,16 @@
 
 ## 8. 数据工坊契约（v1.13，`toolbox_*`：17 个现行单职责算子 + 6 个废弃兼容算子）
 
-> 控制面基线：`gis-console-server` commit `8498007`（`e3feee8` 下线 `toolbox_imagery_mosaic`/`toolbox_imagery_clip`/`toolbox_imagery_nodata`、升级 `toolbox_imagery_tiles`，并把数据工坊工具目录收敛为 **6 组 17 个**单职责工具；Flyway `V11__toolbox_workspace_and_jobs.sql`）与管理端 `/api/v1/admin/toolbox/*`。Worker 实现：`handlers/toolbox_core.py`、`toolbox_node.py`、`toolbox_params.py` 及各 `toolbox_*.py`；本地联调与 `scripts/e2e_toolbox.py` 见 README 5.22/11.4。历史小节（§5–§7）中“17 个 heavy / 18 个算子”为 v1.8 及更早基线；v1.9 工具箱并入后为 28 个 heavy / 29 个算子；v1.12 数据工坊重构后为 40 个 heavy / 41 个算子（18 个既有 + 20 个现行 + 3 个废弃兼容）；**v1.13 起仍为 40 个 heavy / 41 个算子**（18 个既有 + 17 个现行单职责 `toolbox_*` + 6 个废弃兼容 `toolbox_*`）。
+### 8.0 对外目录 vs 内部兼容层口径对照表
+
+| 层级 / 真源 | `toolbox_*` 数量 | 全量算子数 | 说明 |
+| --- | --- | --- | --- |
+| 控制面对外目录（`services/console-server/.../ToolboxCatalog.java`） | **17**（6 组） | — | 唯一允许新任务提交的白名单；前端「数据工坊」与管理端接口均以此为准 |
+| 计算面现行算子（`services/processor/.../handlers/__init__.py`） | **17** | 35（含 18 个既有非工坊算子） | 与控制面 `ToolboxCatalog` 1:1 对齐 |
+| 计算面废弃兼容层（`handlers/__init__.py` legacy 区） | **6** | — | `toolbox_imagery_process`、`toolbox_imagery_mosaic`、`toolbox_imagery_clip`、`toolbox_imagery_nodata`、`toolbox_3dtiles_process`、`toolbox_format_reproject`；仅用于历史失败/取消任务重试 |
+| 计算面注册表总计（`build_default_registry()`） | **23** | **41**（18 既有 + 23 工坊） | 早期文档曾出现的「20 项」为 v1.12 时点口径（17 现行 + v1.13 已下线的 3 个影像单算子），现行统一以本表为准 |
+
+> 控制面基线：`services/console-server` 的 `ToolboxCatalog`（6 组 17 个单职责工具；Flyway `V11__toolbox_workspace_and_jobs.sql`）与管理端 `/api/v1/admin/toolbox/*`。Worker 实现：`handlers/toolbox_core.py`、`toolbox_node.py`、`toolbox_params.py` 及各 `toolbox_*.py`；本地联调与 `scripts/e2e_toolbox.py` 见 README 5.22/11.4。历史小节（§5–§7）中“17 个 heavy / 18 个算子”为 v1.8 及更早基线；v1.9 工具箱并入后为 28 个 heavy / 29 个算子；v1.12 数据工坊重构后为 40 个 heavy / 41 个算子（18 个既有 + 20 个现行 + 3 个废弃兼容）；**v1.13 起仍为 40 个 heavy / 41 个算子**（18 个既有 + 17 个现行单职责 `toolbox_*` + 6 个废弃兼容 `toolbox_*`）。
 
 ### 8.1 任务封装、dataDir 映射与路径安全
 
