@@ -225,6 +225,7 @@ components:
 - **全局基础与输入框**（`10px` 圆角）：来自 Naive UI 共享 `borderRadius`。
 - **卡片与 HUD 面板**（`12px` 圆角）：`.hud-card` 左上、右下角标同步贴合 `12px` 圆角。
 - **状态徽章与健康胶囊**（`9999px` 全圆角）：形成与矩形结构容器鲜明区分的轻量信号标签。
+- **Apple 同心圆角规范（Concentric Border Radius）**：任何嵌套在圆角容器内的色块、按钮、标签或卡片，若与外框间距为 `p`，必须满足 `r_inner = max(0, r_outer - p)` 并配合 `overflow: hidden` 裁切（如 `NColorPicker` 外框 `9px`、内边距 `3px`、色块 `6px`），严禁圆角外框内套尖锐 `0px` 直角。
 - **描边**：常态使用 `1px` 半透明细线（深色 `rgba(56, 189, 248, 0.16)`，浅色 `rgba(148, 163, 184, 0.28)`），仅在悬停或激活态收紧至 `--gis-border-strong`。
 
 ## Components
@@ -256,6 +257,7 @@ components:
 ## Do's and Don'ts
 
 ### Do:
+- **Do** 嵌套圆角容器严格遵循同心圆角公式 `r_inner = max(0, r_outer - inset)` 并使用 `overflow: hidden` 裁切。
 - **Do** 在深色主题主按钮（`#00e5ff`）上使用 Obsidian Ink（`#03121c`）文字以保证可读性。
 - **Do** 对表格行与固定列统一使用 `--gis-table-td-bg` 等不透明实色 Token，避免横向滚动透字。
 - **Do** 对所有数值统计、延迟毫秒数、EPSG 编码与版本号应用 `font-mono-code` 或 `tabular-nums`。
