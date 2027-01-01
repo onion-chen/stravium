@@ -1695,12 +1695,15 @@ onMounted(async () => {
     flex: 1 1 auto;
     min-height: 0;
     grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
+    overflow: hidden;
   }
 
   .layer-editor-form-card {
     grid-column: span 5 / span 5;
     height: 100%;
+    max-height: 100%;
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -1712,6 +1715,7 @@ onMounted(async () => {
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
+    max-height: 100%;
     overflow: hidden;
   }
 
@@ -1720,6 +1724,7 @@ onMounted(async () => {
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
+    max-height: 100%;
     overflow: hidden;
   }
 
@@ -1731,9 +1736,28 @@ onMounted(async () => {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding-right: 4px;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding-right: 6px;
     scrollbar-width: thin;
     scrollbar-color: var(--gis-border-strong) transparent;
+  }
+
+  .layer-editor-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .layer-editor-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .layer-editor-scroll::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.55);
+    border-radius: 999px;
+  }
+
+  .layer-editor-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.8);
   }
 
   .layer-editor-preview-col {
