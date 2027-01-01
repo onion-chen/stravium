@@ -989,9 +989,9 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="layer-editor-shell">
     <!-- Header bar -->
-    <div class="flex flex-wrap items-center justify-between gap-3 gis-stagger-item" style="--stagger-index: 0">
+    <div class="layer-editor-header flex flex-wrap items-center justify-between gap-3 gis-stagger-item" style="--stagger-index: 0">
       <div class="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1">
         <NButton quaternary @click="router.push('/layers')">
           <template #icon><NIcon><ArrowBackOutline /></NIcon></template>
@@ -1023,9 +1023,9 @@ onMounted(async () => {
     </div>
 
     <!-- Split Workbench -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+    <div class="layer-editor-grid">
       <!-- Left: Form & Style Config -->
-      <NCard class="lg:col-span-5 hud-card gis-stagger-item" style="--stagger-index: 1" size="small" :loading="loading">
+      <NCard class="layer-editor-form-card hud-card gis-stagger-item" style="--stagger-index: 1" size="small" :loading="loading">
         <Transition name="gis-disclosure">
           <NAlert v-if="slugConflictMsg" type="error" class="mb-4" closable @close="slugConflictMsg = ''">
             {{ slugConflictMsg }}
@@ -1075,6 +1075,7 @@ onMounted(async () => {
           </div>
 
           <!-- ① 基础配置：默认首屏展示核心字段（关联数据集、图层名称、所属文件夹、服务类型与协议版本） -->
+          <div class="layer-editor-scroll">
           <Transition name="gis-tab-fade">
             <div
               v-show="activeSection === 'basic'"
@@ -1213,19 +1214,10 @@ onMounted(async () => {
               :data-style-kind="stylePanelKind"
             >
             <template v-if="isWmsWmts || isVectorProtocol">
-              <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
-                    {{ isRasterLayer ? '影像样式' : '矢量样式' }}
-                  </div>
-                  <p class="layer-panel-intro layer-panel-intro--tight">
-                    {{
-                      isRasterLayer
-                        ? '按需调整影像透明度和重采样方式；未修改时保持默认值即可。'
-                        : '可套用风格模板，或按点、线、面分别设置符号与文字标注；修改后点击保存生效。'
-                    }}
-                  </p>
-                </div>
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
+                  {{ isRasterLayer ? '影像样式' : '矢量样式' }}
+                </span>
                 <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
                   <span>更新图层样式</span>
                   <NSwitch v-model:value="submitStyle" size="small" />
@@ -1458,11 +1450,12 @@ onMounted(async () => {
             </div>
             </Transition>
           </div>
+          </div>
         </NForm>
       </NCard>
 
       <!-- Right: Live Map Preview -->
-      <div class="lg:col-span-7 space-y-3 gis-stagger-item" style="--stagger-index: 2">
+      <div class="layer-editor-preview-col gis-stagger-item" style="--stagger-index: 2">
         <div
           v-if="savedLayer"
           class="flex flex-wrap items-center justify-between gap-2"
@@ -1498,33 +1491,35 @@ onMounted(async () => {
             {{ activeEngineStatus }}
           </span>
         </div>
-        <MapWorkbench
-          v-show="!savedLayer || activeEngine === 'openlayers'"
-          ref="mapRef"
-          :layers="previewLayers"
-          :focus-bbox="currentBbox"
-          :enable-feature-info="Boolean(savedLayer && savedLayer.serviceType === 'wms_wmts')"
-          height="620px"
-        />
-        <CesiumWorkbench
-          v-if="savedLayer && activeEngine === 'cesium'"
-          :layers="sceneLayers"
-          :focus-bbox="currentBbox"
-          :enable-feature-info="true"
-          height="620px"
-        />
-        <GeologyThreeWorkbench
-          v-if="savedLayer && activeEngine === 'three' && hasGeologyThreeLayers"
-          :layers="threeLayers"
-          :focus-bbox="currentBbox"
-          height="620px"
-        />
-        <ThreeWorkbench
-          v-else-if="savedLayer && activeEngine === 'three'"
-          :layers="threeLayers"
-          :focus-bbox="currentBbox"
-          height="620px"
-        />
+        <div class="layer-preview-stage">
+          <MapWorkbench
+            v-show="!savedLayer || activeEngine === 'openlayers'"
+            ref="mapRef"
+            :layers="previewLayers"
+            :focus-bbox="currentBbox"
+            :enable-feature-info="Boolean(savedLayer && savedLayer.serviceType === 'wms_wmts')"
+            height="100%"
+          />
+          <CesiumWorkbench
+            v-if="savedLayer && activeEngine === 'cesium'"
+            :layers="sceneLayers"
+            :focus-bbox="currentBbox"
+            :enable-feature-info="true"
+            height="100%"
+          />
+          <GeologyThreeWorkbench
+            v-if="savedLayer && activeEngine === 'three' && hasGeologyThreeLayers"
+            :layers="threeLayers"
+            :focus-bbox="currentBbox"
+            height="100%"
+          />
+          <ThreeWorkbench
+            v-else-if="savedLayer && activeEngine === 'three'"
+            :layers="threeLayers"
+            :focus-bbox="currentBbox"
+            height="100%"
+          />
+        </div>
 
         <NAlert v-if="!savedLayer" type="info" :show-icon="true">
           <span class="text-xs">
@@ -1650,13 +1645,117 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* ===== 视口稳态双栏工作台 ===== */
+.layer-editor-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.layer-editor-header {
+  flex: 0 0 auto;
+}
+
+.layer-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.layer-editor-form-card {
+  min-width: 0;
+}
+
+.layer-editor-scroll {
+  min-width: 0;
+}
+
+.layer-editor-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.layer-preview-stage {
+  position: relative;
+  height: 520px;
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .layer-editor-shell {
+    height: calc(100vh - 104px);
+    min-height: 580px;
+    overflow: hidden;
+  }
+
+  .layer-editor-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .layer-editor-form-card {
+    grid-column: span 5 / span 5;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .layer-editor-form-card :deep(.n-card__content) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .layer-editor-form-card :deep(.n-form) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .layer-segments {
+    flex: 0 0 auto;
+  }
+
+  .layer-editor-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--gis-border-strong) transparent;
+  }
+
+  .layer-editor-preview-col {
+    grid-column: span 7 / span 7;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .layer-preview-stage {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 360px;
+  }
+}
+
 /* ===== 分段导航：① 基础配置 / ② 样式配置（仅 WMS/WMTS） ===== */
 .layer-segments {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 6px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   padding: 4px;
   border: 1px solid var(--gis-border);
   border-radius: 10px;
@@ -1764,10 +1863,10 @@ onMounted(async () => {
 }
 
 .layer-style-hint {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   color: var(--gis-text-secondary);
   font-size: 11px;
-  line-height: 1.65;
+  line-height: 1.5;
 }
 
 .layer-style-off {

@@ -11,6 +11,7 @@ import {
   NInput,
   NInputNumber,
   NModal,
+  NPopover,
   NRadioButton,
   NRadioGroup,
   NSelect,
@@ -128,43 +129,44 @@ const nonNumericFieldNames = computed(() =>
     .map((item) => item.name),
 )
 
-const groupOpen = ref({
-  point: true,
-  line: true,
-  polygon: true,
+const activeStyleTab = ref<'symbol' | 'label'>('symbol')
+const activeGeometry = ref<'point' | 'line' | 'polygon'>('point')
+const templatePopoverOpen = ref(false)
+const detailsOpen = ref({
+  point: false,
+  line: false,
+  polygon: false,
+  label: false,
 })
-const labelOpen = ref(false)
+
+const GEOMETRY_TAB_OPTIONS: Array<{ value: 'point' | 'line' | 'polygon'; label: string }> = [
+  { value: 'point', label: '点符号' },
+  { value: 'line', label: '线符号' },
+  { value: 'polygon', label: '面符号' },
+]
 
 watch(
   () => [props.dataset?.id, geometryType.value] as const,
   () => {
     const kind = geometryType.value
-    groupOpen.value = {
-      point: kind === null || kind === 'point',
-      line: kind === null || kind === 'line',
-      polygon: kind === null || kind === 'polygon',
+    if (kind === 'point' || kind === 'line' || kind === 'polygon') {
+      activeGeometry.value = kind
+    } else {
+      activeGeometry.value = 'point'
     }
   },
   { immediate: true },
 )
 
-watch(
-  () => style.label.enabled,
-  (enabled) => {
-    if (enabled) labelOpen.value = true
-  },
-  { immediate: true },
-)
-
-function toggleGroup(key: 'point' | 'line' | 'polygon') {
-  groupOpen.value[key] = !groupOpen.value[key]
+function toggleDetails(key: 'point' | 'line' | 'polygon' | 'label') {
+  detailsOpen.value[key] = !detailsOpen.value[key]
 }
 
 function handleApplyPreset(preset: StylePreset) {
   const applied = applyStylePreset(style, preset.id)
   if (!applied) return
   if (preset.focusGroup === 'label') {
-    labelOpen.value = true
+    activeStyleTab.value = 'label'
     if (!style.label.field.trim() && fieldOptions.value.length > 0) {
       style.label.field = String(fieldOptions.value[0]?.value || '')
     }
@@ -172,8 +174,10 @@ function handleApplyPreset(preset: StylePreset) {
       style.label.placement = defaultLabelPlacement(geometryType.value)
     }
   } else {
-    groupOpen.value[preset.focusGroup] = true
+    activeStyleTab.value = 'symbol'
+    activeGeometry.value = preset.focusGroup
   }
+  templatePopoverOpen.value = false
   message.success(`已套用「${preset.name}」样式`)
 }
 
@@ -216,7 +220,7 @@ function handleApplyTemplate(tpl: GisStyleTemplateView) {
     const raw = JSON.parse(tpl.styleJson)
     const resolved = resolveGisStyleConfig(raw)
     Object.assign(style, resolved)
-    if (resolved.label.enabled) labelOpen.value = true
+    templatePopoverOpen.value = false
     message.success(`已套用模板「${tpl.name}」`)
   } catch {
     message.error('这个模板暂时无法读取，请稍后重试')
@@ -666,79 +670,95 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
   <div class="layer-style-panel" data-layer-style-panel :data-style-raster="raster ? 'true' : 'false'">
     <!-- 影像图层：不透明度、重采样、模板库与单波段伪彩色色带 -->
     <template v-if="raster">
-      <div class="style-top-grid">
-        <LayerStylePreview :config="style" :geometry-type="null" :raster="true" :raster-opacity="rasterOpacity" />
-        <div class="style-preset-box">
-          <div class="mb-1.5 flex items-center justify-between gap-2">
-            <span class="style-section-cap mb-0">影像样式模板</span>
-            <NButton size="tiny" secondary @click="openSaveTemplateModal">
-              <template #icon><NIcon><BookmarkOutline /></NIcon></template>
-              存为模板
+      <LayerStylePreview :config="style" :geometry-type="null" :raster="true" :raster-opacity="rasterOpacity" />
+      <div class="style-template-bar">
+        <NPopover
+          v-model:show="templatePopoverOpen"
+          trigger="click"
+          placement="bottom-start"
+          :width="320"
+          :show-arrow="false"
+        >
+          <template #trigger>
+            <NButton size="small" secondary data-style-template-trigger>
+              <template #icon><NIcon><ChevronDownOutline /></NIcon></template>
+              影像模板{{ templates.length > 0 ? ` (${templates.length})` : '' }}
             </NButton>
-          </div>
-          <div v-if="templates.length > 0" class="style-preset-list">
-            <div
-              v-for="tpl in templates"
-              :key="tpl.id"
-              class="style-template-row"
-            >
-              <button
-                type="button"
-                class="style-preset-btn"
-                :title="tpl.description || tpl.name"
-                @click="handleApplyTemplate(tpl)"
+          </template>
+          <div class="style-popover-body">
+            <div v-if="templates.length > 0" class="style-preset-list">
+              <div
+                v-for="tpl in templates"
+                :key="tpl.id"
+                class="style-template-row"
               >
-                <span class="flex items-center gap-1.5">
-                  <span class="style-preset-name">{{ tpl.name }}</span>
-                  <NTag v-if="tpl.isBuiltin" size="tiny" :bordered="false" type="info">内置</NTag>
-                </span>
-                <span v-if="tpl.description" class="style-preset-desc">{{ tpl.description }}</span>
-              </button>
-              <NButton
-                v-if="!tpl.isBuiltin"
-                quaternary
-                size="tiny"
-                type="error"
-                :loading="deletingTemplateId === tpl.id"
-                aria-label="删除自定义模板"
-                @click="handleDeleteTemplate(tpl)"
-              >
-                <template #icon><NIcon><TrashOutline /></NIcon></template>
-              </NButton>
+                <button
+                  type="button"
+                  class="style-preset-btn"
+                  :title="tpl.description || tpl.name"
+                  @click="handleApplyTemplate(tpl)"
+                >
+                  <span class="flex items-center gap-1.5">
+                    <span class="style-preset-name">{{ tpl.name }}</span>
+                    <NTag v-if="tpl.isBuiltin" size="tiny" :bordered="false" type="info">内置</NTag>
+                  </span>
+                  <span v-if="tpl.description" class="style-preset-desc">{{ tpl.description }}</span>
+                </button>
+                <NButton
+                  v-if="!tpl.isBuiltin"
+                  quaternary
+                  size="tiny"
+                  type="error"
+                  :loading="deletingTemplateId === tpl.id"
+                  aria-label="删除自定义模板"
+                  @click="handleDeleteTemplate(tpl)"
+                >
+                  <template #icon><NIcon><TrashOutline /></NIcon></template>
+                </NButton>
+              </div>
+            </div>
+            <div v-else class="style-inline-hint">
+              {{ templatesLoading ? '正在加载模板…' : '暂无影像模板，可将当前配色存为模板复用。' }}
             </div>
           </div>
-          <div v-else class="style-inline-hint">
-            {{ templatesLoading ? '正在加载模板…' : '暂无影像模板，可将当前配色存为模板复用。' }}
-          </div>
-        </div>
+        </NPopover>
+        <NButton size="small" secondary @click="openSaveTemplateModal">
+          <template #icon><NIcon><BookmarkOutline /></NIcon></template>
+          存为模板
+        </NButton>
       </div>
 
-      <div class="style-section-cap">影像显示方式</div>
-      <NFormItem :label="`不透明度 (${Math.round(rasterOpacity * 100)}%)`">
-        <NSlider v-model:value="style.raster.opacity" :min="0" :max="1" :step="0.05" />
-      </NFormItem>
-      <NFormItem label="重采样方式">
-        <NSelect
-          v-model:value="style.raster.scaling"
-          :options="[...RASTER_SCALING_OPTIONS]"
-          placeholder="请选择重采样方式"
-          data-style-raster-scaling
-        />
-      </NFormItem>
-      <div class="style-inline-hint">
-        最近邻保留原始像素边界，双线性更平滑，兰索斯更锐利。保存后右侧地图会按新样式显示。
+      <NGrid :cols="2" :x-gap="10" :y-gap="8">
+        <NGridItem>
+          <NFormItem :label="`不透明度 (${Math.round(rasterOpacity * 100)}%)`" :show-feedback="false">
+            <NSlider v-model:value="style.raster.opacity" :min="0" :max="1" :step="0.05" />
+          </NFormItem>
+        </NGridItem>
+        <NGridItem>
+          <NFormItem label="重采样方式" :show-feedback="false">
+            <NSelect
+              v-model:value="style.raster.scaling"
+              :options="[...RASTER_SCALING_OPTIONS]"
+              placeholder="请选择重采样方式"
+              data-style-raster-scaling
+            />
+          </NFormItem>
+        </NGridItem>
+      </NGrid>
+      <div class="style-inline-hint style-inline-hint--tight">
+        最近邻保留原始像素边界，双线性更平滑，兰索斯更锐利。
       </div>
 
-      <div class="style-group mt-2" data-style-raster-colorizer>
+      <div class="style-group mt-1" data-style-raster-colorizer>
         <div class="style-group-toggle">
           <span class="style-group-title">单波段伪彩色色带</span>
-          <span class="style-group-desc">适合高程、坡度或指数等单波段栅格数据</span>
+          <span class="style-group-desc">适合高程、坡度或指数等单波段数据</span>
           <NSwitch v-model:value="rasterColorizerEnabled" class="ml-auto" />
         </div>
         <div v-if="style.raster.colorizer" class="style-group-body">
-          <NGrid :cols="2" :x-gap="10">
+          <NGrid :cols="2" :x-gap="10" :y-gap="8" class="mb-2">
             <NGridItem>
-              <NFormItem label="着色方式">
+              <NFormItem label="着色方式" :show-feedback="false">
                 <NSelect
                   v-model:value="style.raster.colorizer.mode"
                   :options="[...RASTER_COLORIZER_MODE_OPTIONS]"
@@ -746,7 +766,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               </NFormItem>
             </NGridItem>
             <NGridItem>
-              <NFormItem label="快速应用色带">
+              <NFormItem label="快速应用色带" :show-feedback="false">
                 <NSelect
                   :value="rasterRampPreset"
                   :options="[...COLOR_RAMP_OPTIONS]"
@@ -757,7 +777,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               </NFormItem>
             </NGridItem>
             <NGridItem>
-              <NFormItem label="无数据默认颜色">
+              <NFormItem label="无数据默认颜色" :show-feedback="false">
                 <NColorPicker
                   v-model:value="style.raster.colorizer.defaultColor"
                   :show-alpha="false"
@@ -766,7 +786,10 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               </NFormItem>
             </NGridItem>
             <NGridItem>
-              <NFormItem :label="`默认颜色透明度 (${Math.round(style.raster.colorizer.defaultOpacity * 100)}%)`">
+              <NFormItem
+                :label="`默认颜色透明度 (${Math.round(style.raster.colorizer.defaultOpacity * 100)}%)`"
+                :show-feedback="false"
+              >
                 <NSlider
                   v-model:value="style.raster.colorizer.defaultOpacity"
                   :min="0"
@@ -783,40 +806,42 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
             <span>图例名称</span>
             <span />
           </div>
-          <div
-            v-for="(stop, idx) in style.raster.colorizer.stops"
-            :key="`stop-${idx}`"
-            class="style-stop-row"
-          >
-            <NColorPicker
-              v-model:value="stop.color"
-              :show-alpha="false"
-              :modes="['hex']"
-            />
-            <NInputNumber
-              v-model:value="stop.value"
-              :show-button="false"
-              placeholder="数值"
-            />
-            <NInputNumber
-              v-model:value="stop.opacity"
-              :min="0"
-              :max="1"
-              :step="0.1"
-              :show-button="false"
-            />
-            <NInput v-model:value="stop.label" placeholder="名称" />
-            <NButton
-              quaternary
-              size="small"
-              type="error"
-              aria-label="删除该断点"
-              @click="removeRasterColorStop(idx)"
+          <div class="style-scroll-list">
+            <div
+              v-for="(stop, idx) in style.raster.colorizer.stops"
+              :key="`stop-${idx}`"
+              class="style-stop-row"
             >
-              <template #icon><NIcon><TrashOutline /></NIcon></template>
-            </NButton>
+              <NColorPicker
+                v-model:value="stop.color"
+                :show-alpha="false"
+                :modes="['hex']"
+              />
+              <NInputNumber
+                v-model:value="stop.value"
+                :show-button="false"
+                placeholder="数值"
+              />
+              <NInputNumber
+                v-model:value="stop.opacity"
+                :min="0"
+                :max="1"
+                :step="0.1"
+                :show-button="false"
+              />
+              <NInput v-model:value="stop.label" placeholder="名称" />
+              <NButton
+                quaternary
+                size="small"
+                type="error"
+                aria-label="删除该断点"
+                @click="removeRasterColorStop(idx)"
+              >
+                <template #icon><NIcon><TrashOutline /></NIcon></template>
+              </NButton>
+            </div>
           </div>
-          <div class="mt-2 mb-2 flex items-center justify-between gap-2">
+          <div class="mt-2 mb-1 flex items-center justify-between gap-2">
             <NButton
               size="small"
               secondary
@@ -833,802 +858,892 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
     </template>
 
     <template v-else>
-      <!-- 顶部：实时预览卡片 + 样式模板库（不可用时回退本地预设） -->
-      <div class="style-top-grid">
-        <LayerStylePreview :config="style" :geometry-type="geometryType" />
-        <div class="style-preset-box">
-          <div class="mb-1.5 flex items-center justify-between gap-2">
-            <span class="style-section-cap mb-0">{{ templates.length > 0 ? '样式模板库' : '风格预设模板' }}</span>
-            <NButton size="tiny" secondary @click="openSaveTemplateModal">
-              <template #icon><NIcon><BookmarkOutline /></NIcon></template>
-              存为模板
+      <!-- 顶部：紧凑实时预览 + 单行模板工具栏 -->
+      <LayerStylePreview :config="style" :geometry-type="geometryType" />
+      <div class="style-template-bar">
+        <NPopover
+          v-model:show="templatePopoverOpen"
+          trigger="click"
+          placement="bottom-start"
+          :width="320"
+          :show-arrow="false"
+        >
+          <template #trigger>
+            <NButton size="small" secondary data-style-template-trigger>
+              <template #icon><NIcon><ChevronDownOutline /></NIcon></template>
+              {{ templates.length > 0 ? `样式模板 (${templates.length})` : `风格预设 (${STYLE_PRESETS.length})` }}
             </NButton>
-          </div>
-          <div v-if="templates.length > 0" class="style-preset-list">
-            <div v-for="tpl in templates" :key="tpl.id" class="style-template-row">
+          </template>
+          <div class="style-popover-body">
+            <div v-if="templates.length > 0" class="style-preset-list">
+              <div v-for="tpl in templates" :key="tpl.id" class="style-template-row">
+                <button
+                  type="button"
+                  class="style-preset-btn"
+                  :data-style-template="tpl.id"
+                  :title="tpl.description || tpl.name"
+                  @click="handleApplyTemplate(tpl)"
+                >
+                  <span class="flex items-center gap-1.5">
+                    <span class="style-preset-name">{{ tpl.name }}</span>
+                    <NTag v-if="tpl.isBuiltin" size="tiny" :bordered="false" type="info">内置</NTag>
+                  </span>
+                  <span v-if="tpl.description" class="style-preset-desc">{{ tpl.description }}</span>
+                </button>
+                <NButton
+                  v-if="!tpl.isBuiltin"
+                  quaternary
+                  size="tiny"
+                  type="error"
+                  :loading="deletingTemplateId === tpl.id"
+                  aria-label="删除自定义模板"
+                  @click="handleDeleteTemplate(tpl)"
+                >
+                  <template #icon><NIcon><TrashOutline /></NIcon></template>
+                </NButton>
+              </div>
+            </div>
+            <div v-else class="style-preset-list">
               <button
+                v-for="preset in STYLE_PRESETS"
+                :key="preset.id"
                 type="button"
                 class="style-preset-btn"
-                :data-style-template="tpl.id"
-                :title="tpl.description || tpl.name"
-                @click="handleApplyTemplate(tpl)"
+                :data-style-preset="preset.id"
+                :title="preset.description"
+                @click="handleApplyPreset(preset)"
               >
-                <span class="flex items-center gap-1.5">
-                  <span class="style-preset-name">{{ tpl.name }}</span>
-                  <NTag v-if="tpl.isBuiltin" size="tiny" :bordered="false" type="info">内置</NTag>
-                </span>
-                <span v-if="tpl.description" class="style-preset-desc">{{ tpl.description }}</span>
+                <span class="style-preset-name">{{ preset.name }}</span>
+                <span class="style-preset-desc">{{ preset.description }}</span>
               </button>
+            </div>
+          </div>
+        </NPopover>
+        <NButton size="small" secondary @click="openSaveTemplateModal">
+          <template #icon><NIcon><BookmarkOutline /></NIcon></template>
+          存为模板
+        </NButton>
+      </div>
+
+      <!-- 二级分段：符号样式 / 文字标注 -->
+      <div class="style-subtabs" role="tablist" aria-label="矢量样式分区">
+        <button
+          type="button"
+          role="tab"
+          class="style-subtab"
+          :class="{ 'is-active': activeStyleTab === 'symbol' }"
+          :aria-selected="activeStyleTab === 'symbol' ? 'true' : 'false'"
+          data-style-subtab="symbol"
+          @click="activeStyleTab = 'symbol'"
+        >
+          符号样式
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="style-subtab"
+          :class="{ 'is-active': activeStyleTab === 'label' }"
+          :aria-selected="activeStyleTab === 'label' ? 'true' : 'false'"
+          data-style-subtab="label"
+          @click="activeStyleTab = 'label'"
+        >
+          <span>文字标注</span>
+          <span
+            class="style-subtab-status"
+            :class="{ 'is-enabled': style.label.enabled }"
+          >
+            {{ style.label.enabled ? '已开启' : '未开启' }}
+          </span>
+        </button>
+      </div>
+
+      <!-- 符号样式分区 -->
+      <div v-show="activeStyleTab === 'symbol'" class="style-tab-pane">
+        <NFormItem label="渲染方式" :show-feedback="false" class="mb-2">
+          <NRadioGroup
+            v-model:value="style.renderMode"
+            size="small"
+            aria-label="渲染方式"
+            data-style-render-mode
+          >
+            <NRadioButton
+              v-for="option in STYLE_RENDER_MODE_OPTIONS"
+              :key="option.value"
+              :value="option.value"
+            >
+              {{ option.label }}
+            </NRadioButton>
+          </NRadioGroup>
+        </NFormItem>
+
+        <!-- 单一符号：点 / 线 / 面分段切换 -->
+        <div v-if="style.renderMode === 'single'" class="style-render-section">
+          <div class="style-geom-tabs" role="tablist" aria-label="几何符号类型">
+            <button
+              v-for="geom in GEOMETRY_TAB_OPTIONS"
+              :key="geom.value"
+              type="button"
+              role="tab"
+              class="style-geom-tab"
+              :class="{ 'is-active': activeGeometry === geom.value }"
+              :aria-selected="activeGeometry === geom.value ? 'true' : 'false'"
+              :data-style-geom-tab="geom.value"
+              @click="activeGeometry = geom.value"
+            >
+              {{ geom.label }}
+              <span
+                v-if="geometryType === geom.value"
+                class="style-geom-dot"
+                title="当前数据集几何类型"
+              />
+            </button>
+          </div>
+
+          <!-- 点符号 -->
+          <div v-if="activeGeometry === 'point'" data-style-group="point">
+            <NGrid :cols="2" :x-gap="10" :y-gap="8">
+              <NGridItem>
+                <NFormItem label="形状" :show-feedback="false">
+                  <NSelect v-model:value="style.point.shape" :options="[...POINT_SHAPE_OPTIONS]" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="大小 (2–64)" :show-feedback="false">
+                  <NInputNumber v-model:value="style.point.size" :min="2" :max="64" :step="1" class="w-full" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="填充颜色" :show-feedback="false">
+                  <NColorPicker v-model:value="style.point.fillColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem :label="`填充透明度 (${Math.round(style.point.fillOpacity * 100)}%)`" :show-feedback="false">
+                  <NSlider v-model:value="style.point.fillOpacity" :min="0" :max="1" :step="0.05" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="描边颜色" :show-feedback="false">
+                  <NColorPicker v-model:value="style.point.strokeColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="描边宽度 (0–10)" :show-feedback="false">
+                  <NInputNumber v-model:value="style.point.strokeWidth" :min="0" :max="10" :step="0.5" class="w-full" />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <button
+              type="button"
+              class="style-details-toggle"
+              :aria-expanded="detailsOpen.point ? 'true' : 'false'"
+              @click="toggleDetails('point')"
+            >
+              <span>更多点符号细节</span>
+              <span class="style-details-meta">描边透明 · 重叠 · 旋转</span>
+              <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': detailsOpen.point }">
+                <ChevronDownOutline />
+              </NIcon>
+            </button>
+            <div v-show="detailsOpen.point" class="style-details-body">
+              <NGrid :cols="2" :x-gap="10" :y-gap="8">
+                <NGridItem>
+                  <NFormItem :label="`描边透明度 (${Math.round(style.point.strokeOpacity * 100)}%)`" :show-feedback="false">
+                    <NSlider v-model:value="style.point.strokeOpacity" :min="0" :max="1" :step="0.05" />
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem>
+                  <NFormItem label="重叠显示" :show-feedback="false">
+                    <div class="flex items-center gap-2">
+                      <NSwitch v-model:value="style.point.allowOverlap" />
+                      <span class="style-inline-hint style-inline-hint--tight">
+                        {{ style.point.allowOverlap ? '允许压盖' : '尽量错开' }}
+                      </span>
+                    </div>
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem>
+                  <NFormItem label="固定旋转角度 (-360–360)" :show-feedback="false">
+                    <NInputNumber
+                      v-model:value="style.point.rotation"
+                      :min="-360"
+                      :max="360"
+                      :step="5"
+                      class="w-full"
+                    />
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem>
+                  <NFormItem label="按字段旋转（可选）" :show-feedback="false">
+                    <NSelect
+                      filterable
+                      tag
+                      clearable
+                      placeholder="选择角度字段"
+                      :options="numericFieldOptions"
+                      :value="style.point.rotationField || null"
+                      @update:value="(value) => (style.point.rotationField = value ? String(value) : '')"
+                    />
+                  </NFormItem>
+                </NGridItem>
+              </NGrid>
+            </div>
+          </div>
+
+          <!-- 线符号 -->
+          <div v-else-if="activeGeometry === 'line'" data-style-group="line">
+            <NGrid :cols="2" :x-gap="10" :y-gap="8">
+              <NGridItem>
+                <NFormItem label="线条颜色" :show-feedback="false">
+                  <NColorPicker v-model:value="style.line.color" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="线宽 (0–20)" :show-feedback="false">
+                  <NInputNumber v-model:value="style.line.width" :min="0" :max="20" :step="0.5" class="w-full" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem :label="`透明度 (${Math.round(style.line.opacity * 100)}%)`" :show-feedback="false">
+                  <NSlider v-model:value="style.line.opacity" :min="0" :max="1" :step="0.05" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="线型" :show-feedback="false">
+                  <NSelect v-model:value="style.line.dashStyle" :options="[...LINE_DASH_OPTIONS]" />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <button
+              type="button"
+              class="style-details-toggle"
+              :aria-expanded="detailsOpen.line ? 'true' : 'false'"
+              @click="toggleDetails('line')"
+            >
+              <span>更多线符号细节</span>
+              <span class="style-details-meta">端点 · 拐角 · 外轮廓</span>
+              <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': detailsOpen.line }">
+                <ChevronDownOutline />
+              </NIcon>
+            </button>
+            <div v-show="detailsOpen.line" class="style-details-body">
+              <NGrid :cols="2" :x-gap="10" :y-gap="8">
+                <NGridItem>
+                  <NFormItem label="线端样式" :show-feedback="false">
+                    <NSelect v-model:value="style.line.lineCap" :options="[...LINE_CAP_OPTIONS]" />
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem>
+                  <NFormItem label="拐角样式" :show-feedback="false">
+                    <NSelect v-model:value="style.line.lineJoin" :options="[...LINE_JOIN_OPTIONS]" />
+                  </NFormItem>
+                </NGridItem>
+                <NGridItem span="2">
+                  <NFormItem label="道路双层外轮廓" :show-feedback="false">
+                    <div class="flex items-center gap-2">
+                      <NSwitch v-model:value="style.line.casingEnabled" />
+                      <span class="style-inline-hint style-inline-hint--tight">
+                        {{ style.line.casingEnabled ? '在线条外侧加一层描边，适合道路' : '关闭时只显示单层线条' }}
+                      </span>
+                    </div>
+                  </NFormItem>
+                </NGridItem>
+                <template v-if="style.line.casingEnabled">
+                  <NGridItem>
+                    <NFormItem label="外轮廓颜色" :show-feedback="false">
+                      <NColorPicker v-model:value="style.line.casingColor" :show-alpha="false" :modes="['hex']" />
+                    </NFormItem>
+                  </NGridItem>
+                  <NGridItem>
+                    <NFormItem label="外轮廓宽度 (0–10)" :show-feedback="false">
+                      <NInputNumber v-model:value="style.line.casingWidth" :min="0" :max="10" :step="0.5" class="w-full" />
+                    </NFormItem>
+                  </NGridItem>
+                </template>
+              </NGrid>
+            </div>
+          </div>
+
+          <!-- 面符号 -->
+          <div v-else data-style-group="polygon">
+            <NGrid :cols="2" :x-gap="10" :y-gap="8">
+              <NGridItem>
+                <NFormItem label="填充颜色" :show-feedback="false">
+                  <NColorPicker v-model:value="style.polygon.fillColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem :label="`填充透明度 (${Math.round(style.polygon.fillOpacity * 100)}%)`" :show-feedback="false">
+                  <NSlider v-model:value="style.polygon.fillOpacity" :min="0" :max="1" :step="0.05" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="边界颜色" :show-feedback="false">
+                  <NColorPicker v-model:value="style.polygon.strokeColor" :show-alpha="false" :modes="['hex']" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="边界宽度 (0–20)" :show-feedback="false">
+                  <NInputNumber v-model:value="style.polygon.strokeWidth" :min="0" :max="20" :step="0.5" class="w-full" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem :label="`边界透明度 (${Math.round(style.polygon.strokeOpacity * 100)}%)`" :show-feedback="false">
+                  <NSlider v-model:value="style.polygon.strokeOpacity" :min="0" :max="1" :step="0.05" />
+                </NFormItem>
+              </NGridItem>
+              <NGridItem>
+                <NFormItem label="边界线型" :show-feedback="false">
+                  <NSelect v-model:value="style.polygon.strokeDashStyle" :options="[...LINE_DASH_OPTIONS]" />
+                </NFormItem>
+              </NGridItem>
+            </NGrid>
+
+            <button
+              type="button"
+              class="style-details-toggle"
+              :aria-expanded="detailsOpen.polygon ? 'true' : 'false'"
+              @click="toggleDetails('polygon')"
+            >
+              <span>更多面符号细节</span>
+              <span class="style-details-meta">填充图案 · 间距 · 线宽</span>
+              <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': detailsOpen.polygon }">
+                <ChevronDownOutline />
+              </NIcon>
+            </button>
+            <div v-show="detailsOpen.polygon" class="style-details-body">
+              <NGrid :cols="2" :x-gap="10" :y-gap="8">
+                <NGridItem>
+                  <NFormItem label="填充图案" :show-feedback="false">
+                    <NSelect v-model:value="style.polygon.fillPattern" :options="[...FILL_PATTERN_OPTIONS]" />
+                  </NFormItem>
+                </NGridItem>
+                <template v-if="style.polygon.fillPattern !== 'solid'">
+                  <NGridItem>
+                    <NFormItem label="图案颜色（留空跟随边界）" :show-feedback="false">
+                      <NColorPicker
+                        :show-alpha="false"
+                        :modes="['hex']"
+                        :value="style.polygon.patternColor || style.polygon.strokeColor"
+                        @update:value="(color) => (style.polygon.patternColor = String(color))"
+                      />
+                    </NFormItem>
+                  </NGridItem>
+                  <NGridItem>
+                    <NFormItem label="图案间距 (4–32)" :show-feedback="false">
+                      <NInputNumber
+                        v-model:value="style.polygon.patternSpacing"
+                        :min="4"
+                        :max="32"
+                        :step="1"
+                        class="w-full"
+                      />
+                    </NFormItem>
+                  </NGridItem>
+                  <NGridItem>
+                    <NFormItem label="图案线宽 / 点径 (0.5–6)" :show-feedback="false">
+                      <NInputNumber
+                        v-model:value="style.polygon.patternStrokeWidth"
+                        :min="0.5"
+                        :max="6"
+                        :step="0.5"
+                        class="w-full"
+                      />
+                    </NFormItem>
+                  </NGridItem>
+                </template>
+              </NGrid>
+            </div>
+          </div>
+        </div>
+
+        <!-- 分类渲染 -->
+        <div v-else-if="style.renderMode === 'categorized'" class="style-render-section" data-style-categorized>
+          <NFormItem label="分类字段" :show-feedback="false" class="mb-2">
+            <div class="flex w-full flex-wrap items-start gap-2">
+              <NSelect
+                class="min-w-0 flex-1"
+                filterable
+                tag
+                clearable
+                placeholder="选择或输入分类字段"
+                :options="fieldOptions"
+                :value="style.categorized.field || null"
+                @update:value="(value) => handleCategoryFieldChange(value ? String(value) : '')"
+              />
               <NButton
-                v-if="!tpl.isBuiltin"
+                type="primary"
+                secondary
+                :loading="classifying"
+                data-style-classify
+                @click="handleClassify"
+              >
+                <template #icon><NIcon><SparklesOutline /></NIcon></template>
+                生成图例
+              </NButton>
+            </div>
+          </NFormItem>
+          <NAlert v-if="classifyError" type="error" :bordered="false" class="mb-2 text-xs">
+            {{ classifyError }}
+          </NAlert>
+          <div v-else-if="classifyHint" class="style-inline-hint mb-2">{{ classifyHint }}</div>
+
+          <div class="style-legend-head">
+            <span>颜色</span>
+            <span>字段取值</span>
+            <span>图例名称</span>
+            <span />
+          </div>
+          <div v-if="style.categorized.items.length === 0" class="style-empty-tip">
+            选择字段后点击「生成图例」，会自动读取字段取值并生成配色。
+          </div>
+          <div v-else class="style-scroll-list">
+            <div
+              v-for="(item, index) in style.categorized.items"
+              :key="`cat-${index}-${String(item.value)}`"
+              class="style-legend-row"
+            >
+              <NColorPicker
+                :show-alpha="false"
+                :modes="['hex']"
+                :value="colorOfSymbol(item.symbol)"
+                @update:value="(color) => setSymbolColor(item, String(color))"
+              />
+              <NInput
+                :value="String(item.value)"
+                placeholder="字段取值"
+                @update:value="(value) => (item.value = value)"
+              />
+              <NInput
+                v-model:value="item.label"
+                placeholder="图例名称"
+                @focus="() => { if (!item.label) item.label = String(item.value) }"
+              />
+              <NButton
                 quaternary
-                size="tiny"
+                size="small"
                 type="error"
-                :loading="deletingTemplateId === tpl.id"
-                aria-label="删除自定义模板"
-                @click="handleDeleteTemplate(tpl)"
+                aria-label="删除该图例"
+                @click="removeCategoryItem(index)"
               >
                 <template #icon><NIcon><TrashOutline /></NIcon></template>
               </NButton>
             </div>
           </div>
-          <div v-else class="style-preset-list">
-            <button
-              v-for="preset in STYLE_PRESETS"
-              :key="preset.id"
-              type="button"
-              class="style-preset-btn"
-              :data-style-preset="preset.id"
-              :title="preset.description"
-              @click="handleApplyPreset(preset)"
-            >
-              <span class="style-preset-name">{{ preset.name }}</span>
-              <span class="style-preset-desc">{{ preset.description }}</span>
-            </button>
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <NButton size="small" secondary :disabled="style.categorized.items.length >= 100" @click="addCategoryItem">
+              <template #icon><NIcon><AddOutline /></NIcon></template>
+              添加图例
+            </NButton>
+            <span class="style-inline-hint style-inline-hint--tight">最多 100 项</span>
+          </div>
+
+          <div class="style-other-box">
+            <div class="flex items-center gap-2">
+              <span class="style-other-title">未匹配到的要素</span>
+              <NSwitch v-model:value="style.categorized.showOther" />
+              <span class="style-inline-hint style-inline-hint--tight">
+                {{ style.categorized.showOther ? '使用「其他」样式显示' : '保持默认符号' }}
+              </span>
+            </div>
+            <div v-if="style.categorized.showOther" class="style-other-body">
+              <NColorPicker
+                :show-alpha="false"
+                :modes="['hex']"
+                :value="otherColor('categorized')"
+                @update:value="(color) => setOtherColor('categorized', String(color))"
+              />
+              <NInput v-model:value="style.categorized.otherLabel" placeholder="其他" />
+            </div>
           </div>
         </div>
-      </div>
 
-      <!-- 渲染方式 -->
-      <NFormItem label="渲染方式">
-        <NRadioGroup v-model:value="style.renderMode" aria-label="渲染方式" data-style-render-mode>
-          <NRadioButton
-            v-for="option in STYLE_RENDER_MODE_OPTIONS"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </NRadioButton>
-        </NRadioGroup>
-      </NFormItem>
-
-      <!-- 单一符号：按几何类型分组 -->
-      <div v-if="style.renderMode === 'single'" class="style-groups">
-        <!-- 点 -->
-        <div class="style-group" data-style-group="point">
-          <button
-            type="button"
-            class="style-group-toggle"
-            :aria-expanded="groupOpen.point ? 'true' : 'false'"
-            @click="toggleGroup('point')"
-          >
-            <span class="style-group-title">点符号</span>
-            <span class="style-group-desc">形状 · 大小 · 填充与描边 · 重叠显示</span>
-            <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': groupOpen.point }">
-              <ChevronDownOutline />
-            </NIcon>
-          </button>
-          <div v-show="groupOpen.point" class="style-group-body">
-            <NGrid :cols="2" :x-gap="10">
-              <NGridItem>
-                <NFormItem label="形状">
-                  <NSelect v-model:value="style.point.shape" :options="[...POINT_SHAPE_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="大小 (2–64)">
-                  <NInputNumber v-model:value="style.point.size" :min="2" :max="64" :step="1" class="w-full" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="填充颜色">
-                  <NColorPicker v-model:value="style.point.fillColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`填充透明度 (${Math.round(style.point.fillOpacity * 100)}%)`">
-                  <NSlider v-model:value="style.point.fillOpacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="描边颜色">
-                  <NColorPicker v-model:value="style.point.strokeColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="描边宽度 (0–10)">
-                  <NInputNumber v-model:value="style.point.strokeWidth" :min="0" :max="10" :step="0.5" class="w-full" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`描边透明度 (${Math.round(style.point.strokeOpacity * 100)}%)`">
-                  <NSlider v-model:value="style.point.strokeOpacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="重叠显示">
-                  <div class="flex items-center gap-2">
-                    <NSwitch v-model:value="style.point.allowOverlap" />
-                    <span class="style-inline-hint style-inline-hint--tight">
-                      {{ style.point.allowOverlap ? '允许点互相压盖' : '尽量错开重叠的点' }}
-                    </span>
-                  </div>
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="固定旋转角度 (-360–360)">
-                  <NInputNumber
-                    v-model:value="style.point.rotation"
-                    :min="-360"
-                    :max="360"
-                    :step="5"
-                    class="w-full"
-                  />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="按字段旋转（可选）">
+        <!-- 规则渲染 -->
+        <div v-else-if="style.renderMode === 'rule_based'" class="style-render-section" data-style-rule-based>
+          <div class="style-inline-hint mb-2">
+            按从上到下的顺序匹配要素，命中第一条启用规则即生效；可留空过滤字段，仅按缩放层级显示。
+          </div>
+          <div v-if="style.ruleBased.rules.length === 0" class="style-empty-tip">
+            还没有规则，点击下方「添加规则」开始配置。
+          </div>
+          <div v-else class="style-scroll-list">
+            <div
+              v-for="(rule, index) in style.ruleBased.rules"
+              :key="`rule-${index}`"
+              class="style-rule-card"
+            >
+              <div class="flex items-center gap-2">
+                <NSwitch v-model:value="rule.enabled" size="small" />
+                <NColorPicker
+                  class="w-20"
+                  :show-alpha="false"
+                  :modes="['hex']"
+                  :value="colorOfSymbol(rule.symbol)"
+                  @update:value="(color) => setSymbolColor(rule, String(color))"
+                />
+                <NInput v-model:value="rule.name" size="small" placeholder="规则名称" class="min-w-0 flex-1" />
+                <NButton
+                  quaternary
+                  size="small"
+                  type="error"
+                  aria-label="删除该规则"
+                  @click="removeRuleItem(index)"
+                >
+                  <template #icon><NIcon><TrashOutline /></NIcon></template>
+                </NButton>
+              </div>
+              <NGrid :cols="3" :x-gap="6" class="mt-2">
+                <NGridItem>
                   <NSelect
+                    size="small"
                     filterable
                     tag
                     clearable
-                    placeholder="选择角度字段"
-                    :options="numericFieldOptions"
-                    :value="style.point.rotationField || null"
-                    @update:value="(value) => (style.point.rotationField = value ? String(value) : '')"
+                    placeholder="字段（可选）"
+                    :options="fieldOptions"
+                    :value="rule.filterField || null"
+                    @update:value="(val) => (rule.filterField = val ? String(val) : '')"
                   />
-                </NFormItem>
-              </NGridItem>
-            </NGrid>
+                </NGridItem>
+                <NGridItem>
+                  <NSelect
+                    size="small"
+                    :value="rule.filterOperator"
+                    :options="[...RULE_FILTER_OPERATOR_OPTIONS]"
+                    @update:value="(val) => updateRuleOperator(rule, val as RuleFilterOperator)"
+                  />
+                </NGridItem>
+                <NGridItem>
+                  <NInput
+                    size="small"
+                    :value="ruleFilterValueText(rule)"
+                    :placeholder="rule.filterOperator === 'in' ? '用逗号分隔多个值' : '匹配值'"
+                    @update:value="(val) => updateRuleFilterValue(rule, val)"
+                  />
+                </NGridItem>
+              </NGrid>
+              <NGrid :cols="2" :x-gap="6" class="mt-1.5">
+                <NGridItem>
+                  <NInputNumber
+                    size="small"
+                    :value="rule.minZoom"
+                    :min="0"
+                    :max="22"
+                    :show-button="false"
+                    placeholder="最小显示层级"
+                    class="w-full"
+                    @update:value="(val) => (rule.minZoom = typeof val === 'number' ? val : null)"
+                  />
+                </NGridItem>
+                <NGridItem>
+                  <NInputNumber
+                    size="small"
+                    :value="rule.maxZoom"
+                    :min="0"
+                    :max="22"
+                    :show-button="false"
+                    placeholder="最大显示层级"
+                    class="w-full"
+                    @update:value="(val) => (rule.maxZoom = typeof val === 'number' ? val : null)"
+                  />
+                </NGridItem>
+              </NGrid>
+            </div>
           </div>
-        </div>
 
-        <!-- 线 -->
-        <div class="style-group" data-style-group="line">
-          <button
-            type="button"
-            class="style-group-toggle"
-            :aria-expanded="groupOpen.line ? 'true' : 'false'"
-            @click="toggleGroup('line')"
-          >
-            <span class="style-group-title">线符号</span>
-            <span class="style-group-desc">颜色 · 线宽 · 透明度 · 线型 · 端点拐角 · 外轮廓</span>
-            <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': groupOpen.line }">
-              <ChevronDownOutline />
-            </NIcon>
-          </button>
-          <div v-show="groupOpen.line" class="style-group-body">
-            <NGrid :cols="2" :x-gap="10">
-              <NGridItem>
-                <NFormItem label="线条颜色">
-                  <NColorPicker v-model:value="style.line.color" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="线宽 (0–20)">
-                  <NInputNumber v-model:value="style.line.width" :min="0" :max="20" :step="0.5" class="w-full" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`透明度 (${Math.round(style.line.opacity * 100)}%)`">
-                  <NSlider v-model:value="style.line.opacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="线型">
-                  <NSelect v-model:value="style.line.dashStyle" :options="[...LINE_DASH_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="线端样式">
-                  <NSelect v-model:value="style.line.lineCap" :options="[...LINE_CAP_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="拐角样式">
-                  <NSelect v-model:value="style.line.lineJoin" :options="[...LINE_JOIN_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem span="2">
-                <NFormItem label="道路双层外轮廓">
-                  <div class="flex items-center gap-2">
-                    <NSwitch v-model:value="style.line.casingEnabled" />
-                    <span class="style-inline-hint style-inline-hint--tight">
-                      {{ style.line.casingEnabled ? '在线条外侧加一层描边，适合道路' : '关闭时只显示单层线条' }}
-                    </span>
-                  </div>
-                </NFormItem>
-              </NGridItem>
-              <template v-if="style.line.casingEnabled">
-                <NGridItem>
-                  <NFormItem label="外轮廓颜色">
-                    <NColorPicker v-model:value="style.line.casingColor" :show-alpha="false" :modes="['hex']" />
-                  </NFormItem>
-                </NGridItem>
-                <NGridItem>
-                  <NFormItem label="外轮廓宽度 (0–10)">
-                    <NInputNumber v-model:value="style.line.casingWidth" :min="0" :max="10" :step="0.5" class="w-full" />
-                  </NFormItem>
-                </NGridItem>
-              </template>
-            </NGrid>
-          </div>
-        </div>
-
-        <!-- 面 -->
-        <div class="style-group" data-style-group="polygon">
-          <button
-            type="button"
-            class="style-group-toggle"
-            :aria-expanded="groupOpen.polygon ? 'true' : 'false'"
-            @click="toggleGroup('polygon')"
-          >
-            <span class="style-group-title">面符号</span>
-            <span class="style-group-desc">填充 · 不透明度 · 边界颜色与线型</span>
-            <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': groupOpen.polygon }">
-              <ChevronDownOutline />
-            </NIcon>
-          </button>
-          <div v-show="groupOpen.polygon" class="style-group-body">
-            <NGrid :cols="2" :x-gap="10">
-              <NGridItem>
-                <NFormItem label="填充颜色">
-                  <NColorPicker v-model:value="style.polygon.fillColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`填充透明度 (${Math.round(style.polygon.fillOpacity * 100)}%)`">
-                  <NSlider v-model:value="style.polygon.fillOpacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="边界颜色">
-                  <NColorPicker v-model:value="style.polygon.strokeColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="边界宽度 (0–20)">
-                  <NInputNumber v-model:value="style.polygon.strokeWidth" :min="0" :max="20" :step="0.5" class="w-full" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`边界透明度 (${Math.round(style.polygon.strokeOpacity * 100)}%)`">
-                  <NSlider v-model:value="style.polygon.strokeOpacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="边界线型">
-                  <NSelect v-model:value="style.polygon.strokeDashStyle" :options="[...LINE_DASH_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="填充图案">
-                  <NSelect v-model:value="style.polygon.fillPattern" :options="[...FILL_PATTERN_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <template v-if="style.polygon.fillPattern !== 'solid'">
-                <NGridItem>
-                  <NFormItem label="图案颜色（留空跟随边界）">
-                    <NColorPicker
-                      :show-alpha="false"
-                      :modes="['hex']"
-                      :value="style.polygon.patternColor || style.polygon.strokeColor"
-                      @update:value="(color) => (style.polygon.patternColor = String(color))"
-                    />
-                  </NFormItem>
-                </NGridItem>
-                <NGridItem>
-                  <NFormItem label="图案间距 (4–32)">
-                    <NInputNumber
-                      v-model:value="style.polygon.patternSpacing"
-                      :min="4"
-                      :max="32"
-                      :step="1"
-                      class="w-full"
-                    />
-                  </NFormItem>
-                </NGridItem>
-                <NGridItem>
-                  <NFormItem label="图案线宽 / 点径 (0.5–6)">
-                    <NInputNumber
-                      v-model:value="style.polygon.patternStrokeWidth"
-                      :min="0.5"
-                      :max="6"
-                      :step="0.5"
-                      class="w-full"
-                    />
-                  </NFormItem>
-                </NGridItem>
-              </template>
-            </NGrid>
-          </div>
-        </div>
-      </div>
-
-      <!-- 分类渲染 -->
-      <div v-else-if="style.renderMode === 'categorized'" class="style-render-section" data-style-categorized>
-        <NFormItem label="分类字段">
-          <div class="flex w-full flex-wrap items-start gap-2">
-            <NSelect
-              class="min-w-0 flex-1"
-              filterable
-              tag
-              clearable
-              placeholder="选择或输入分类字段"
-              :options="fieldOptions"
-              :value="style.categorized.field || null"
-              @update:value="(value) => handleCategoryFieldChange(value ? String(value) : '')"
-            />
-            <NButton
-              type="primary"
-              secondary
-              :loading="classifying"
-              data-style-classify
-              @click="handleClassify"
-            >
-              <template #icon><NIcon><SparklesOutline /></NIcon></template>
-              生成图例
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <NButton size="small" secondary :disabled="style.ruleBased.rules.length >= 64" @click="addRuleItem">
+              <template #icon><NIcon><AddOutline /></NIcon></template>
+              添加规则
             </NButton>
+            <span class="style-inline-hint style-inline-hint--tight">最多 64 条规则</span>
           </div>
-        </NFormItem>
-        <NAlert v-if="classifyError" type="error" :bordered="false" class="mb-2 text-xs">
-          {{ classifyError }}
-        </NAlert>
-        <div v-else-if="classifyHint" class="style-inline-hint mb-2">{{ classifyHint }}</div>
 
-        <div class="style-legend-head">
-          <span>颜色</span>
-          <span>字段取值</span>
-          <span>图例名称</span>
-          <span />
-        </div>
-        <div v-if="style.categorized.items.length === 0" class="style-empty-tip">
-          选择字段后点击「生成图例」，会自动读取字段取值并生成配色。
-        </div>
-        <div
-          v-for="(item, index) in style.categorized.items"
-          v-else
-          :key="`cat-${index}-${String(item.value)}`"
-          class="style-legend-row"
-        >
-          <NColorPicker
-            :show-alpha="false"
-            :modes="['hex']"
-            :value="colorOfSymbol(item.symbol)"
-            @update:value="(color) => setSymbolColor(item, String(color))"
-          />
-          <NInput
-            :value="String(item.value)"
-            placeholder="字段取值"
-            @update:value="(value) => (item.value = value)"
-          />
-          <NInput
-            v-model:value="item.label"
-            placeholder="图例名称"
-            @focus="() => { if (!item.label) item.label = String(item.value) }"
-          />
-          <NButton
-            quaternary
-            size="small"
-            type="error"
-            aria-label="删除该图例"
-            @click="removeCategoryItem(index)"
-          >
-            <template #icon><NIcon><TrashOutline /></NIcon></template>
-          </NButton>
-        </div>
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <NButton size="small" secondary :disabled="style.categorized.items.length >= 100" @click="addCategoryItem">
-            <template #icon><NIcon><AddOutline /></NIcon></template>
-            添加图例
-          </NButton>
-          <span class="style-inline-hint style-inline-hint--tight">最多 100 项</span>
+          <div class="style-other-box">
+            <div class="flex items-center gap-2">
+              <span class="style-other-title">未命中任何规则的要素</span>
+              <NSwitch v-model:value="style.ruleBased.showOther" />
+              <span class="style-inline-hint style-inline-hint--tight">
+                {{ style.ruleBased.showOther ? '使用「其他」样式显示' : '保持默认或隐藏' }}
+              </span>
+            </div>
+            <div v-if="style.ruleBased.showOther" class="style-other-body">
+              <NColorPicker
+                :show-alpha="false"
+                :modes="['hex']"
+                :value="otherColor('rule_based')"
+                @update:value="(color) => setOtherColor('rule_based', String(color))"
+              />
+              <NInput v-model:value="style.ruleBased.otherLabel" placeholder="其他" />
+            </div>
+          </div>
         </div>
 
-        <div class="style-other-box">
-          <div class="flex items-center gap-2">
-            <span class="style-other-title">未匹配到的要素</span>
-            <NSwitch v-model:value="style.categorized.showOther" />
-            <span class="style-inline-hint style-inline-hint--tight">
-              {{ style.categorized.showOther ? '使用「其他」样式显示' : '保持默认符号' }}
-            </span>
-          </div>
-          <div v-if="style.categorized.showOther" class="style-other-body">
-            <NColorPicker
-              :show-alpha="false"
-              :modes="['hex']"
-              :value="otherColor('categorized')"
-              @update:value="(color) => setOtherColor('categorized', String(color))"
-            />
-            <NInput v-model:value="style.categorized.otherLabel" placeholder="其他" />
-          </div>
-        </div>
-      </div>
-
-      <!-- 规则渲染 -->
-      <div v-else-if="style.renderMode === 'rule_based'" class="style-render-section" data-style-rule-based>
-        <div class="style-inline-hint mb-2">
-          按从上到下的顺序匹配要素，命中第一条启用规则即生效；可留空过滤字段，仅按缩放层级显示。
-        </div>
-        <div v-if="style.ruleBased.rules.length === 0" class="style-empty-tip">
-          还没有规则，点击下方「添加规则」开始配置。
-        </div>
-        <div
-          v-for="(rule, index) in style.ruleBased.rules"
-          v-else
-          :key="`rule-${index}`"
-          class="style-rule-card"
-        >
-          <div class="flex items-center gap-2">
-            <NSwitch v-model:value="rule.enabled" size="small" />
-            <NColorPicker
-              class="w-20"
-              :show-alpha="false"
-              :modes="['hex']"
-              :value="colorOfSymbol(rule.symbol)"
-              @update:value="(color) => setSymbolColor(rule, String(color))"
-            />
-            <NInput v-model:value="rule.name" size="small" placeholder="规则名称" class="min-w-0 flex-1" />
-            <NButton
-              quaternary
-              size="small"
-              type="error"
-              aria-label="删除该规则"
-              @click="removeRuleItem(index)"
-            >
-              <template #icon><NIcon><TrashOutline /></NIcon></template>
-            </NButton>
-          </div>
-          <NGrid :cols="3" :x-gap="6" class="mt-2">
-            <NGridItem>
+        <!-- 分级渲染 -->
+        <div v-else class="style-render-section" data-style-graduated>
+          <NFormItem label="数值字段" :show-feedback="false" class="mb-2">
+            <div class="flex w-full flex-wrap items-start gap-2">
               <NSelect
-                size="small"
+                class="min-w-0 flex-1"
                 filterable
                 tag
                 clearable
-                placeholder="字段（可选）"
-                :options="fieldOptions"
-                :value="rule.filterField || null"
-                @update:value="(val) => (rule.filterField = val ? String(val) : '')"
-              />
-            </NGridItem>
-            <NGridItem>
-              <NSelect
-                size="small"
-                :value="rule.filterOperator"
-                :options="[...RULE_FILTER_OPERATOR_OPTIONS]"
-                @update:value="(val) => updateRuleOperator(rule, val as RuleFilterOperator)"
-              />
-            </NGridItem>
-            <NGridItem>
-              <NInput
-                size="small"
-                :value="ruleFilterValueText(rule)"
-                :placeholder="rule.filterOperator === 'in' ? '用逗号分隔多个值' : '匹配值'"
-                @update:value="(val) => updateRuleFilterValue(rule, val)"
-              />
-            </NGridItem>
-          </NGrid>
-          <NGrid :cols="2" :x-gap="6" class="mt-1.5">
-            <NGridItem>
-              <NInputNumber
-                size="small"
-                :value="rule.minZoom"
-                :min="0"
-                :max="22"
-                :show-button="false"
-                placeholder="最小显示层级"
-                class="w-full"
-                @update:value="(val) => (rule.minZoom = typeof val === 'number' ? val : null)"
-              />
-            </NGridItem>
-            <NGridItem>
-              <NInputNumber
-                size="small"
-                :value="rule.maxZoom"
-                :min="0"
-                :max="22"
-                :show-button="false"
-                placeholder="最大显示层级"
-                class="w-full"
-                @update:value="(val) => (rule.maxZoom = typeof val === 'number' ? val : null)"
-              />
-            </NGridItem>
-          </NGrid>
-        </div>
-
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <NButton size="small" secondary :disabled="style.ruleBased.rules.length >= 64" @click="addRuleItem">
-            <template #icon><NIcon><AddOutline /></NIcon></template>
-            添加规则
-          </NButton>
-          <span class="style-inline-hint style-inline-hint--tight">最多 64 条规则</span>
-        </div>
-
-        <div class="style-other-box">
-          <div class="flex items-center gap-2">
-            <span class="style-other-title">未命中任何规则的要素</span>
-            <NSwitch v-model:value="style.ruleBased.showOther" />
-            <span class="style-inline-hint style-inline-hint--tight">
-              {{ style.ruleBased.showOther ? '使用「其他」样式显示' : '保持默认或隐藏' }}
-            </span>
-          </div>
-          <div v-if="style.ruleBased.showOther" class="style-other-body">
-            <NColorPicker
-              :show-alpha="false"
-              :modes="['hex']"
-              :value="otherColor('rule_based')"
-              @update:value="(color) => setOtherColor('rule_based', String(color))"
-            />
-            <NInput v-model:value="style.ruleBased.otherLabel" placeholder="其他" />
-          </div>
-        </div>
-      </div>
-
-      <!-- 分级渲染 -->
-      <div v-else class="style-render-section" data-style-graduated>
-        <NFormItem label="数值字段">
-          <div class="flex w-full flex-wrap items-start gap-2">
-            <NSelect
-              class="min-w-0 flex-1"
-              filterable
-              tag
-              clearable
-              :placeholder="hasNumericFields ? '选择或输入数值字段' : '当前数据集没有数值字段'"
-              :options="numericFieldOptions"
-              :value="style.graduated.field || null"
-              @update:value="(value) => handleGraduatedFieldChange(value ? String(value) : '')"
-            >
-              <template #empty>当前数据集没有数值字段，请改用「分类渲染」</template>
-            </NSelect>
-            <NButton
-              type="primary"
-              secondary
-              :loading="graduating"
-              :disabled="hasFieldTypeInfo && !hasNumericFields"
-              data-style-graduate
-              @click="handleAutoGraduate"
-            >
-              <template #icon><NIcon><SparklesOutline /></NIcon></template>
-              生成区间
-            </NButton>
-          </div>
-        </NFormItem>
-        <div v-if="hasFieldTypeInfo && !hasNumericFields" class="style-inline-hint mb-2">
-          <template v-if="nonNumericFieldNames.length > 0">
-            当前数据集只有文本或其他非数值字段（{{ nonNumericFieldNames.join('、') }}），无法分级；请改用「分类渲染」或选择包含数值字段的数据集。
-          </template>
-          <template v-else>
-            当前数据集没有数值字段，无法分级；请改用「分类渲染」或选择包含数值字段的数据集。
-          </template>
-        </div>
-
-        <NGrid :cols="2" :x-gap="10">
-          <NGridItem>
-            <NFormItem label="分级数量 (2–20)">
-              <NInputNumber v-model:value="classCount" :min="2" :max="20" :step="1" class="w-full" />
-            </NFormItem>
-          </NGridItem>
-          <NGridItem>
-            <NFormItem label="分级算法">
-              <NSelect v-model:value="graduatedAlgorithm" :options="[...GRADUATED_METHOD_OPTIONS]" />
-            </NFormItem>
-          </NGridItem>
-        </NGrid>
-
-        <NFormItem label="色带">
-          <NSelect
-            class="w-full"
-            :value="style.graduated.colorRamp"
-            :options="[...COLOR_RAMP_OPTIONS]"
-            :render-label="renderRampLabel"
-            :menu-props="{ class: 'style-ramp-select-menu' }"
-            placeholder="请选择色带"
-            data-style-ramp-select
-            @update:value="(value) => handleRampChange(String(value))"
-          />
-        </NFormItem>
-
-        <NAlert v-if="graduateError" type="error" :bordered="false" class="mb-2 text-xs">
-          {{ graduateError }}
-        </NAlert>
-        <div v-else-if="graduateHint" class="style-inline-hint mb-2">{{ graduateHint }}</div>
-
-        <div
-          v-if="style.graduated.breaks.length > 0"
-          class="style-ramp-band"
-          data-style-ramp-band
-          aria-label="当前分级色带"
-        >
-          <span
-            v-for="(item, index) in style.graduated.breaks"
-            :key="`band-${index}`"
-            class="style-ramp-band-seg"
-            :style="{ background: colorOfSymbol(item.symbol) }"
-            :title="item.label || `第 ${index + 1} 级`"
-          />
-        </div>
-
-        <div class="style-grad-head">
-          <span>颜色</span>
-          <span>最小值</span>
-          <span>最大值</span>
-          <span>区间名称</span>
-          <span />
-        </div>
-        <div v-if="style.graduated.breaks.length === 0" class="style-empty-tip">
-          选择数值字段后点击「生成区间」，会按所选算法和色带生成分级区间。
-        </div>
-        <div
-          v-for="(item, index) in style.graduated.breaks"
-          v-else
-          :key="`grad-${index}`"
-          class="style-grad-row"
-        >
-          <NColorPicker
-            :show-alpha="false"
-            :modes="['hex']"
-            :value="colorOfSymbol(item.symbol)"
-            @update:value="(color) => setSymbolColor(item, String(color))"
-          />
-          <NInputNumber
-            :value="item.min"
-            :show-button="false"
-            placeholder="最小"
-            @update:value="(value) => updateBreakRange(item, 'min', value)"
-          />
-          <NInputNumber
-            :value="item.max"
-            :show-button="false"
-            placeholder="最大"
-            @update:value="(value) => updateBreakRange(item, 'max', value)"
-          />
-          <NInput v-model:value="item.label" placeholder="区间名称" />
-          <NButton
-            quaternary
-            size="small"
-            type="error"
-            aria-label="删除该区间"
-            @click="removeGraduatedBreak(index)"
-          >
-            <template #icon><NIcon><TrashOutline /></NIcon></template>
-          </NButton>
-        </div>
-        <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <NButton size="small" secondary :disabled="style.graduated.breaks.length >= 32" @click="addGraduatedBreak">
-            <template #icon><NIcon><AddOutline /></NIcon></template>
-            添加区间
-          </NButton>
-          <span class="style-inline-hint style-inline-hint--tight">区间可手动微调，最多 32 个</span>
-        </div>
-
-        <div class="style-other-box">
-          <div class="flex items-center gap-2">
-            <span class="style-other-title">未落入区间的要素</span>
-            <NSwitch v-model:value="style.graduated.showOther" />
-            <span class="style-inline-hint style-inline-hint--tight">
-              {{ style.graduated.showOther ? '使用「其他」样式显示' : '保持默认符号' }}
-            </span>
-          </div>
-          <div v-if="style.graduated.showOther" class="style-other-body">
-            <NColorPicker
-              :show-alpha="false"
-              :modes="['hex']"
-              :value="otherColor('graduated')"
-              @update:value="(color) => setOtherColor('graduated', String(color))"
-            />
-            <NInput v-model:value="style.graduated.otherLabel" placeholder="其他" />
-          </div>
-        </div>
-      </div>
-
-      <!-- 独立文字标注折叠区 -->
-      <div class="style-group style-label-group" data-style-label-group>
-        <button
-          type="button"
-          class="style-group-toggle"
-          :aria-expanded="labelOpen ? 'true' : 'false'"
-          @click="labelOpen = !labelOpen"
-        >
-          <span class="style-group-title">文字标注</span>
-          <span class="style-group-desc">
-            {{ style.label.enabled ? '已启用 · 位置 · 字号 · 光晕 · 显示层级' : '默认关闭 · 点击展开设置' }}
-          </span>
-          <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': labelOpen }">
-            <ChevronDownOutline />
-          </NIcon>
-        </button>
-        <div v-show="labelOpen" class="style-group-body">
-          <NFormItem label="启用文字标注">
-            <div class="flex items-center gap-2">
-              <NSwitch v-model:value="style.label.enabled" />
-              <span class="style-inline-hint style-inline-hint--tight">
-                {{ style.label.enabled ? '保存后在地图上显示要素名称' : '关闭时不显示文字' }}
-              </span>
+                :placeholder="hasNumericFields ? '选择或输入数值字段' : '当前数据集没有数值字段'"
+                :options="numericFieldOptions"
+                :value="style.graduated.field || null"
+                @update:value="(value) => handleGraduatedFieldChange(value ? String(value) : '')"
+              >
+                <template #empty>当前数据集没有数值字段，请改用「分类渲染」</template>
+              </NSelect>
+              <NButton
+                type="primary"
+                secondary
+                :loading="graduating"
+                :disabled="hasFieldTypeInfo && !hasNumericFields"
+                data-style-graduate
+                @click="handleAutoGraduate"
+              >
+                <template #icon><NIcon><SparklesOutline /></NIcon></template>
+                生成区间
+              </NButton>
             </div>
           </NFormItem>
-          <template v-if="style.label.enabled">
-            <NGrid :cols="2" :x-gap="10">
-              <NGridItem span="2">
-                <NFormItem label="标注字段">
-                  <NSelect
-                    filterable
-                    tag
-                    clearable
-                    placeholder="选择或输入标注字段"
-                    :options="fieldOptions"
-                    :value="style.label.field || null"
-                    @update:value="(value) => (style.label.field = value ? String(value) : '')"
-                  />
-                </NFormItem>
-              </NGridItem>
+          <div v-if="hasFieldTypeInfo && !hasNumericFields" class="style-inline-hint mb-2">
+            <template v-if="nonNumericFieldNames.length > 0">
+              当前数据集只有文本或其他非数值字段（{{ nonNumericFieldNames.join('、') }}），无法分级；请改用「分类渲染」或选择包含数值字段的数据集。
+            </template>
+            <template v-else>
+              当前数据集没有数值字段，无法分级；请改用「分类渲染」或选择包含数值字段的数据集。
+            </template>
+          </div>
+
+          <NGrid :cols="2" :x-gap="10" :y-gap="8" class="mb-2">
+            <NGridItem>
+              <NFormItem label="分级数量 (2–20)" :show-feedback="false">
+                <NInputNumber v-model:value="classCount" :min="2" :max="20" :step="1" class="w-full" />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem label="分级算法" :show-feedback="false">
+                <NSelect v-model:value="graduatedAlgorithm" :options="[...GRADUATED_METHOD_OPTIONS]" />
+              </NFormItem>
+            </NGridItem>
+          </NGrid>
+
+          <NFormItem label="色带" :show-feedback="false" class="mb-2">
+            <NSelect
+              class="w-full"
+              :value="style.graduated.colorRamp"
+              :options="[...COLOR_RAMP_OPTIONS]"
+              :render-label="renderRampLabel"
+              :menu-props="{ class: 'style-ramp-select-menu' }"
+              placeholder="请选择色带"
+              data-style-ramp-select
+              @update:value="(value) => handleRampChange(String(value))"
+            />
+          </NFormItem>
+
+          <NAlert v-if="graduateError" type="error" :bordered="false" class="mb-2 text-xs">
+            {{ graduateError }}
+          </NAlert>
+          <div v-else-if="graduateHint" class="style-inline-hint mb-2">{{ graduateHint }}</div>
+
+          <div
+            v-if="style.graduated.breaks.length > 0"
+            class="style-ramp-band"
+            data-style-ramp-band
+            aria-label="当前分级色带"
+          >
+            <span
+              v-for="(item, index) in style.graduated.breaks"
+              :key="`band-${index}`"
+              class="style-ramp-band-seg"
+              :style="{ background: colorOfSymbol(item.symbol) }"
+              :title="item.label || `第 ${index + 1} 级`"
+            />
+          </div>
+
+          <div class="style-grad-head">
+            <span>颜色</span>
+            <span>最小值</span>
+            <span>最大值</span>
+            <span>区间名称</span>
+            <span />
+          </div>
+          <div v-if="style.graduated.breaks.length === 0" class="style-empty-tip">
+            选择数值字段后点击「生成区间」，会按所选算法和色带生成分级区间。
+          </div>
+          <div v-else class="style-scroll-list">
+            <div
+              v-for="(item, index) in style.graduated.breaks"
+              :key="`grad-${index}`"
+              class="style-grad-row"
+            >
+              <NColorPicker
+                :show-alpha="false"
+                :modes="['hex']"
+                :value="colorOfSymbol(item.symbol)"
+                @update:value="(color) => setSymbolColor(item, String(color))"
+              />
+              <NInputNumber
+                :value="item.min"
+                :show-button="false"
+                placeholder="最小"
+                @update:value="(value) => updateBreakRange(item, 'min', value)"
+              />
+              <NInputNumber
+                :value="item.max"
+                :show-button="false"
+                placeholder="最大"
+                @update:value="(value) => updateBreakRange(item, 'max', value)"
+              />
+              <NInput v-model:value="item.label" placeholder="区间名称" />
+              <NButton
+                quaternary
+                size="small"
+                type="error"
+                aria-label="删除该区间"
+                @click="removeGraduatedBreak(index)"
+              >
+                <template #icon><NIcon><TrashOutline /></NIcon></template>
+              </NButton>
+            </div>
+          </div>
+          <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <NButton size="small" secondary :disabled="style.graduated.breaks.length >= 32" @click="addGraduatedBreak">
+              <template #icon><NIcon><AddOutline /></NIcon></template>
+              添加区间
+            </NButton>
+            <span class="style-inline-hint style-inline-hint--tight">区间可手动微调，最多 32 个</span>
+          </div>
+
+          <div class="style-other-box">
+            <div class="flex items-center gap-2">
+              <span class="style-other-title">未落入区间的要素</span>
+              <NSwitch v-model:value="style.graduated.showOther" />
+              <span class="style-inline-hint style-inline-hint--tight">
+                {{ style.graduated.showOther ? '使用「其他」样式显示' : '保持默认符号' }}
+              </span>
+            </div>
+            <div v-if="style.graduated.showOther" class="style-other-body">
+              <NColorPicker
+                :show-alpha="false"
+                :modes="['hex']"
+                :value="otherColor('graduated')"
+                @update:value="(color) => setOtherColor('graduated', String(color))"
+              />
+              <NInput v-model:value="style.graduated.otherLabel" placeholder="其他" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 文字标注分区 -->
+      <div
+        v-show="activeStyleTab === 'label'"
+        class="style-render-section"
+        data-style-label-group
+      >
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="style-other-title">启用文字标注</span>
+            <NSwitch v-model:value="style.label.enabled" />
+          </div>
+          <span class="style-inline-hint style-inline-hint--tight">
+            {{ style.label.enabled ? '保存后在地图上显示要素名称' : '关闭时不显示文字' }}
+          </span>
+        </div>
+
+        <template v-if="style.label.enabled">
+          <NGrid :cols="2" :x-gap="10" :y-gap="8">
+            <NGridItem span="2">
+              <NFormItem label="标注字段" :show-feedback="false">
+                <NSelect
+                  filterable
+                  tag
+                  clearable
+                  placeholder="选择或输入标注字段"
+                  :options="fieldOptions"
+                  :value="style.label.field || null"
+                  @update:value="(value) => (style.label.field = value ? String(value) : '')"
+                />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem label="字号 (8–48)" :show-feedback="false">
+                <NInputNumber v-model:value="style.label.size" :min="8" :max="48" :step="1" class="w-full" />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem label="文字颜色" :show-feedback="false">
+                <NColorPicker v-model:value="style.label.color" :show-alpha="false" :modes="['hex']" />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem :label="`文字透明度 (${Math.round(style.label.opacity * 100)}%)`" :show-feedback="false">
+                <NSlider v-model:value="style.label.opacity" :min="0" :max="1" :step="0.05" />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem label="放置方式" :show-feedback="false">
+                <NSelect v-model:value="style.label.placement" :options="[...LABEL_PLACEMENT_OPTIONS]" />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem label="光晕颜色" :show-feedback="false">
+                <NColorPicker v-model:value="style.label.haloColor" :show-alpha="false" :modes="['hex']" />
+              </NFormItem>
+            </NGridItem>
+            <NGridItem>
+              <NFormItem label="光晕宽度 (0–8)" :show-feedback="false">
+                <NInputNumber v-model:value="style.label.haloRadius" :min="0" :max="8" :step="0.5" class="w-full" />
+              </NFormItem>
+            </NGridItem>
+          </NGrid>
+
+          <button
+            type="button"
+            class="style-details-toggle"
+            :aria-expanded="detailsOpen.label ? 'true' : 'false'"
+            @click="toggleDetails('label')"
+          >
+            <span>更多标注细节</span>
+            <span class="style-details-meta">偏移 · 层级 · 换行 · 旋转</span>
+            <NIcon class="ml-auto transition-transform" :class="{ 'rotate-180': detailsOpen.label }">
+              <ChevronDownOutline />
+            </NIcon>
+          </button>
+          <div v-show="detailsOpen.label" class="style-details-body">
+            <NGrid :cols="2" :x-gap="10" :y-gap="8">
               <NGridItem>
-                <NFormItem label="字号 (8–48)">
-                  <NInputNumber v-model:value="style.label.size" :min="8" :max="48" :step="1" class="w-full" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="文字颜色">
-                  <NColorPicker v-model:value="style.label.color" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem :label="`文字透明度 (${Math.round(style.label.opacity * 100)}%)`">
-                  <NSlider v-model:value="style.label.opacity" :min="0" :max="1" :step="0.05" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="放置方式">
-                  <NSelect v-model:value="style.label.placement" :options="[...LABEL_PLACEMENT_OPTIONS]" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="光晕颜色">
-                  <NColorPicker v-model:value="style.label.haloColor" :show-alpha="false" :modes="['hex']" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="光晕宽度 (0–8)">
-                  <NInputNumber v-model:value="style.label.haloRadius" :min="0" :max="8" :step="0.5" class="w-full" />
-                </NFormItem>
-              </NGridItem>
-              <NGridItem>
-                <NFormItem label="水平偏移 (-50–50)">
+                <NFormItem label="水平偏移 (-50–50)" :show-feedback="false">
                   <NInputNumber v-model:value="style.label.offsetX" :min="-50" :max="50" :step="1" class="w-full" />
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="垂直偏移 (-50–50)">
+                <NFormItem label="垂直偏移 (-50–50)" :show-feedback="false">
                   <NInputNumber v-model:value="style.label.offsetY" :min="-50" :max="50" :step="1" class="w-full" />
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="防重叠间距 (0–200)">
+                <NFormItem label="防重叠间距 (0–200)" :show-feedback="false">
                   <NInputNumber v-model:value="style.label.minDistance" :min="0" :max="200" :step="1" class="w-full" />
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="允许文字压盖">
+                <NFormItem label="允许文字压盖" :show-feedback="false">
                   <div class="flex items-center gap-2">
                     <NSwitch v-model:value="style.label.allowOverlap" />
                     <span class="style-inline-hint style-inline-hint--tight">
-                      {{ style.label.allowOverlap ? '允许重叠显示' : '自动错开重叠文字' }}
+                      {{ style.label.allowOverlap ? '允许重叠' : '自动错开' }}
                     </span>
                   </div>
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="最小显示层级 (0–22)">
+                <NFormItem label="最小显示层级 (0–22)" :show-feedback="false">
                   <NInputNumber
                     :value="style.label.minZoom"
                     :min="0"
@@ -1641,7 +1756,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="最大显示层级 (0–22)">
+                <NFormItem label="最大显示层级 (0–22)" :show-feedback="false">
                   <NInputNumber
                     :value="style.label.maxZoom"
                     :min="0"
@@ -1654,7 +1769,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
               <NGridItem span="2">
-                <NFormItem label="标注拼接模板（可选，如 {name} ({code})）">
+                <NFormItem label="标注拼接模板（可选，如 {name} ({code})）" :show-feedback="false">
                   <NInput
                     v-model:value="style.label.template"
                     maxlength="120"
@@ -1663,7 +1778,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="自动换行宽度 (0–400)">
+                <NFormItem label="自动换行宽度 (0–400)" :show-feedback="false">
                   <NInputNumber
                     v-model:value="style.label.wrapWidth"
                     :min="0"
@@ -1674,7 +1789,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="字符间距 (0–20)">
+                <NFormItem label="字符间距 (0–20)" :show-feedback="false">
                   <NInputNumber
                     v-model:value="style.label.characterSpacing"
                     :min="0"
@@ -1685,7 +1800,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="沿线重复间距 (0–1000)">
+                <NFormItem label="沿线重复间距 (0–1000)" :show-feedback="false">
                   <NInputNumber
                     v-model:value="style.label.repeatDistance"
                     :min="0"
@@ -1696,7 +1811,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
               <NGridItem>
-                <NFormItem label="标注旋转角度 (-360–360)">
+                <NFormItem label="标注旋转角度 (-360–360)" :show-feedback="false">
                   <NInputNumber
                     v-model:value="style.label.rotation"
                     :min="-360"
@@ -1707,11 +1822,11 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
                 </NFormItem>
               </NGridItem>
             </NGrid>
-            <div class="style-inline-hint">
+            <div class="style-inline-hint mt-2">
               缩放层级留空表示不限制；自动换行与沿线重复填 0 表示不启用。
             </div>
-          </template>
-        </div>
+          </div>
+        </template>
       </div>
     </template>
 
@@ -1768,18 +1883,187 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
   color: var(--gis-text-secondary);
 }
 
-.style-top-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 10px;
-  margin-bottom: 4px;
+.style-template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.style-preset-box {
+.style-popover-body {
+  max-height: 280px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gis-border-strong) transparent;
+}
+
+.style-subtabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
   border: 1px solid var(--gis-border);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: 9px;
   background: var(--gis-card-elevated);
+}
+
+.style-subtab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--gis-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.style-subtab:hover {
+  color: var(--gis-text);
+  background: var(--gis-accent-soft);
+}
+
+.style-subtab:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.style-subtab.is-active {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-accent-soft);
+  color: var(--gis-accent);
+}
+
+.style-subtab-status {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--gis-text-muted);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.style-subtab-status.is-enabled {
+  color: var(--gis-health-ok-text, #10b981);
+  background: var(--gis-health-ok-bg, rgba(16, 185, 129, 0.14));
+}
+
+.style-tab-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.style-geom-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 3px;
+  border: 1px solid var(--gis-border);
+  border-radius: 8px;
+  background: var(--gis-card-elevated);
+}
+
+.style-geom-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--gis-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.style-geom-tab:hover {
+  color: var(--gis-text);
+  background: var(--gis-accent-soft);
+}
+
+.style-geom-tab:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.style-geom-tab.is-active {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-accent-soft);
+  color: var(--gis-accent);
+  font-weight: 600;
+}
+
+.style-geom-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--gis-accent);
+}
+
+.style-details-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: 1px dashed var(--gis-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gis-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.style-details-toggle:hover {
+  border-color: var(--gis-border-strong);
+  background: var(--gis-accent-soft);
+}
+
+.style-details-toggle:focus-visible {
+  outline: 2px solid var(--gis-accent);
+  outline-offset: 1px;
+}
+
+.style-details-meta {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--gis-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.style-details-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gis-border);
+}
+
+.style-scroll-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gis-border-strong) transparent;
 }
 
 .style-preset-list {
