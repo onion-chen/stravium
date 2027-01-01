@@ -324,7 +324,7 @@ onMounted(() => {
       <div class="flex flex-wrap items-start justify-between gap-4 px-5 py-4 sm:px-6">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2.5">
-            <h2 class="tb-title m-0 text-xl font-semibold tracking-tight">数据工坊</h2>
+            <h2 class="tb-title font-display m-0 text-xl font-semibold tracking-tight">数据工坊</h2>
             <span v-if="tools.length > 0" class="tb-count-pill">
               {{ tools.length }} 类工具
             </span>
@@ -558,8 +558,9 @@ onMounted(() => {
           :data-group="group.group"
         >
           <div class="mb-3.5 flex items-center gap-2.5">
-            <span class="tb-section-bar" aria-hidden="true" />
-            <NIcon size="16" class="tb-section-icon"><component :is="groupIcon(group.group)" /></NIcon>
+            <span class="tb-section-icon" aria-hidden="true">
+              <NIcon size="17"><component :is="groupIcon(group.group)" /></NIcon>
+            </span>
             <h3 class="tb-section-title m-0 text-[15px] font-semibold">{{ group.label }}</h3>
             <span class="tb-section-count tabular-nums">{{ group.tools.length }}</span>
             <span class="tb-section-rule" aria-hidden="true" />
@@ -569,7 +570,7 @@ onMounted(() => {
             <article
               v-for="tool in group.tools"
               :key="tool.toolType"
-              class="tb-card group flex cursor-pointer flex-col"
+              class="tb-card flex cursor-pointer flex-col"
               role="button"
               tabindex="0"
               data-testid="toolbox-tool-card"
@@ -655,41 +656,35 @@ onMounted(() => {
 </template>
 
 <style>
-/* 领域强调色：按语义分配（青/绿/靛/紫/玫 + 中性灰），拉开组间色相距离；
-   通用工具用中性灰，避免与警告状态（琥珀色）撞色。
-   浅色模式用 700/800 级深色，保证白字实底按钮与白底/浅灰底文字对比度均 ≥ 4.5；
-   深色模式用 400 级亮色，保证深底上的文字与图标可读。 */
+/* 领域强调色：按语义分配（青 / 绿 / 蓝 / 赭 / 红 + 中性灰），避开紫与玫，
+   六组色相拉开距离；浅色用 700/800 级深色保证浅底文字对比度 ≥ 4.5，
+   深色用 300/400 级亮色保证深底可读。 */
 .tb-page {
   --tb-accent: var(--gis-accent);
-  --tb-on-accent: #ffffff;
   padding-bottom: 12px;
-}
-
-html:not(.light) .tb-page {
-  --tb-on-accent: #04121f;
 }
 
 /* 栅格与影像处理：航测青 */
 .tb-accent--imagery {
-  --tb-accent: #155e75;
+  --tb-accent: #0e7490;
 }
 /* 地形数据处理：林冠绿 */
 .tb-accent--terrain {
-  --tb-accent: #065f46;
+  --tb-accent: #166534;
 }
-/* 矢量数据处理：坐标靛 */
+/* 矢量数据处理：坐标蓝 */
 .tb-accent--vector {
-  --tb-accent: #4338ca;
+  --tb-accent: #1d4ed8;
 }
-/* 三维数据与模型切片：轨道紫 */
+/* 三维数据与模型切片：岩层赭 */
 .tb-accent--tiles3d {
-  --tb-accent: #a21caf;
+  --tb-accent: #92400e;
 }
-/* 瓦片与模型后处理：精修玫 */
+/* 瓦片与模型后处理：砖红 */
 .tb-accent--postprocess {
-  --tb-accent: #be123c;
+  --tb-accent: #b91c1c;
 }
-/* 通用工具：星岩灰（中性，不占用状态色相） */
+/* 通用工具：石墨灰（中性，不占用状态色相） */
 .tb-accent--common {
   --tb-accent: #475569;
 }
@@ -698,16 +693,16 @@ html:not(.light) .tb-accent--imagery {
   --tb-accent: #22d3ee;
 }
 html:not(.light) .tb-accent--terrain {
-  --tb-accent: #34d399;
+  --tb-accent: #4ade80;
 }
 html:not(.light) .tb-accent--vector {
-  --tb-accent: #818cf8;
+  --tb-accent: #60a5fa;
 }
 html:not(.light) .tb-accent--tiles3d {
-  --tb-accent: #e879f9;
+  --tb-accent: #fb923c;
 }
 html:not(.light) .tb-accent--postprocess {
-  --tb-accent: #fb7185;
+  --tb-accent: #f87171;
 }
 html:not(.light) .tb-accent--common {
   --tb-accent: #94a3b8;
@@ -737,7 +732,7 @@ html:not(.light) .tb-accent--common {
 
 /* 顶部工作台页头 */
 .tb-header {
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   background: var(--gis-card);
   overflow: hidden;
@@ -749,7 +744,7 @@ html.light .tb-header {
   background: #ffffff;
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.04),
-    0 4px 12px -8px rgba(15, 23, 42, 0.08);
+    0 6px 20px -16px rgba(15, 23, 42, 0.16);
 }
 
 .tb-count-pill {
@@ -792,33 +787,20 @@ html.light .tb-dir-bar {
 }
 
 .tb-status-pill--ok {
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.14);
+  color: var(--gis-health-ok-text);
+  background: var(--gis-health-ok-bg);
 }
 .tb-status-pill--warn {
-  color: #fbbf24;
-  background: rgba(245, 158, 11, 0.14);
+  color: var(--gis-health-warn-text);
+  background: var(--gis-health-warn-bg);
 }
 .tb-status-pill--error {
-  color: #fb7185;
-  background: rgba(244, 63, 94, 0.14);
+  color: var(--gis-health-bad-text);
+  background: var(--gis-health-bad-bg);
 }
 .tb-status-pill--muted {
   color: var(--gis-text-muted);
   background: rgba(148, 163, 184, 0.14);
-}
-
-html.light .tb-status-pill--ok {
-  color: #047857;
-  background: #ecfdf5;
-}
-html.light .tb-status-pill--warn {
-  color: #b45309;
-  background: #fffbeb;
-}
-html.light .tb-status-pill--error {
-  color: #be123c;
-  background: #fff1f2;
 }
 
 .tb-dir-path-wrap {
@@ -847,7 +829,7 @@ html.light .tb-status-pill--error {
   align-items: center;
   gap: 5px;
   padding: 3px 10px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.25);
   background: transparent;
   color: var(--gis-text-secondary);
@@ -862,6 +844,10 @@ html.light .tb-status-pill--error {
   background: var(--gis-accent-soft);
 }
 
+.tb-subdirs-trigger:active {
+  transform: scale(0.98);
+}
+
 html.light .tb-subdirs-trigger {
   border-color: #cbd5e1;
   background: #ffffff;
@@ -874,13 +860,13 @@ html.light .tb-subdirs-trigger {
 
 .tb-dir-code {
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: 5px;
   font-size: 11px;
   color: var(--gis-text);
   background: rgba(148, 163, 184, 0.14);
 }
 
-/* 分组筛选胶囊 */
+/* 分组筛选胶囊：激活态以分组色轻着色，不再整块实底跳变 */
 .tb-filter-tab {
   display: inline-flex;
   align-items: center;
@@ -893,18 +879,31 @@ html.light .tb-subdirs-trigger {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 120ms ease;
 }
 
 .tb-filter-tab:hover {
   color: var(--gis-text);
-  border-color: color-mix(in srgb, var(--tb-accent) 45%, rgba(148, 163, 184, 0.3));
+  border-color: color-mix(in srgb, var(--tb-accent) 42%, rgba(148, 163, 184, 0.3));
+}
+
+.tb-filter-tab:active {
+  transform: scale(0.97);
 }
 
 .tb-filter-tab.is-active {
-  color: var(--tb-on-accent);
-  border-color: var(--tb-accent);
-  background: var(--tb-accent);
+  color: var(--tb-accent);
+  border-color: color-mix(in srgb, var(--tb-accent) 52%, transparent);
+  background: color-mix(in srgb, var(--tb-accent) 12%, transparent);
+}
+
+.tb-filter-tab:focus-visible {
+  outline: 2px solid var(--tb-accent);
+  outline-offset: 2px;
 }
 
 html.light .tb-filter-tab {
@@ -913,17 +912,8 @@ html.light .tb-filter-tab {
 }
 
 html.light .tb-filter-tab.is-active {
-  color: var(--tb-on-accent);
-  border-color: var(--tb-accent);
-  background: var(--tb-accent);
-}
-
-.tb-filter-tab.is-active .tb-filter-dot {
-  background: var(--tb-on-accent);
-}
-
-.tb-filter-tab.is-active .tb-filter-count {
-  color: color-mix(in srgb, var(--tb-on-accent) 82%, transparent);
+  border-color: color-mix(in srgb, var(--tb-accent) 52%, transparent);
+  background: color-mix(in srgb, var(--tb-accent) 11%, #ffffff);
 }
 
 .tb-filter-dot {
@@ -938,32 +928,28 @@ html.light .tb-filter-tab.is-active {
   color: var(--gis-text-muted);
 }
 
-/* 分组 Panel 容器 */
+.tb-filter-tab.is-active .tb-filter-count {
+  color: color-mix(in srgb, var(--tb-accent) 72%, var(--gis-text-muted));
+}
+
+/* 分组标题行：图标色块 + 标题 + 计数 + 延伸细线 */
 .tb-section {
   position: relative;
-  padding: 18px 18px 20px;
-  border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(4, 10, 23, 0.42);
-  box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.06);
-}
-
-html.light .tb-section {
-  border-color: #dbe3ee;
-  background: #f1f5f9;
-  box-shadow: inset 0 1px 0 #ffffff;
-}
-
-.tb-section-bar {
-  width: 3px;
-  height: 15px;
-  border-radius: 999px;
-  background: var(--tb-accent);
-  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .tb-section-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
   color: var(--tb-accent);
+  background: color-mix(in srgb, var(--tb-accent) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tb-accent) 20%, transparent);
   flex: none;
 }
 
@@ -974,7 +960,7 @@ html.light .tb-section {
 .tb-section-count {
   font-size: 11.5px;
   font-weight: 500;
-  padding: 0 7px;
+  padding: 1px 7px;
   border-radius: 999px;
   color: var(--tb-accent);
   background: color-mix(in srgb, var(--tb-accent) 12%, transparent);
@@ -983,22 +969,21 @@ html.light .tb-section {
 .tb-section-rule {
   flex: 1;
   height: 1px;
-  background: rgba(148, 163, 184, 0.18);
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.26), transparent);
 }
 
 html.light .tb-section-rule {
-  background: #e2e8f0;
+  background: linear-gradient(90deg, #dbe3ee, transparent);
 }
 
-/* 工具卡片：顶部细色条 + 悬停边框环绕灯条 */
+/* 工具卡片：克制的单层卡片，悬停抬升 2px + 分组色描边 */
 .tb-card {
   position: relative;
-  overflow: hidden;
   padding: 16px 16px 14px;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.22);
   background: var(--gis-card);
-  box-shadow: 0 2px 8px -4px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
   transition:
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 180ms ease,
@@ -1006,99 +991,52 @@ html.light .tb-section-rule {
   outline: none;
 }
 
-.tb-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 100%;
-  height: 2px;
-  background: linear-gradient(90deg, var(--tb-accent), transparent 78%);
-  opacity: 0.85;
-  transition: opacity 200ms ease;
-  pointer-events: none;
-}
-
-.tb-card::after {
-  content: '';
-  position: absolute;
-  inset: -1px;
-  padding: 2px;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: conic-gradient(
-    from var(--gis-beam-angle),
-    transparent 0deg,
-    transparent 150deg,
-    color-mix(in srgb, var(--tb-accent) 28%, transparent) 200deg,
-    color-mix(in srgb, var(--tb-accent) 82%, #ffffff) 245deg,
-    var(--tb-accent) 270deg,
-    color-mix(in srgb, var(--tb-accent) 30%, transparent) 325deg,
-    transparent 360deg
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  z-index: 3;
-  transition: opacity 200ms ease;
-}
-
 html.light .tb-card {
   border-color: #e2e8f0;
   background: #ffffff;
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.04),
-    0 3px 10px -6px rgba(15, 23, 42, 0.08);
+    0 2px 8px -6px rgba(15, 23, 42, 0.1);
 }
 
 .tb-card:hover {
   transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--tb-accent) 68%, #64748b);
-  box-shadow: 0 14px 28px -16px rgba(0, 0, 0, 0.6);
-}
-
-.tb-card:hover::before {
-  opacity: 0;
-}
-
-.tb-card:hover::after {
-  opacity: 1;
-  animation: gis-border-beam 2.6s linear infinite;
+  border-color: color-mix(in srgb, var(--tb-accent) 55%, #64748b);
+  box-shadow: 0 12px 26px -18px rgba(0, 0, 0, 0.7);
 }
 
 html.light .tb-card:hover {
-  border-color: color-mix(in srgb, var(--tb-accent) 58%, #cbd5e1);
+  border-color: color-mix(in srgb, var(--tb-accent) 42%, #cbd5e1);
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.05),
-    0 12px 24px -14px rgba(15, 23, 42, 0.22);
+    0 12px 24px -16px rgba(15, 23, 42, 0.24);
+}
+
+.tb-card:active {
+  transform: translateY(0) scale(0.995);
 }
 
 .tb-card:focus-visible {
   border-color: var(--tb-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tb-accent) 26%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tb-accent) 22%, transparent);
 }
 
 .tb-card-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 10px;
   color: var(--tb-accent);
-  background: color-mix(in srgb, var(--tb-accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--tb-accent) 22%, transparent);
-  transition: transform 180ms ease, background-color 180ms ease;
+  background: color-mix(in srgb, var(--tb-accent) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tb-accent) 18%, transparent);
+  transition: background-color 180ms ease, transform 180ms ease;
 }
 
 .tb-card:hover .tb-card-icon {
-  transform: scale(1.04);
-  background: color-mix(in srgb, var(--tb-accent) 18%, transparent);
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--tb-accent) 17%, transparent);
 }
 
 .tb-card-title {
@@ -1111,11 +1049,18 @@ html.light .tb-card:hover {
 
 .tb-multi-tag {
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: 999px;
   font-size: 10.5px;
   font-weight: 500;
-  color: var(--tb-accent);
-  background: color-mix(in srgb, var(--tb-accent) 12%, transparent);
+  color: var(--gis-text-secondary);
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+html.light .tb-multi-tag {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #e2e8f0;
 }
 
 .tb-card-desc {
@@ -1132,14 +1077,14 @@ html.light .tb-card:hover {
 }
 
 html.light .tb-card-foot {
-  border-top-color: #f1f5f9;
+  border-top-color: #eef2f6;
 }
 
 .tb-ext-pill {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: 5px;
   font-size: 10px;
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -1162,32 +1107,45 @@ html.light .tb-ext-pill {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 3px 6px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--tb-accent);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: background-color 160ms ease, color 160ms ease;
+  transition: background-color 160ms ease, transform 120ms ease;
 }
 
-.tb-card-action:hover,
+.tb-card-action:hover {
+  background: color-mix(in srgb, var(--tb-accent) 13%, transparent);
+}
+
+.tb-card-action:active {
+  transform: scale(0.96);
+}
+
+.tb-card-action:focus-visible {
+  outline: 2px solid var(--tb-accent);
+  outline-offset: 1px;
+}
+
 .tb-card:hover .tb-card-action {
-  background: color-mix(in srgb, var(--tb-accent) 12%, transparent);
+  background: color-mix(in srgb, var(--tb-accent) 10%, transparent);
 }
 
 .tb-card-arrow {
   transition: transform 160ms ease;
 }
 
-.tb-card:hover .tb-card-arrow {
+.tb-card:hover .tb-card-arrow,
+.tb-card-action:hover .tb-card-arrow {
   transform: translateX(2px);
 }
 
 .tb-empty-panel {
-  border-radius: 14px;
+  border-radius: 12px;
   border: 1px dashed rgba(148, 163, 184, 0.3);
   background: var(--gis-card);
 }
@@ -1216,13 +1174,10 @@ html.light .tb-empty-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-skeleton,
-  .tb-card:hover::after {
+  .tb-skeleton {
     animation: none;
   }
   .tb-card,
-  .tb-card::before,
-  .tb-card::after,
   .tb-card-icon,
   .tb-card-arrow,
   .tb-filter-tab,
@@ -1231,8 +1186,12 @@ html.light .tb-empty-panel {
     transition: none;
   }
   .tb-card:hover,
+  .tb-card:active,
   .tb-card:hover .tb-card-icon,
-  .tb-card:hover .tb-card-arrow {
+  .tb-card:hover .tb-card-arrow,
+  .tb-card-action:active,
+  .tb-filter-tab:active,
+  .tb-subdirs-trigger:active {
     transform: none;
   }
 }
