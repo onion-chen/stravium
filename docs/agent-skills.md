@@ -27,7 +27,7 @@
 | 架构取舍记录 | `architecture-decision-records` | 在 `docs/adr/` 新增/更新 ADR |
 | 新增或统一领域名词 | `domain-modeling` | 更新 [GLOSSARY.md](./GLOSSARY.md) |
 | 复杂需求 / 大改前对齐 | `grilling` | 先消解关键假设，再修改生产代码 |
-| 多阶段功能流程编排 | `feature-flow` | 按 Phase 0-4 路由并执行验证门禁 |
+| 多阶段流程编排与技能路由 | `onion` | 按问题意图与范围路由至 `mattpocock/skills`、`ECC` 与 `impeccable`，执行 Phase 0-4 验证门禁 |
 | 前端 UI/UX 与文案审查 | `impeccable` | 配合 [DESIGN.md](../DESIGN.md)、[PRODUCT.md](../PRODUCT.md) 与 `.impeccable/` 上下文 |
 
 ## 3. 架构与规范上下文（随仓库提交）
