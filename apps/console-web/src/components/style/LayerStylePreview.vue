@@ -573,7 +573,7 @@ function legendShape(idx: number) {
   border: 1px solid var(--gis-border);
   border-radius: 10px;
   background: linear-gradient(160deg, var(--gis-card-elevated), transparent 70%);
-  padding: 8px 10px;
+  padding: 6px 8px;
 }
 
 .style-preview-head {
@@ -598,7 +598,7 @@ function legendShape(idx: number) {
 .style-preview-svg {
   display: block;
   width: 100%;
-  height: 84px;
+  height: 68px;
   border-radius: 8px;
   background:
     radial-gradient(circle at 18% 22%, rgba(59, 130, 246, 0.12), transparent 45%),
@@ -616,10 +616,6 @@ function legendShape(idx: number) {
   flex-wrap: wrap;
   gap: 4px 10px;
   margin-top: 6px;
-  max-height: 56px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--gis-border-strong) transparent;
 }
 
 .style-preview-legend-item {

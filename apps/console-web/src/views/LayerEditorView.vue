@@ -1214,23 +1214,19 @@ onMounted(async () => {
               :data-style-kind="stylePanelKind"
             >
             <template v-if="isWmsWmts || isVectorProtocol">
-              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90">
-                  {{ isRasterLayer ? '影像样式' : '矢量样式' }}
-                </span>
-                <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300">
+              <div class="layer-style-bar">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <span class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-cyan-400/90 shrink-0">
+                    {{ isRasterLayer ? '影像样式' : '矢量样式' }}
+                  </span>
+                  <span v-if="isEdit" class="layer-style-hint-inline">
+                    {{ styleRestoredFromServer ? '已加载上次保存样式' : '当前为默认样式' }}
+                  </span>
+                </div>
+                <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300 shrink-0">
                   <span>更新图层样式</span>
                   <NSwitch v-model:value="submitStyle" size="small" />
                 </div>
-              </div>
-
-              <div v-if="isEdit" class="layer-style-hint">
-                <template v-if="styleRestoredFromServer">
-                  已加载上次保存的样式，修改后点击保存即可更新。
-                </template>
-                <template v-else>
-                  当前为默认样式，修改后点击保存即可应用。
-                </template>
               </div>
 
               <LayerStylePanel
@@ -1710,7 +1706,7 @@ onMounted(async () => {
     overflow: hidden;
   }
 
-  .layer-editor-form-card :deep(.n-card__content) {
+  .layer-editor-form-card :deep(.n-card-content) {
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
@@ -1788,17 +1784,17 @@ onMounted(async () => {
 
 .layer-segment {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   color: var(--gis-text-secondary);
   font: inherit;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   transition:
     border-color 160ms ease,
@@ -1835,10 +1831,22 @@ onMounted(async () => {
 }
 
 .layer-segment-desc {
+  display: none;
+}
+
+.layer-style-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+
+.layer-style-hint-inline {
+  font-size: 11px;
   color: var(--gis-text-muted);
-  font-size: 10px;
-  line-height: 1.45;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 /* ===== 分段面板与提示 ===== */

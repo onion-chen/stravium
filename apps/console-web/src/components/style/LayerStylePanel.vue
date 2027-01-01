@@ -858,104 +858,111 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
     </template>
 
     <template v-else>
-      <!-- 顶部：紧凑实时预览 + 单行模板工具栏 -->
-      <LayerStylePreview :config="style" :geometry-type="geometryType" />
-      <div class="style-template-bar">
-        <NPopover
-          v-model:show="templatePopoverOpen"
-          trigger="click"
-          placement="bottom-start"
-          :width="320"
-          :show-arrow="false"
-        >
-          <template #trigger>
-            <NButton size="small" secondary data-style-template-trigger>
-              <template #icon><NIcon><ChevronDownOutline /></NIcon></template>
-              {{ templates.length > 0 ? `样式模板 (${templates.length})` : `风格预设 (${STYLE_PRESETS.length})` }}
-            </NButton>
-          </template>
-          <div class="style-popover-body">
-            <div v-if="templates.length > 0" class="style-preset-list">
-              <div v-for="tpl in templates" :key="tpl.id" class="style-template-row">
+      <!-- 顶部单行工具栏：二级分段 + 样式模板 -->
+      <div class="style-toolbar">
+        <div class="style-subtabs" role="tablist" aria-label="矢量样式分区">
+          <button
+            type="button"
+            role="tab"
+            class="style-subtab"
+            :class="{ 'is-active': activeStyleTab === 'symbol' }"
+            :aria-selected="activeStyleTab === 'symbol' ? 'true' : 'false'"
+            data-style-subtab="symbol"
+            @click="activeStyleTab = 'symbol'"
+          >
+            符号样式
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="style-subtab"
+            :class="{ 'is-active': activeStyleTab === 'label' }"
+            :aria-selected="activeStyleTab === 'label' ? 'true' : 'false'"
+            data-style-subtab="label"
+            @click="activeStyleTab = 'label'"
+          >
+            <span>文字标注</span>
+            <span
+              class="style-subtab-status"
+              :class="{ 'is-enabled': style.label.enabled }"
+            >
+              {{ style.label.enabled ? '开' : '关' }}
+            </span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <NPopover
+            v-model:show="templatePopoverOpen"
+            trigger="click"
+            placement="bottom-end"
+            :width="320"
+            :show-arrow="false"
+          >
+            <template #trigger>
+              <NButton size="small" secondary data-style-template-trigger>
+                <template #icon><NIcon><ChevronDownOutline /></NIcon></template>
+                {{ templates.length > 0 ? `模板 (${templates.length})` : `预设 (${STYLE_PRESETS.length})` }}
+              </NButton>
+            </template>
+            <div class="style-popover-body">
+              <div v-if="templates.length > 0" class="style-preset-list">
+                <div v-for="tpl in templates" :key="tpl.id" class="style-template-row">
+                  <button
+                    type="button"
+                    class="style-preset-btn"
+                    :data-style-template="tpl.id"
+                    :title="tpl.description || tpl.name"
+                    @click="handleApplyTemplate(tpl)"
+                  >
+                    <span class="flex items-center gap-1.5">
+                      <span class="style-preset-name">{{ tpl.name }}</span>
+                      <NTag v-if="tpl.isBuiltin" size="tiny" :bordered="false" type="info">内置</NTag>
+                    </span>
+                    <span v-if="tpl.description" class="style-preset-desc">{{ tpl.description }}</span>
+                  </button>
+                  <NButton
+                    v-if="!tpl.isBuiltin"
+                    quaternary
+                    size="tiny"
+                    type="error"
+                    :loading="deletingTemplateId === tpl.id"
+                    aria-label="删除自定义模板"
+                    @click="handleDeleteTemplate(tpl)"
+                  >
+                    <template #icon><NIcon><TrashOutline /></NIcon></template>
+                  </NButton>
+                </div>
+              </div>
+              <div v-else class="style-preset-list">
                 <button
+                  v-for="preset in STYLE_PRESETS"
+                  :key="preset.id"
                   type="button"
                   class="style-preset-btn"
-                  :data-style-template="tpl.id"
-                  :title="tpl.description || tpl.name"
-                  @click="handleApplyTemplate(tpl)"
+                  :data-style-preset="preset.id"
+                  :title="preset.description"
+                  @click="handleApplyPreset(preset)"
                 >
-                  <span class="flex items-center gap-1.5">
-                    <span class="style-preset-name">{{ tpl.name }}</span>
-                    <NTag v-if="tpl.isBuiltin" size="tiny" :bordered="false" type="info">内置</NTag>
-                  </span>
-                  <span v-if="tpl.description" class="style-preset-desc">{{ tpl.description }}</span>
+                  <span class="style-preset-name">{{ preset.name }}</span>
+                  <span class="style-preset-desc">{{ preset.description }}</span>
                 </button>
-                <NButton
-                  v-if="!tpl.isBuiltin"
-                  quaternary
-                  size="tiny"
-                  type="error"
-                  :loading="deletingTemplateId === tpl.id"
-                  aria-label="删除自定义模板"
-                  @click="handleDeleteTemplate(tpl)"
-                >
-                  <template #icon><NIcon><TrashOutline /></NIcon></template>
-                </NButton>
               </div>
             </div>
-            <div v-else class="style-preset-list">
-              <button
-                v-for="preset in STYLE_PRESETS"
-                :key="preset.id"
-                type="button"
-                class="style-preset-btn"
-                :data-style-preset="preset.id"
-                :title="preset.description"
-                @click="handleApplyPreset(preset)"
-              >
-                <span class="style-preset-name">{{ preset.name }}</span>
-                <span class="style-preset-desc">{{ preset.description }}</span>
-              </button>
-            </div>
-          </div>
-        </NPopover>
-        <NButton size="small" secondary @click="openSaveTemplateModal">
-          <template #icon><NIcon><BookmarkOutline /></NIcon></template>
-          存为模板
-        </NButton>
+          </NPopover>
+          <NButton size="small" secondary title="存为模板" @click="openSaveTemplateModal">
+            <template #icon><NIcon><BookmarkOutline /></NIcon></template>
+            存为模板
+          </NButton>
+        </div>
       </div>
 
-      <!-- 二级分段：符号样式 / 文字标注 -->
-      <div class="style-subtabs" role="tablist" aria-label="矢量样式分区">
-        <button
-          type="button"
-          role="tab"
-          class="style-subtab"
-          :class="{ 'is-active': activeStyleTab === 'symbol' }"
-          :aria-selected="activeStyleTab === 'symbol' ? 'true' : 'false'"
-          data-style-subtab="symbol"
-          @click="activeStyleTab = 'symbol'"
-        >
-          符号样式
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="style-subtab"
-          :class="{ 'is-active': activeStyleTab === 'label' }"
-          :aria-selected="activeStyleTab === 'label' ? 'true' : 'false'"
-          data-style-subtab="label"
-          @click="activeStyleTab = 'label'"
-        >
-          <span>文字标注</span>
-          <span
-            class="style-subtab-status"
-            :class="{ 'is-enabled': style.label.enabled }"
-          >
-            {{ style.label.enabled ? '已开启' : '未开启' }}
-          </span>
-        </button>
-      </div>
+      <!-- 仅在单一符号模式下展示紧凑预览（分类/分级/规则直接查看下方列表与右侧实时地图） -->
+      <LayerStylePreview
+        v-if="activeStyleTab === 'symbol' && style.renderMode === 'single'"
+        :config="style"
+        :geometry-type="geometryType"
+      />
 
       <!-- 符号样式分区 -->
       <div v-show="activeStyleTab === 'symbol'" class="style-tab-pane">
@@ -1290,6 +1297,15 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
           </NAlert>
           <div v-else-if="classifyHint" class="style-inline-hint mb-2">{{ classifyHint }}</div>
 
+          <div class="mb-1.5 flex items-center justify-between gap-2">
+            <span class="style-inline-hint style-inline-hint--tight">
+              共 {{ style.categorized.items.length }} 项（最多 100 项）
+            </span>
+            <NButton size="tiny" secondary :disabled="style.categorized.items.length >= 100" @click="addCategoryItem">
+              <template #icon><NIcon><AddOutline /></NIcon></template>
+              添加图例
+            </NButton>
+          </div>
           <div class="style-legend-head">
             <span>颜色</span>
             <span>字段取值</span>
@@ -1306,24 +1322,27 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               class="style-legend-row"
             >
               <NColorPicker
+                size="small"
                 :show-alpha="false"
                 :modes="['hex']"
                 :value="colorOfSymbol(item.symbol)"
                 @update:value="(color) => setSymbolColor(item, String(color))"
               />
               <NInput
+                size="small"
                 :value="String(item.value)"
                 placeholder="字段取值"
                 @update:value="(value) => (item.value = value)"
               />
               <NInput
                 v-model:value="item.label"
+                size="small"
                 placeholder="图例名称"
                 @focus="() => { if (!item.label) item.label = String(item.value) }"
               />
               <NButton
                 quaternary
-                size="small"
+                size="tiny"
                 type="error"
                 aria-label="删除该图例"
                 @click="removeCategoryItem(index)"
@@ -1362,8 +1381,14 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
 
         <!-- 规则渲染 -->
         <div v-else-if="style.renderMode === 'rule_based'" class="style-render-section" data-style-rule-based>
-          <div class="style-inline-hint mb-2">
-            按从上到下的顺序匹配要素，命中第一条启用规则即生效；可留空过滤字段，仅按缩放层级显示。
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <span class="style-inline-hint style-inline-hint--tight">
+              按从上到下顺序匹配，命中第一条启用规则生效；共 {{ style.ruleBased.rules.length }} 条
+            </span>
+            <NButton size="tiny" secondary :disabled="style.ruleBased.rules.length >= 64" @click="addRuleItem">
+              <template #icon><NIcon><AddOutline /></NIcon></template>
+              添加规则
+            </NButton>
           </div>
           <div v-if="style.ruleBased.rules.length === 0" class="style-empty-tip">
             还没有规则，点击下方「添加规则」开始配置。
@@ -1565,6 +1590,15 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
             />
           </div>
 
+          <div class="mb-1.5 flex items-center justify-between gap-2">
+            <span class="style-inline-hint style-inline-hint--tight">
+              共 {{ style.graduated.breaks.length }} 个区间（最多 32 个）
+            </span>
+            <NButton size="tiny" secondary :disabled="style.graduated.breaks.length >= 32" @click="addGraduatedBreak">
+              <template #icon><NIcon><AddOutline /></NIcon></template>
+              添加区间
+            </NButton>
+          </div>
           <div class="style-grad-head">
             <span>颜色</span>
             <span>最小值</span>
@@ -1582,27 +1616,30 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
               class="style-grad-row"
             >
               <NColorPicker
+                size="small"
                 :show-alpha="false"
                 :modes="['hex']"
                 :value="colorOfSymbol(item.symbol)"
                 @update:value="(color) => setSymbolColor(item, String(color))"
               />
               <NInputNumber
+                size="small"
                 :value="item.min"
                 :show-button="false"
                 placeholder="最小"
                 @update:value="(value) => updateBreakRange(item, 'min', value)"
               />
               <NInputNumber
+                size="small"
                 :value="item.max"
                 :show-button="false"
                 placeholder="最大"
                 @update:value="(value) => updateBreakRange(item, 'max', value)"
               />
-              <NInput v-model:value="item.label" placeholder="区间名称" />
+              <NInput v-model:value="item.label" size="small" placeholder="区间名称" />
               <NButton
                 quaternary
-                size="small"
+                size="tiny"
                 type="error"
                 aria-label="删除该区间"
                 @click="removeGraduatedBreak(index)"
@@ -1883,6 +1920,14 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
   color: var(--gis-text-secondary);
 }
 
+.style-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .style-template-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1899,12 +1944,12 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
 }
 
 .style-subtabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 3px;
+  display: inline-grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 3px;
+  padding: 2px;
   border: 1px solid var(--gis-border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--gis-card-elevated);
 }
 
@@ -2059,11 +2104,9 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
 }
 
 .style-scroll-list {
-  max-height: 240px;
-  overflow-y: auto;
-  padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--gis-border-strong) transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .style-preset-list {
@@ -2188,16 +2231,16 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
 .style-legend-head,
 .style-legend-row {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1.1fr) 28px;
-  gap: 6px;
+  grid-template-columns: 74px minmax(0, 1fr) minmax(0, 1fr) 26px;
+  gap: 5px;
   align-items: center;
 }
 
 .style-grad-head,
 .style-grad-row {
   display: grid;
-  grid-template-columns: 88px minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.1fr) 28px;
-  gap: 6px;
+  grid-template-columns: 74px minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) 26px;
+  gap: 5px;
   align-items: center;
 }
 
@@ -2210,7 +2253,7 @@ function setOtherColor(kind: 'categorized' | 'graduated' | 'rule_based', value: 
 
 .style-legend-row,
 .style-grad-row {
-  margin-bottom: 6px;
+  margin-bottom: 0;
 }
 
 .style-ramp-band {
