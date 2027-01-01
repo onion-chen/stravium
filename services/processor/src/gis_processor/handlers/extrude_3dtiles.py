@@ -16,17 +16,18 @@ import json
 import math
 import re
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 from gis_processor.handlers.base import HandlerError, JobContext, JobHandler, TaskCanceledError
 from gis_processor.handlers.common import resolve_asset_kind
 from gis_processor.handlers.extrude_mesh import (
+    DEFAULT_MAX_FEATURES_PER_TILE,
+    DEFAULT_MAX_TRIANGLES_PER_TILE,
     ExtrudeFeature,
     ExtrusionError,
-    build_extrusion_package,
+    build_extrusion_package_streaming,
 )
 from gis_processor.logging_setup import get_logger
 from gis_processor.models import DatasetUpdate, spatial_table_name, validate_spatial_table_name
@@ -41,6 +42,21 @@ _LOGGER = get_logger(__name__)
 _FIELD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _SYSTEM_PROPERTIES = frozenset({"geom", "ogc_fid"})
+_LARGE_DATASET_THRESHOLD = 500
+_MAX_FEATURES_PER_TILE_CAP = 2000
+_LARGE_MAX_TRIANGLES_PER_TILE = 100_000
+
+
+def _resolve_tile_limits(feature_count_hint: int) -> tuple[int, int]:
+    """根据源表要素数量动态调整分块上限，避免超大规模建筑面产生数万个小切片。"""
+
+    if feature_count_hint <= _LARGE_DATASET_THRESHOLD:
+        return (DEFAULT_MAX_FEATURES_PER_TILE, DEFAULT_MAX_TRIANGLES_PER_TILE)
+    max_features = max(
+        DEFAULT_MAX_FEATURES_PER_TILE,
+        min(_MAX_FEATURES_PER_TILE_CAP, math.ceil(feature_count_hint / 256)),
+    )
+    return (max_features, _LARGE_MAX_TRIANGLES_PER_TILE)
 
 
 def _positive_int(params: Mapping[str, Any], name: str) -> int:
@@ -259,11 +275,13 @@ class Extrude3DTilesHandler(JobHandler):
             metadata = ctx.repository.get_vector_table_metadata(source_table)
         except Exception as exc:
             raise HandlerError(f"源矢量表 {source_table} 不存在或无法读取: {exc}") from exc
-        field_names = {
+        ordered_fields = [
             str(field.get("name"))
             for field in metadata.fields
             if isinstance(field, Mapping) and field.get("name") is not None
-        }
+        ]
+        batch_keys = [name for name in ordered_fields if name.casefold() not in _SYSTEM_PROPERTIES]
+        field_names = set(ordered_fields)
         if height_field not in field_names:
             raise HandlerError(f"heightField {height_field!r} 不存在于源矢量表 {source_table}")
         warnings: list[str] = []
@@ -290,109 +308,160 @@ class Extrude3DTilesHandler(JobHandler):
 
         ctx.check_cancelled()
         ctx.report_progress(12)
-        try:
-            raw_features = ctx.repository.export_vector_features(source_table)
-        except Exception as exc:
-            raise HandlerError(f"读取源矢量表 {source_table} 要素失败: {exc}") from exc
-        if not raw_features:
-            raise HandlerError(f"源矢量表 {source_table} 为空，没有可挤出的面要素")
+        source_bbox = _valid_bbox(source_dataset.bbox) if source_dataset is not None else None
+        metadata_bbox = _valid_bbox(metadata.bbox)
+        bbox_hint = source_bbox or metadata_bbox
+        raw_iterable: Any
+        if bbox_hint is None:
+            try:
+                raw_features = ctx.repository.export_vector_features(source_table)
+            except Exception as exc:
+                raise HandlerError(f"读取源矢量表 {source_table} 要素失败: {exc}") from exc
+            if not raw_features:
+                raise HandlerError(f"源矢量表 {source_table} 为空，没有可挤出的面要素")
+            bbox_hint = _geometry_bbox(raw_features)
+            if bbox_hint is None:
+                raise HandlerError("无法确定源矢量数据集的包围盒中心（数据集与要素均无有效范围）")
+            raw_iterable = raw_features
+        else:
+            iterator_fn = getattr(ctx.repository, "iter_vector_features", None)
+            try:
+                if callable(iterator_fn):
+                    raw_iterable = iterator_fn(source_table)
+                else:
+                    raw_iterable = ctx.repository.export_vector_features(source_table)
+            except Exception as exc:
+                raise HandlerError(f"读取源矢量表 {source_table} 要素失败: {exc}") from exc
 
-        features: list[ExtrudeFeature] = []
+        origin_lng = (bbox_hint[0] + bbox_hint[2]) / 2.0
+        origin_lat = (bbox_hint[1] + bbox_hint[3]) / 2.0
+
+        raw_count = 0
+        valid_polygon_count = 0
         skipped_non_polygon = 0
         fallback_height_count = 0
         fallback_base_count = 0
-        for row in raw_features:
-            ctx.check_cancelled()
-            if not isinstance(row, Mapping):
-                skipped_non_polygon += 1
-                continue
-            raw_properties = row.get("properties")
-            raw_map: dict[str, Any] = (
-                {str(key): value for key, value in raw_properties.items()}
-                if isinstance(raw_properties, Mapping)
-                else {}
-            )
-            properties = {
-                key: _json_safe(value)
-                for key, value in raw_map.items()
-                if key.casefold() not in _SYSTEM_PROPERTIES
-            }
-            geometry = row.get("geometry")
-            if isinstance(geometry, str):
-                try:
-                    geometry = json.loads(geometry)
-                except ValueError:
-                    geometry = None
-            if not isinstance(geometry, Mapping) or geometry.get("type") not in (
-                "Polygon",
-                "MultiPolygon",
-            ):
-                skipped_non_polygon += 1
-                continue
-            coordinates = geometry.get("coordinates")
-            if geometry.get("type") == "Polygon":
-                polygons: Any = [coordinates]
-            else:
-                polygons = coordinates
-            if not isinstance(polygons, (list, tuple)) or not polygons:
-                skipped_non_polygon += 1
-                continue
 
-            raw_height = _coerce_numeric(raw_map.get(height_field))
-            if raw_height is None or raw_height < 0:
-                raw_height = default_height
-                fallback_height_count += 1
-            extrude_height = raw_height * height_scale
-            if not math.isfinite(extrude_height):
-                extrude_height = default_height * height_scale
-                fallback_height_count += 1
-            base_height = 0.0
-            if base_available and base_field is not None:
-                base_value = _coerce_numeric(raw_map.get(base_field))
-                if base_value is None:
-                    fallback_base_count += 1
+        def _iter_extrude_features() -> Iterator[ExtrudeFeature]:
+            nonlocal raw_count, valid_polygon_count, skipped_non_polygon
+            nonlocal fallback_height_count, fallback_base_count
+            for row in raw_iterable:
+                raw_count += 1
+                if raw_count % 64 == 0:
+                    ctx.check_cancelled()
+                if not isinstance(row, Mapping):
+                    skipped_non_polygon += 1
+                    continue
+                raw_properties = row.get("properties")
+                raw_map: dict[str, Any] = (
+                    {str(key): value for key, value in raw_properties.items()}
+                    if isinstance(raw_properties, Mapping)
+                    else {}
+                )
+                properties = {
+                    key: _json_safe(value)
+                    for key, value in raw_map.items()
+                    if key.casefold() not in _SYSTEM_PROPERTIES
+                }
+                geometry = row.get("geometry")
+                if isinstance(geometry, str):
+                    try:
+                        geometry = json.loads(geometry)
+                    except ValueError:
+                        geometry = None
+                if not isinstance(geometry, Mapping) or geometry.get("type") not in (
+                    "Polygon",
+                    "MultiPolygon",
+                ):
+                    skipped_non_polygon += 1
+                    continue
+                coordinates = geometry.get("coordinates")
+                if geometry.get("type") == "Polygon":
+                    polygons: Any = [coordinates]
                 else:
-                    base_height = base_value
-            top_height = base_height + extrude_height
-            if not math.isfinite(top_height):
+                    polygons = coordinates
+                if not isinstance(polygons, (list, tuple)) or not polygons:
+                    skipped_non_polygon += 1
+                    continue
+
+                raw_height = _coerce_numeric(raw_map.get(height_field))
+                if raw_height is None or raw_height < 0:
+                    raw_height = default_height
+                    fallback_height_count += 1
+                extrude_height = raw_height * height_scale
+                if not math.isfinite(extrude_height):
+                    extrude_height = default_height * height_scale
+                    fallback_height_count += 1
                 base_height = 0.0
-                top_height = default_height * height_scale
-                fallback_base_count += 1
-            if not math.isfinite(top_height):
-                raise HandlerError("挤出高度溢出，无法生成白模")
-            features.append(
-                ExtrudeFeature(
+                if base_available and base_field is not None:
+                    base_value = _coerce_numeric(raw_map.get(base_field))
+                    if base_value is None:
+                        fallback_base_count += 1
+                    else:
+                        base_height = base_value
+                top_height = base_height + extrude_height
+                if not math.isfinite(top_height):
+                    base_height = 0.0
+                    top_height = default_height * height_scale
+                    fallback_base_count += 1
+                if not math.isfinite(top_height):
+                    raise HandlerError("挤出高度溢出，无法生成白模")
+                valid_polygon_count += 1
+                yield ExtrudeFeature(
                     properties=properties,
                     polygons=polygons,
                     base_height=base_height,
                     top_height=top_height,
                 )
-            )
 
-        if not features:
-            raise HandlerError("源矢量表中没有可挤出的 Polygon/MultiPolygon 要素")
-
-        source_bbox = _valid_bbox(source_dataset.bbox) if source_dataset is not None else None
-        metadata_bbox = _valid_bbox(metadata.bbox)
-        bbox_hint = source_bbox or metadata_bbox or _geometry_bbox(raw_features)
-        if bbox_hint is None:
-            raise HandlerError("无法确定源矢量数据集的包围盒中心（数据集与要素均无有效范围）")
-        origin_lng = (bbox_hint[0] + bbox_hint[2]) / 2.0
-        origin_lat = (bbox_hint[1] + bbox_hint[3]) / 2.0
-        ctx.report_progress(20)
-
+        upload_root = ctx.output_dir / "models"
         try:
-            result = build_extrusion_package(
-                features,
+            if upload_root.exists():
+                shutil.rmtree(upload_root)
+            upload_root.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise HandlerError(f"准备白模 3D Tiles 输出目录失败: {exc}") from exc
+
+        feature_count_hint = max(0, int(getattr(metadata, "feature_count", 0) or 0))
+        max_features_per_tile, max_triangles_per_tile = _resolve_tile_limits(feature_count_hint)
+        last_reported_progress = 15
+
+        def extrusion_progress(done: int, total: int) -> None:
+            nonlocal last_reported_progress
+            if total <= 0:
+                return
+            progress = min(77, 15 + int(done * 62 / total))
+            if progress > last_reported_progress:
+                last_reported_progress = progress
+                ctx.report_progress(progress)
+
+        ctx.report_progress(15)
+        try:
+            result = build_extrusion_package_streaming(
+                _iter_extrude_features(),
+                output_dir=upload_root,
                 origin_lng=origin_lng,
                 origin_lat=origin_lat,
                 color=color_rgb,
+                max_features_per_tile=max_features_per_tile,
+                max_triangles_per_tile=max_triangles_per_tile,
+                batch_keys=batch_keys,
+                total_features_hint=feature_count_hint or None,
+                progress_callback=extrusion_progress,
                 cancel_check=ctx.check_cancelled,
             )
         except TaskCanceledError:
             raise
         except ExtrusionError as exc:
+            if raw_count == 0:
+                raise HandlerError(f"源矢量表 {source_table} 为空，没有可挤出的面要素") from exc
+            if valid_polygon_count == 0:
+                raise HandlerError("源矢量表中没有可挤出的 Polygon/MultiPolygon 要素") from exc
             raise HandlerError(f"白模几何生成失败: {exc}") from exc
+        except HandlerError:
+            raise
+        except Exception as exc:
+            raise HandlerError(f"读取源矢量表 {source_table} 要素失败: {exc}") from exc
         ctx.check_cancelled()
         ctx.report_progress(78)
 
@@ -404,26 +473,6 @@ class Extrude3DTilesHandler(JobHandler):
         center_alt = (result.min_elevation + result.max_elevation) / 2.0
         prefix = build_model_prefix(target_id)
         tileset_key = build_model_tileset_key(target_id)
-
-        upload_root = ctx.output_dir / "models"
-        try:
-            if upload_root.exists():
-                shutil.rmtree(upload_root)
-            upload_root.mkdir(parents=True, exist_ok=True)
-            root_resolved = upload_root.resolve()
-            for relative, data in result.files.items():
-                relative_path = Path(relative)
-                if relative_path.is_absolute() or ".." in relative_path.parts:
-                    raise HandlerError(f"内部产物路径非法: {relative!r}")
-                target_path = (upload_root / relative_path).resolve()
-                if not target_path.is_relative_to(root_resolved):
-                    raise HandlerError(f"内部产物路径越界: {relative!r}")
-                target_path.parent.mkdir(parents=True, exist_ok=True)
-                target_path.write_bytes(data)
-        except HandlerError:
-            raise
-        except OSError as exc:
-            raise HandlerError(f"写入白模 3D Tiles 产物失败: {exc}") from exc
 
         def upload_progress(done: int, total: int) -> None:
             if total <= 0:
@@ -450,7 +499,7 @@ class Extrude3DTilesHandler(JobHandler):
         if (
             upload.bucket != bucket
             or upload.prefix != prefix
-            or upload.file_count != len(result.files)
+            or upload.file_count != result.file_count
             or tileset_key not in upload.uploaded_keys
         ):
             raise HandlerError(

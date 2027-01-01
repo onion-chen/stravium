@@ -18,8 +18,9 @@ from __future__ import annotations
 import json
 import math
 import struct
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from gis_processor.handlers.model3d import enu_to_ecef_transform
@@ -59,6 +60,34 @@ class ExtrusionResult:
     """一次白模构建的产物与统计（文件均为内存字节，不写盘）。"""
 
     files: dict[str, bytes]
+    tileset: dict[str, Any]
+    feature_count: int
+    triangle_count: int
+    vertex_count: int
+    tile_count: int
+    total_bytes: int
+    bbox: tuple[float, float, float, float]
+    min_height: float
+    max_height: float
+    min_base_height: float
+    max_base_height: float
+    min_elevation: float
+    max_elevation: float
+    skipped_feature_count: int = 0
+    skipped_polygon_count: int = 0
+    warnings: tuple[str, ...] = ()
+    origin_lng: float = 0.0
+    origin_lat: float = 0.0
+    origin_alt: float = 0.0
+    geometric_error: float = 0.0
+    chunk_feature_counts: tuple[int, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True, slots=True)
+class StreamingExtrusionResult:
+    """流式白模构建的统计结果（所有产物已直接写入目标目录，不常驻内存）。"""
+
+    file_count: int
     tileset: dict[str, Any]
     feature_count: int
     triangle_count: int
@@ -1145,14 +1174,213 @@ def build_extrusion_package(
     )
 
 
+def build_extrusion_package_streaming(
+    features: Iterable[ExtrudeFeature],
+    *,
+    output_dir: Path,
+    origin_lng: float,
+    origin_lat: float,
+    color: tuple[float, float, float] = (226 / 255, 232 / 255, 240 / 255),
+    max_features_per_tile: int = DEFAULT_MAX_FEATURES_PER_TILE,
+    max_triangles_per_tile: int = DEFAULT_MAX_TRIANGLES_PER_TILE,
+    batch_keys: Sequence[str] | None = None,
+    total_features_hint: int | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
+    cancel_check: Callable[[], None] | None = None,
+) -> StreamingExtrusionResult:
+    """流式构建白模 3D Tiles 包：边三角化边按块写盘释放内存，适合超大规模建筑面。"""
+
+    if max_features_per_tile <= 0 or max_triangles_per_tile <= 0:
+        raise ExtrusionError("分块上限必须为正整数")
+    origin_lng = float(origin_lng)
+    origin_lat = float(origin_lat)
+    if not (math.isfinite(origin_lng) and math.isfinite(origin_lat)):
+        raise ExtrusionError("ENU 原点经纬度非法")
+
+    tiles_dir = output_dir / "tiles"
+    tiles_dir.mkdir(parents=True, exist_ok=True)
+    color_hex = _pad_hex_color(color)
+    base_keys = list(batch_keys) if batch_keys else []
+
+    projector = _EnuProjector(origin_lng, origin_lat)
+    warnings: list[str] = []
+    skipped_features = 0
+    skipped_polygons = 0
+    feature_count = 0
+    total_triangles = 0
+    total_vertices = 0
+    total_bytes = 0
+    min_lng = math.inf
+    min_lat = math.inf
+    max_lng = -math.inf
+    max_lat = -math.inf
+    min_height = math.inf
+    max_height = -math.inf
+    min_base = math.inf
+    max_base = -math.inf
+    min_elevation = math.inf
+    max_elevation = -math.inf
+
+    child_tiles: list[dict[str, Any]] = []
+    chunk_feature_counts: list[int] = []
+    current: list[_MeshFeature] = []
+    current_triangles = 0
+
+    def flush_chunk() -> None:
+        nonlocal total_triangles, total_vertices, total_bytes, current, current_triangles
+        if not current:
+            return
+        if cancel_check is not None:
+            cancel_check()
+        tile_index = len(chunk_feature_counts)
+        positions: list[tuple[float, float, float]] = []
+        normals: list[tuple[float, float, float]] = []
+        batch_ids: list[int] = []
+        for batch_id, mesh in enumerate(current):
+            positions.extend(mesh.positions)
+            normals.extend(mesh.normals)
+            batch_ids.extend([batch_id] * len(mesh.positions))
+            total_triangles += mesh.triangle_count
+            total_vertices += len(mesh.positions)
+        if not positions:  # pragma: no cover - 构建器保证每个要素至少 2 个三角形
+            raise ExtrusionError("分块没有顶点")
+        chunk_keys = list(dict.fromkeys([*base_keys, *_batch_keys(current)]))
+        batch_table = _build_batch_table(current, all_keys=chunk_keys)
+        b3dm = build_b3dm(
+            positions=positions,
+            normals=normals,
+            batch_ids=batch_ids,
+            indices=list(range(len(positions))),
+            batch_length=len(current),
+            batch_table=batch_table,
+            color=color_hex,
+        )
+        uri = f"tiles/{tile_index}.b3dm"
+        (tiles_dir / f"{tile_index}.b3dm").write_bytes(b3dm)
+        total_bytes += len(b3dm)
+        chunk_bbox = _union_bbox([mesh.lonlat_bbox for mesh in current])
+        chunk_min_z = min(mesh.min_z for mesh in current)
+        chunk_max_z = max(mesh.max_z for mesh in current)
+        child_tiles.append(
+            {
+                "boundingVolume": {
+                    "region": _region(
+                        chunk_bbox[0],
+                        chunk_bbox[1],
+                        chunk_bbox[2],
+                        chunk_bbox[3],
+                        chunk_min_z,
+                        chunk_max_z,
+                    )
+                },
+                "geometricError": 0.0,
+                "refine": "ADD",
+                "content": {"uri": uri},
+            }
+        )
+        chunk_feature_counts.append(len(current))
+        current = []
+        current_triangles = 0
+
+    processed = 0
+    for index, feature in enumerate(features):
+        processed = index + 1
+        if cancel_check is not None and index % 8 == 0:
+            cancel_check()
+        mesh, skipped = _build_feature_mesh(feature, projector, warnings)
+        skipped_polygons += skipped
+        if mesh is None:
+            skipped_features += 1
+        else:
+            if current and (
+                len(current) >= max_features_per_tile
+                or current_triangles + mesh.triangle_count > max_triangles_per_tile
+            ):
+                flush_chunk()
+            current.append(mesh)
+            current_triangles += mesh.triangle_count
+            feature_count += 1
+            west, south, east, north = mesh.lonlat_bbox
+            min_lng = min(min_lng, west)
+            min_lat = min(min_lat, south)
+            max_lng = max(max_lng, east)
+            max_lat = max(max_lat, north)
+            min_height = min(min_height, mesh.height)
+            max_height = max(max_height, mesh.height)
+            min_base = min(min_base, mesh.base_height)
+            max_base = max(max_base, mesh.base_height)
+            min_elevation = min(min_elevation, mesh.min_z)
+            max_elevation = max(max_elevation, mesh.max_z)
+        if progress_callback is not None and processed % 500 == 0:
+            progress_callback(processed, total_features_hint or processed)
+
+    flush_chunk()
+    if feature_count == 0:
+        raise ExtrusionError("没有可挤出的有效面要素（几何无效或退化）")
+    if progress_callback is not None:
+        progress_callback(processed, total_features_hint or processed)
+    if cancel_check is not None:
+        cancel_check()
+
+    bbox = (min_lng, min_lat, max_lng, max_lat)
+    tile_count = len(chunk_feature_counts)
+    root_error = 0.0 if tile_count == 1 else max(1.0, max_elevation - min_elevation)
+    transform = enu_to_ecef_transform(origin_lng, origin_lat, 0.0)
+    root_region = _region(bbox[0], bbox[1], bbox[2], bbox[3], min_elevation, max_elevation)
+    root: dict[str, Any] = {
+        "transform": transform,
+        "boundingVolume": {"region": root_region},
+        "geometricError": root_error,
+        "refine": "ADD",
+    }
+    if tile_count == 1:
+        root["content"] = {"uri": "tiles/0.b3dm"}
+    else:
+        root["children"] = child_tiles
+    tileset: dict[str, Any] = {
+        "asset": {"version": "1.0", "gltfUpAxis": "Z"},
+        "geometricError": root_error,
+        "root": root,
+    }
+    tileset_bytes = (json.dumps(tileset, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    (output_dir / "tileset.json").write_bytes(tileset_bytes)
+    total_bytes += len(tileset_bytes)
+    return StreamingExtrusionResult(
+        file_count=tile_count + 1,
+        tileset=tileset,
+        feature_count=feature_count,
+        triangle_count=total_triangles,
+        vertex_count=total_vertices,
+        tile_count=tile_count,
+        total_bytes=total_bytes,
+        bbox=bbox,
+        min_height=min_height,
+        max_height=max_height,
+        min_base_height=min_base,
+        max_base_height=max_base,
+        min_elevation=min_elevation,
+        max_elevation=max_elevation,
+        skipped_feature_count=skipped_features,
+        skipped_polygon_count=skipped_polygons,
+        warnings=tuple(dict.fromkeys(warnings)),
+        origin_lng=origin_lng,
+        origin_lat=origin_lat,
+        origin_alt=0.0,
+        geometric_error=root_error,
+        chunk_feature_counts=tuple(chunk_feature_counts),
+    )
+
+
 __all__ = [
     "DEFAULT_MAX_FEATURES_PER_TILE",
     "DEFAULT_MAX_TRIANGLES_PER_TILE",
     "ExtrudeFeature",
     "ExtrusionError",
     "ExtrusionResult",
+    "StreamingExtrusionResult",
     "build_b3dm",
     "build_extrusion_package",
+    "build_extrusion_package_streaming",
     "build_glb",
     "triangulate_polygon_with_holes",
 ]

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import math
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
@@ -1131,6 +1131,76 @@ class PostgresRepository:
                 }
             )
         return features
+
+    def iter_vector_features(
+        self, table_name: str, *, batch_size: int = 2000
+    ) -> Iterator[dict[str, Any]]:
+        """按白名单表分批流式导出矢量要素，避免大表一次性全量加载导致内存暴涨。
+
+        表存在整数/数值列 ``ogc_fid`` 时按 ``ogc_fid > last_id ORDER BY ogc_fid LIMIT``
+        游标分批读取（每批独立短查询，不持有长事务）；否则回退为
+        :meth:`export_vector_features`。
+        """
+
+        validate_spatial_table_name(table_name)
+        safe_batch = max(1, int(batch_size))
+        layer_name = table_name.split(".", 1)[1]
+        table_ident = sql.Identifier("gis_data", layer_name)
+        with self._pool.connection() as conn:
+            fid_col = conn.execute(
+                """
+                SELECT data_type
+                FROM information_schema.columns
+                WHERE table_schema = 'gis_data'
+                  AND table_name = %s
+                  AND column_name = 'ogc_fid'
+                """,
+                (layer_name,),
+            ).fetchone()
+        has_numeric_fid = bool(
+            fid_col
+            and str(fid_col.get("data_type", "")).lower()
+            in {"smallint", "integer", "bigint", "numeric"}
+        )
+        if not has_numeric_fid:
+            yield from self.export_vector_features(table_name)
+            return
+
+        last_fid: int | None = None
+        while True:
+            with self._pool.connection() as conn:
+                if last_fid is None:
+                    rows = conn.execute(
+                        sql.SQL(
+                            "SELECT t.ogc_fid AS _fid, "
+                            "ST_AsGeoJSON(t.geom)::json AS geometry, "
+                            "(to_jsonb(t) - 'geom') AS properties "
+                            "FROM {} AS t ORDER BY t.ogc_fid LIMIT %s"
+                        ).format(table_ident),
+                        (safe_batch,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        sql.SQL(
+                            "SELECT t.ogc_fid AS _fid, "
+                            "ST_AsGeoJSON(t.geom)::json AS geometry, "
+                            "(to_jsonb(t) - 'geom') AS properties "
+                            "FROM {} AS t WHERE t.ogc_fid > %s ORDER BY t.ogc_fid LIMIT %s"
+                        ).format(table_ident),
+                        (last_fid, safe_batch),
+                    ).fetchall()
+            if not rows:
+                break
+            for row in rows:
+                geometry = row["geometry"]
+                properties = row["properties"]
+                yield {
+                    "geometry": geometry if isinstance(geometry, Mapping) else None,
+                    "properties": dict(properties) if isinstance(properties, Mapping) else {},
+                }
+            if len(rows) < safe_batch:
+                break
+            last_fid = int(rows[-1]["_fid"])
 
     def vector_table_exists(self, table_name: str) -> bool:
         """判断白名单矢量表 ``gis_data.layer_{id}`` 是否已存在。"""

@@ -6,6 +6,7 @@ import json
 import math
 import struct
 import threading
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,12 +21,15 @@ from gis_processor.handlers.base import (
     JobContext,
     TaskCanceledError,
 )
-from gis_processor.handlers.extrude_3dtiles import Extrude3DTilesHandler
+from gis_processor.handlers.extrude_3dtiles import Extrude3DTilesHandler, _resolve_tile_limits
 from gis_processor.handlers.extrude_mesh import (
+    DEFAULT_MAX_FEATURES_PER_TILE,
+    DEFAULT_MAX_TRIANGLES_PER_TILE,
     ExtrudeFeature,
     ExtrusionError,
     build_b3dm,
     build_extrusion_package,
+    build_extrusion_package_streaming,
     triangulate_polygon_with_holes,
 )
 from gis_processor.handlers.model3d import enu_to_ecef_transform
@@ -808,3 +812,114 @@ def test_worker_pipeline_success_updates_target_and_job(settings: Any) -> None:
     # 源矢量数据集未被改写
     source = repo.dataset_state(source_id)
     assert source.status == "ready" and source.artifact_key is None
+
+
+def test_resolve_tile_limits_scales_for_large_datasets() -> None:
+    assert _resolve_tile_limits(0) == (
+        DEFAULT_MAX_FEATURES_PER_TILE,
+        DEFAULT_MAX_TRIANGLES_PER_TILE,
+    )
+    assert _resolve_tile_limits(500) == (
+        DEFAULT_MAX_FEATURES_PER_TILE,
+        DEFAULT_MAX_TRIANGLES_PER_TILE,
+    )
+    max_features, max_triangles = _resolve_tile_limits(272_785)
+    assert DEFAULT_MAX_FEATURES_PER_TILE < max_features <= 2000
+    assert max_triangles == 100_000
+
+
+def test_build_package_streaming_matches_in_memory_and_reports_progress(tmp_path: Path) -> None:
+    features = [
+        ExtrudeFeature(
+            properties={"name": "alpha", "height": 30.0},
+            polygons=[
+                [
+                    [
+                        [116.45, 39.45],
+                        [116.46, 39.45],
+                        [116.46, 39.46],
+                        [116.45, 39.46],
+                        [116.45, 39.45],
+                    ]
+                ]
+            ],
+            base_height=5.0,
+            top_height=35.0,
+        ),
+        ExtrudeFeature(
+            properties={"name": "beta", "height": 20.0},
+            polygons=[
+                [
+                    [
+                        [116.48, 39.48],
+                        [116.49, 39.48],
+                        [116.49, 39.49],
+                        [116.48, 39.49],
+                        [116.48, 39.48],
+                    ]
+                ]
+            ],
+            base_height=0.0,
+            top_height=20.0,
+        ),
+    ]
+    in_memory = build_extrusion_package(
+        features,
+        origin_lng=116.47,
+        origin_lat=39.47,
+        max_features_per_tile=1,
+    )
+    progress_calls: list[tuple[int, int]] = []
+    out_dir = tmp_path / "models"
+    streamed = build_extrusion_package_streaming(
+        iter(features),
+        output_dir=out_dir,
+        origin_lng=116.47,
+        origin_lat=39.47,
+        max_features_per_tile=1,
+        batch_keys=["name", "height"],
+        total_features_hint=2,
+        progress_callback=lambda done, total: progress_calls.append((done, total)),
+    )
+    assert streamed.file_count == len(in_memory.files)
+    assert streamed.tile_count == in_memory.tile_count == 2
+    assert streamed.feature_count == in_memory.feature_count == 2
+    assert streamed.triangle_count == in_memory.triangle_count
+    assert streamed.vertex_count == in_memory.vertex_count
+    assert streamed.bbox == pytest.approx(in_memory.bbox)
+    assert streamed.chunk_feature_counts == in_memory.chunk_feature_counts == (1, 1)
+    assert (out_dir / "tileset.json").is_file()
+    assert (out_dir / "tiles" / "0.b3dm").is_file()
+    assert (out_dir / "tiles" / "1.b3dm").is_file()
+    assert progress_calls and progress_calls[-1] == (2, 2)
+
+
+def test_handler_uses_streaming_iterator_when_available(settings: Any) -> None:
+    repo, storage, source_id, target_id = _setup_repo()
+    features = _base_features()
+    _configure_vector(repo, source_id, features=features)
+    iter_calls: list[str] = []
+
+    def fake_iter(table_name: str, *, batch_size: int = 2000) -> Any:
+        iter_calls.append(table_name)
+        yield from features
+
+    def fail_export(_table_name: str) -> Any:
+        raise AssertionError("应优先使用 iter_vector_features 流式路径")
+
+    repo.iter_vector_features = fake_iter  # type: ignore[attr-defined]
+    repo.export_vector_features = fail_export  # type: ignore[method-assign]
+
+    ctx, progress = _make_context(
+        settings,
+        repo,
+        storage,
+        target_id=target_id,
+        source_id=source_id,
+        params={"heightField": "height", "baseHeightField": "base_z"},
+    )
+    update = Extrude3DTilesHandler().run(ctx)
+    assert iter_calls == [f"gis_data.layer_{source_id}"]
+    assert update.status == "ready"
+    assert (update.meta_json or {})["featureCount"] == 2
+    assert progress[-1] >= 96
