@@ -54,10 +54,14 @@ public class S3ObjectStorageClient implements ObjectStorageClient {
             .region(region)
             .credentialsProvider(credentials)
             .serviceConfiguration(s3Config);
-    if (s3.getEndpoint() != null && !s3.getEndpoint().isBlank()) {
-      URI endpoint = URI.create(s3.getEndpoint().trim());
-      clientBuilder.endpointOverride(endpoint);
-      presignerBuilder.endpointOverride(endpoint);
+    String endpoint = s3.getEndpoint() == null ? "" : s3.getEndpoint().trim();
+    if (!endpoint.isEmpty()) {
+      clientBuilder.endpointOverride(URI.create(endpoint));
+    }
+    String publicEndpoint = s3.getPublicEndpoint() == null ? "" : s3.getPublicEndpoint().trim();
+    String presignEndpoint = publicEndpoint.isEmpty() ? endpoint : publicEndpoint;
+    if (!presignEndpoint.isEmpty()) {
+      presignerBuilder.endpointOverride(URI.create(presignEndpoint));
     }
     this.s3Client = clientBuilder.build();
     this.s3Presigner = presignerBuilder.build();

@@ -80,7 +80,7 @@ interface PingStatusView {
 | `PATCH` | `/api/v1/admin/datasets/{id}` | `{ name?, folderId?, moveToRoot? }`（`moveToRoot=true` 或 `folderId=0` 移回根目录） | `GisDatasetView` |
 | `POST` | `/api/v1/admin/datasets/move` | `{ ids: number[], folderId?: number \| null }`（`null`/`0`=根目录） | `{ moved: number }` |
 | `POST` | `/api/v1/admin/datasets/upload` | `multipart/form-data`：`name`, `category`, `file`（≤100MB）, `folderId?` | `GisDatasetView` |
-| `POST` | `/api/v1/admin/datasets/presign` | `{ filename, contentType? }` | `{ rawKey, uploadUrl, expiresInSeconds }`（`local` 返回 `40001`） |
+| `POST` | `/api/v1/admin/datasets/presign` | `{ filename, contentType? }` | `{ rawKey, uploadUrl, expiresInSeconds }`（`local` 返回 `40001`；`uploadUrl` 按 `S3_PUBLIC_ENDPOINT` 生成，未配置时回退 `S3_ENDPOINT`，主机须浏览器可达且对象存储允许控制台源站 CORS） |
 | `GET` | `/api/v1/admin/datasets/{id}/download-url` | Path：`id`；Query：`type?`（`raw` 默认 \| `artifact`） | `GisDatasetDownloadUrlResponse` |
 | `GET` | `/api/v1/admin/datasets/{id}/download` | Path：`id`；Query：`type?`（`raw` 默认 \| `artifact`） | 文件二进制流（`Content-Disposition: attachment`） |
 | `GET` | `/api/v1/admin/datasets/{id}/field-stats` | Path：`id`；Query：`field`（必填）、`mode?`（`auto` 默认 \| `distinct` \| `range`）、`classes?`（2–20，默认 5）、`limit?`（1–100，默认 20） | `GisDatasetFieldStatsView`（仅已就绪矢量数据集；用于一键分类与自动分级） |

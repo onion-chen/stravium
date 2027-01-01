@@ -40,6 +40,10 @@ public class StorageProperties {
   public static class S3 {
 
     private String endpoint = "";
+
+    /** 浏览器访问对象存储的对外端点（用于生成预签名直传/下载地址）；为空时回退 {@link #endpoint}。 */
+    private String publicEndpoint = "";
+
     private String region = "us-east-1";
     private String accessKey = "";
     private String secretKey = "";
@@ -57,6 +61,14 @@ public class StorageProperties {
 
     public void setEndpoint(String endpoint) {
       this.endpoint = endpoint;
+    }
+
+    public String getPublicEndpoint() {
+      return publicEndpoint;
+    }
+
+    public void setPublicEndpoint(String publicEndpoint) {
+      this.publicEndpoint = publicEndpoint;
     }
 
     public String getRegion() {

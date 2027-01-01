@@ -31,6 +31,7 @@ mvn spring-boot:run
 ## 关键环境变量与安全红线
 
 - **环境开关**：`STORAGE_TYPE`（`local`/`s3`）、`RATE_LIMIT_STORE`（`memory`/`redis`）、`QUEUE_BACKEND`（`postgres`/`rabbitmq`）、`FLYWAY_ENABLED`（`true`/`false`）、`TRUSTED_PROXIES`。
+- **对象存储预签名**：`S3_ENDPOINT` 供控制面容器内访问对象存储；`S3_PUBLIC_ENDPOINT` 仅用于生成浏览器直传/直链的预签名地址（留空回退 `S3_ENDPOINT`）。容器部署时两者通常不同，对外端点须浏览器可达，且对象存储需允许控制台源站的 CORS（RustFS：`RUSTFS_CORS_ALLOWED_ORIGINS`）。
 - **数据库分层**：`public`（认证/API Key/Flyway 历史）、`gis_core`（元数据/任务/Outbox）、`gis_data`（矢量空间表）。
 - **红线**：严禁提交 `.env`、真实数据库口令、`JWT_SECRET` 或 Access/Secret Key；对象存储仅落库相对 Key。
 

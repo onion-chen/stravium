@@ -38,6 +38,8 @@ app:
     local-dir: ${STORAGE_LOCAL_DIR:./data/storage}
     s3:
       endpoint: ${S3_ENDPOINT:http://127.0.0.1:9000}
+      # 浏览器直传/直链使用的对外端点（容器内 S3_ENDPOINT 为内部地址时必须单独配置，且需对浏览器可达并允许 CORS）
+      public-endpoint: ${S3_PUBLIC_ENDPOINT:}
       region: ${S3_REGION:us-east-1}
       access-key: ${S3_ACCESS_KEY:}
       secret-key: ${S3_SECRET_KEY:}
