@@ -159,9 +159,11 @@ function swatchStyle(item: GisLayerLegendItem): Record<string, string> {
   right: 14px;
   bottom: 14px;
   z-index: 20;
+  height: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: 6px;
   pointer-events: none;
 }

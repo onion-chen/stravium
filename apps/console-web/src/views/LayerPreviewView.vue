@@ -2991,7 +2991,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.preview-canvas > :deep(*) {
+.preview-canvas > :deep(:not([data-preview-legend])) {
   height: 100%;
 }
 
