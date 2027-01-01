@@ -452,6 +452,8 @@ def test_build_ogr2ogr_command_contract(tmp_path: Path) -> None:
     assert command[-2:] == [str(source), "cities"]
     assert "-f" in command and command[command.index("-f") + 1] == "PostgreSQL"
     assert "-t_srs" in command and command[command.index("-t_srs") + 1] == "EPSG:4326"
+    assert "-nlt" in command and command[command.index("-nlt") + 1] == "GEOMETRY"
+    assert command.count("-nlt") == 1
     assert "-nln" in command and command[command.index("-nln") + 1] == "gis_data.layer_7"
     assert "-overwrite" in command
     lco_values = [command[i + 1] for i, item in enumerate(command) if item == "-lco"]

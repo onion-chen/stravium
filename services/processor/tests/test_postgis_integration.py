@@ -756,6 +756,83 @@ def test_ingest_vector_zip_shapefile_end_to_end(
         assert row == (2, 4326, 4326)
 
 
+def test_ingest_vector_zip_shapefile_mixed_polygon_and_multipolygon(
+    pg_settings: Any, gdal_bin_dir: Path, tmp_path: Path
+) -> None:
+    mixed_geojson = {
+        "type": "FeatureCollection",
+        "name": "parcels",
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "Single"},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [
+                        [
+                            [116.0, 39.0],
+                            [116.1, 39.0],
+                            [116.1, 39.1],
+                            [116.0, 39.1],
+                            [116.0, 39.0],
+                        ]
+                    ],
+                },
+            },
+            {
+                "type": "Feature",
+                "properties": {"name": "Multi"},
+                "geometry": {
+                    "type": "MultiPolygon",
+                    "coordinates": [
+                        [
+                            [
+                                [116.2, 39.0],
+                                [116.3, 39.0],
+                                [116.3, 39.1],
+                                [116.2, 39.1],
+                                [116.2, 39.0],
+                            ]
+                        ],
+                        [
+                            [
+                                [116.4, 39.0],
+                                [116.5, 39.0],
+                                [116.5, 39.1],
+                                [116.4, 39.1],
+                                [116.4, 39.0],
+                            ]
+                        ],
+                    ],
+                },
+            },
+        ],
+    }
+    geojson = write_geojson(tmp_path / "parcels.geojson", mixed_geojson)
+    archive = create_shapefile_zip(gdal_bin_dir, geojson, tmp_path / "parcels.zip")
+    dataset_id, outcome = _run_ingest_job(
+        pg_settings,
+        gdal_bin_dir,
+        tmp_path,
+        raw_key="raw/parcels.zip",
+        source_path=archive,
+    )
+
+    assert outcome == JobOutcome.SUCCEEDED
+    dataset = _fetch_dataset(pg_settings, dataset_id)
+    assert dataset["status"] == "ready"
+    assert dataset["table_name"] == f"gis_data.layer_{dataset_id}"
+    assert dataset["srid"] == 4326
+    assert dataset["meta_json"]["featureCount"] == 2
+    with _connect(pg_settings) as conn:
+        row = conn.execute(
+            f"SELECT count(*), min(ST_SRID(geom)), max(ST_SRID(geom)) "
+            f"FROM gis_data.layer_{dataset_id}"
+        ).fetchone()
+        assert row == (2, 4326, 4326)
+
+
 def _latest_job_id(settings: Any, dataset_id: int) -> int:
     with _connect(settings) as conn:
         row = conn.execute(

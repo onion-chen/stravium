@@ -40,6 +40,8 @@ def build_ogr2ogr_command(
         "PostgreSQL",
         "-t_srs",
         "EPSG:4326",
+        "-nlt",
+        "GEOMETRY",
         "-nln",
         target_table,
         "-lco",
@@ -59,8 +61,9 @@ class IngestVectorHandler(JobHandler):
     步骤：
 
     1. 下载 ``raw_key``；``.zip`` 先经安全解压并定位 ``.shp`` / ``.gpkg`` / ``.geojson``；
-    2. ``ogr2ogr -f PostgreSQL -t_srs EPSG:4326 -nln gis_data.layer_{id}
-       -lco GEOMETRY_NAME=geom -lco SPATIAL_INDEX=GIST -overwrite`` 导入；
+    2. ``ogr2ogr -f PostgreSQL -t_srs EPSG:4326 -nlt GEOMETRY -nln gis_data.layer_{id}
+       -lco GEOMETRY_NAME=geom -lco SPATIAL_INDEX=GIST -overwrite`` 导入
+       （``-nlt GEOMETRY`` 兼容混合单/多几何类型，如 Polygon 与 MultiPolygon）；
     3. 从 PostGIS 读取要素数、字段列表与 4326 范围，原子回写数据集元数据。
 
     目标表名只由 :func:`spatial_table_name` 根据整数 ``dataset_id`` 生成；

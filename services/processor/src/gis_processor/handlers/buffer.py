@@ -134,21 +134,19 @@ def parse_buffer_params(params: Any) -> tuple[float, int]:
 def build_buffer_import_command(
     *, conninfo: str, dataset_id: int, source: Any, layer_name: str
 ) -> list[str]:
-    """构造 buffer 建表用的 ``ogr2ogr`` 命令：与 ingest_vector 一致并强制通用几何类型。
+    """构造 buffer 建表用的 ``ogr2ogr`` 命令：直接复用 ``ingest_vector``。
 
-    ``ST_Buffer`` 会把点/线变为面，列类型可能随源几何变化；``-nlt GEOMETRY`` 让
-    PostGIS 目标列使用通用 ``geometry`` 类型，避免带 typmod 的列拒绝写回。
+    ``ST_Buffer`` 会把点/线变为面，列类型可能随源几何变化；
+    ``build_ogr2ogr_command`` 已统一提供 ``-nlt GEOMETRY``，确保 PostGIS
+    目标列使用通用 ``geometry`` 类型，避免带 typmod 的列拒绝写回。
     """
 
-    base = build_ogr2ogr_command(
+    return build_ogr2ogr_command(
         conninfo=conninfo,
         dataset_id=dataset_id,
         source=source,
         layer_name=layer_name,
     )
-    # 在 ``-t_srs EPSG:4326`` 之后插入 ``-nlt GEOMETRY``（其余参数与 ingest_vector 完全一致）。
-    insert_at = base.index("EPSG:4326") + 1
-    return [*base[:insert_at], "-nlt", "GEOMETRY", *base[insert_at:]]
 
 
 def _business_fields(table_meta: Any) -> list[dict[str, Any]]:

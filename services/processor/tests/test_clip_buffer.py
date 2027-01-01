@@ -1751,7 +1751,7 @@ def test_buffer_invalid_params_rejected_before_repository_access(tmp_path: Path)
 
 
 def test_build_buffer_import_command_reuses_ingest_flags_with_generic_geometry() -> None:
-    """buffer 建表命令与 ingest_vector 一致，仅额外强制 ``-nlt GEOMETRY`` 以容纳类型变化。"""
+    """buffer 建表命令直接复用 ingest_vector，仅包含一次 ``-nlt GEOMETRY``。"""
 
     conninfo = "PG:host='127.0.0.1' dbname='unit-test'"
     source = Path("cities.geojson")
@@ -1761,7 +1761,8 @@ def test_build_buffer_import_command_reuses_ingest_flags_with_generic_geometry()
     base = build_ogr2ogr_command(
         conninfo=conninfo, dataset_id=5, source=source, layer_name="cities"
     )
-    assert command == [*base[:5], "-nlt", "GEOMETRY", *base[5:]]
+    assert command == base
+    assert command.count("-nlt") == 1
     assert command[command.index("-nlt") + 1] == "GEOMETRY"
     assert command[command.index("-nln") + 1] == "gis_data.layer_5"
     assert command[command.index("-f") + 1] == "PostgreSQL"
