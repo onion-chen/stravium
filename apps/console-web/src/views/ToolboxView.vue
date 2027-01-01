@@ -655,7 +655,10 @@ onMounted(() => {
 </template>
 
 <style>
-/* 领域强调色：按语义分配，浅色用 700 级深色保证白字对比度，深色用 400 级亮色 */
+/* 领域强调色：按语义分配（青/绿/靛/紫/玫 + 中性灰），拉开组间色相距离；
+   通用工具用中性灰，避免与警告状态（琥珀色）撞色。
+   浅色模式用 700/800 级深色，保证白字实底按钮与白底/浅灰底文字对比度均 ≥ 4.5；
+   深色模式用 400 级亮色，保证深底上的文字与图标可读。 */
 .tb-page {
   --tb-accent: var(--gis-accent);
   --tb-on-accent: #ffffff;
@@ -666,23 +669,29 @@ html:not(.light) .tb-page {
   --tb-on-accent: #04121f;
 }
 
+/* 栅格与影像处理：航测青 */
 .tb-accent--imagery {
-  --tb-accent: #0e7490;
+  --tb-accent: #155e75;
 }
+/* 地形数据处理：林冠绿 */
 .tb-accent--terrain {
-  --tb-accent: #047857;
+  --tb-accent: #065f46;
 }
+/* 矢量数据处理：坐标靛 */
 .tb-accent--vector {
-  --tb-accent: #1d4ed8;
-}
-.tb-accent--tiles3d {
   --tb-accent: #4338ca;
 }
-.tb-accent--postprocess {
-  --tb-accent: #6d28d9;
+/* 三维数据与模型切片：轨道紫 */
+.tb-accent--tiles3d {
+  --tb-accent: #a21caf;
 }
+/* 瓦片与模型后处理：精修玫 */
+.tb-accent--postprocess {
+  --tb-accent: #be123c;
+}
+/* 通用工具：星岩灰（中性，不占用状态色相） */
 .tb-accent--common {
-  --tb-accent: #b45309;
+  --tb-accent: #475569;
 }
 
 html:not(.light) .tb-accent--imagery {
@@ -692,16 +701,16 @@ html:not(.light) .tb-accent--terrain {
   --tb-accent: #34d399;
 }
 html:not(.light) .tb-accent--vector {
-  --tb-accent: #60a5fa;
-}
-html:not(.light) .tb-accent--tiles3d {
   --tb-accent: #818cf8;
 }
+html:not(.light) .tb-accent--tiles3d {
+  --tb-accent: #e879f9;
+}
 html:not(.light) .tb-accent--postprocess {
-  --tb-accent: #a78bfa;
+  --tb-accent: #fb7185;
 }
 html:not(.light) .tb-accent--common {
-  --tb-accent: #fbbf24;
+  --tb-accent: #94a3b8;
 }
 
 .tb-title {
@@ -1020,12 +1029,11 @@ html.light .tb-section-rule {
   background: conic-gradient(
     from var(--gis-beam-angle),
     transparent 0deg,
-    transparent 165deg,
-    rgba(6, 182, 212, 0.35) 205deg,
-    #06b6d4 245deg,
-    #3b82f6 285deg,
-    #8b5cf6 320deg,
-    #ec4899 346deg,
+    transparent 150deg,
+    color-mix(in srgb, var(--tb-accent) 28%, transparent) 200deg,
+    color-mix(in srgb, var(--tb-accent) 82%, #ffffff) 245deg,
+    var(--tb-accent) 270deg,
+    color-mix(in srgb, var(--tb-accent) 30%, transparent) 325deg,
     transparent 360deg
   );
   -webkit-mask:
