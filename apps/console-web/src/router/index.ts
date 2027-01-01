@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { formatDocumentTitle } from '@/config/brand'
 import { useAuthStore } from '@/stores/auth'
 import { registerUnauthorizedHandler } from '@/utils/http'
 import { DATASET_CATEGORY_PAGES, GEOLOGY_WORKSPACE_ROUTES } from '@/utils/gisMeta'
@@ -203,9 +204,7 @@ router.beforeEach(async (to) => {
   const authStore = useAuthStore()
   authStore.syncFromStorage()
 
-  if (to.meta.title) {
-    document.title = `${String(to.meta.title)} - GIS 数据处理控制台`
-  }
+  document.title = formatDocumentTitle(to.meta.title)
 
   if (to.path === '/login' && authStore.isAuthenticated) {
     const redirect = typeof to.query.redirect === 'string' ? to.query.redirect : '/'

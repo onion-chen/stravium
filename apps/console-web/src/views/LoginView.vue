@@ -22,6 +22,7 @@ import GeoBackdropCanvas, {
   type GeoAssetLayer,
 } from '@/components/login/GeoBackdropCanvas.vue'
 import { useTheme } from '@/composables/useTheme'
+import { BRAND_ICON_SRC, BRAND_NAME, BRAND_SUBTITLE } from '@/config/brand'
 import { useAuthStore } from '@/stores/auth'
 import { ApiError } from '@/types/api'
 import { solvePowChallenge } from '@/utils/pow'
@@ -356,8 +357,8 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-[10px] shrink-0">
           <img
-            src="/gis-console-icon.svg"
-            alt="GIS Console"
+            :src="BRAND_ICON_SRC"
+            :alt="BRAND_NAME"
             class="relative z-[1] block w-full h-full rounded-[inherit] select-none border"
             :class="
               isLight
@@ -372,13 +373,13 @@ onBeforeUnmount(() => {
             class="text-[15px] font-bold font-display tracking-tight whitespace-nowrap"
             :class="isLight ? 'text-slate-900' : 'text-slate-100'"
           >
-            GIS Console
+            {{ BRAND_NAME }}
           </span>
           <span
             class="hidden sm:inline text-xs whitespace-nowrap"
             :class="isLight ? 'text-slate-500' : 'text-slate-400'"
           >
-            空间数据控制中心
+            {{ BRAND_SUBTITLE }}
           </span>
         </div>
       </div>

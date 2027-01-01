@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/design/brand/gis-console-mark.svg" alt="Stravium" width="84" />
+  <img src="docs/design/brand/stravium-mark.svg" alt="Stravium" width="84" />
 </p>
 
 <h1 align="center">Stravium</h1>

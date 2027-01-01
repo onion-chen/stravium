@@ -69,7 +69,7 @@ class OpenApiConfigTest {
             8081, "", "http://127.0.0.1:9090/readyz", "http://127.0.0.1:8082/readyz");
 
     assertThat(openApi.getInfo()).isNotNull();
-    assertThat(openApi.getInfo().getTitle()).isNotBlank();
+    assertThat(openApi.getInfo().getTitle()).isEqualTo("Stravium Platform API");
     assertThat(openApi.getInfo().getDescription())
         .contains("gis-processor")
         .contains("build_geology_model")

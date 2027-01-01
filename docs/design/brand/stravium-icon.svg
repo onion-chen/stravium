@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title desc">
-  <title id="title">GIS Console Icon</title>
+  <title id="title">Stravium Icon</title>
   <desc id="desc">Spatial Prism hexagonal emblem representing multi-layer geospatial assets: Vector, Imagery COG, Terrain DEM, 3D Models, and Gravity control plane.</desc>
   <defs>
     <clipPath id="app-clip">

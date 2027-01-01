@@ -12,7 +12,7 @@ web
 
 ## Product Purpose
 
-- **做什么**：提供统一的空间数据管理、异步处理、样式配置、服务发布、预览与授权控制台（界面名称“GIS 数据处理控制台”，项目代号 `stravium`）。
+- **做什么**：提供统一的空间数据管理、异步处理、样式配置、服务发布、预览与授权控制台（界面与品牌名称“Stravium”，副标题“空间数据控制台”）。
 - **为什么存在**：消除矢量、栅格、地形、三维模型、重力场、地质模型等异构空间数据分散管理与手工拼接发布链路的低效与出错成本。
 - **成功标准**：内部工程师能在一个控制台内完成从原始数据入库、数据工坊加工、样式配置到标准服务（WMS/WMTS、WFS、MVT、Terrain、3D Tiles、Three 模型、重力场、地质模型）发布与 API Key 分发的全流程。
 
@@ -36,9 +36,9 @@ web
 
 ## Brand Commitments
 
-- **对外/界面名称**：GIS 数据处理控制台（仓库与内部代号：`stravium`）。
+- **对外/界面名称**：Stravium（中文副标题：空间数据控制台；仓库代号：`stravium`）。
 - **语言与语气**：简体中文，面向操作人员清晰、克制、大白话，不堆砌内部实现术语。
-- **现有资产**：图标位于 `apps/console-web/public/gis-console-favicon.svg` 与 `apps/console-web/public/favicon.ico`。
+- **现有资产**：图标位于 `apps/console-web/public/stravium-favicon.svg` 与 `apps/console-web/public/favicon.ico`。
 
 ## Evidence on Hand
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title desc">
-  <title id="title">GIS Console Mark (Dark)</title>
+  <title id="title">Stravium Mark (Dark)</title>
   <desc id="desc">Transparent Spatial Prism hexagonal logo mark designed for dark UI surfaces.</desc>
   <defs>
     <linearGradient id="hex-grad-dark" x1="15%" y1="5%" x2="85%" y2="95%">

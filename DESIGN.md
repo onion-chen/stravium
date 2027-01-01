@@ -1,5 +1,5 @@
 ---
-name: GIS 数据处理控制台 (Stravium)
+name: Stravium
 description: 精密空间观测站风格的双主题地理信息管理控制台设计系统。
 colors:
   electric-cyan: "#00e5ff"
@@ -126,7 +126,7 @@ components:
     padding: "4px 12px"
 ---
 
-# Design System: GIS 数据处理控制台 (Stravium)
+# Design System: Stravium
 
 ## Overview
 

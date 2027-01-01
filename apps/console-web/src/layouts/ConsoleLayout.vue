@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
+import { BRAND_ICON_SRC, BRAND_NAME, BRAND_SUBTITLE } from '@/config/brand'
 import {
   NButton,
   NIcon,
@@ -188,7 +189,7 @@ const activeKey = computed(() => {
 })
 
 const pageTitle = computed(() => {
-  return (route.meta.title as string) || 'GIS 数据处理控制台'
+  return (route.meta.title as string) || BRAND_NAME
 })
 
 /**
@@ -372,8 +373,8 @@ onBeforeUnmount(() => {
           class="gis-orbit-ring flex items-center justify-center w-9 h-9 rounded-[10px] shrink-0 transition-transform duration-200 group-hover:scale-[1.05]"
         >
           <img
-            src="/gis-console-icon.svg"
-            alt="GIS Console"
+            :src="BRAND_ICON_SRC"
+            :alt="BRAND_NAME"
             class="relative z-[1] block w-full h-full rounded-[inherit] select-none drop-shadow-[0_4px_12px_rgba(37,99,235,0.2)]"
             draggable="false"
           />
@@ -383,13 +384,13 @@ onBeforeUnmount(() => {
             class="text-[15px] font-bold font-display tracking-tight truncate flex items-center gap-1.5"
             :class="isLight ? 'text-slate-900' : 'text-slate-50'"
           >
-            <span>GIS Console</span>
+            <span>{{ BRAND_NAME }}</span>
           </div>
           <div
             class="truncate font-mono-code tracking-[0.16em] uppercase text-[9.5px]"
             :class="isLight ? 'text-[#2563EB]/85' : 'text-cyan-400/85'"
           >
-            空间数据控制台
+            {{ BRAND_SUBTITLE }}
           </div>
         </div>
       </div>

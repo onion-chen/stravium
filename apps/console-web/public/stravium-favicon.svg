@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-labelledby="title desc">
-  <title id="title">GIS Console Favicon</title>
-  <desc id="desc">Compact favicon version of the GIS Console Spatial Prism icon optimized for 16px and 32px display.</desc>
+  <title id="title">Stravium Favicon</title>
+  <desc id="desc">Compact favicon version of the Stravium Spatial Prism icon optimized for 16px and 32px display.</desc>
   <defs>
     <linearGradient id="fav-bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0D1424" />

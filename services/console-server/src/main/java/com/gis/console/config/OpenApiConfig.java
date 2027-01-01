@@ -54,7 +54,7 @@ public class OpenApiConfig {
     return new OpenAPI()
         .info(
             new Info()
-                .title("GIS Console Platform API")
+                .title("Stravium Platform API")
                 .version("v1")
                 .description(buildDescription(controlBaseUrl, mapnikBaseUrl, gdalBaseUrl)))
         .servers(
