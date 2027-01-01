@@ -18,6 +18,7 @@ import com.gis.console.entity.gis.dto.GisBatchMoveFolderRequest;
 import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
 import com.gis.console.entity.gis.dto.GisStyleConfig;
+import com.gis.console.entity.gis.dto.GisWhiteModelStyleConfig;
 import com.gis.console.entity.gis.vo.GisCatalogFolderNodeView;
 import com.gis.console.entity.gis.vo.GisCatalogResponse;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
@@ -92,6 +93,9 @@ public class GisLayerServiceImpl implements GisLayerService {
       Set.of("solid", "texture", "tinted_texture");
   private static final Pattern HEX_COLOR_PATTERN =
       Pattern.compile("^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$");
+  private static final Set<String> WHITE_MODEL_COLOR_MODES = Set.of("solid", "height_ramp");
+  private static final Pattern FIELD_NAME_PATTERN =
+      Pattern.compile("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
 
   private final GisLayerMapper layerMapper;
   private final GisDatasetMapper datasetMapper;
@@ -942,6 +946,10 @@ public class GisLayerServiceImpl implements GisLayerService {
           normalizeGeologyStyle(request.geologyStyle(), layer.getTenantId());
       layer.setStyleJson(serializeObject(normalized, "地质样式配置序列化失败"));
       layerMapper.updateById(layer);
+    } else if ("3dtiles".equals(request.serviceType()) && request.whiteModelStyle() != null) {
+      GisWhiteModelStyleConfig normalized = normalizeWhiteModelStyle(request.whiteModelStyle());
+      layer.setStyleJson(serializeObject(normalized, "白模样式配置序列化失败"));
+      layerMapper.updateById(layer);
     } else if (request.style() != null
         && supportsMapnikStyle(request.serviceType())
         && !isPreTiledImagery(dataset)) {
@@ -1014,6 +1022,13 @@ public class GisLayerServiceImpl implements GisLayerService {
             normalizeGeologyStyle(request.geologyStyle(), layer.getTenantId());
         int nextVersion = (layer.getStyleVersion() == null ? 1 : layer.getStyleVersion()) + 1;
         layer.setStyleJson(serializeObject(normalized, "地质样式配置序列化失败"));
+        layer.setStyleVersion(nextVersion);
+      }
+    } else if ("3dtiles".equals(request.serviceType())) {
+      if (request.whiteModelStyle() != null) {
+        GisWhiteModelStyleConfig normalized = normalizeWhiteModelStyle(request.whiteModelStyle());
+        int nextVersion = (layer.getStyleVersion() == null ? 1 : layer.getStyleVersion()) + 1;
+        layer.setStyleJson(serializeObject(normalized, "白模样式配置序列化失败"));
         layer.setStyleVersion(nextVersion);
       }
     } else if (request.style() != null
@@ -1294,6 +1309,89 @@ public class GisLayerServiceImpl implements GisLayerService {
     }
 
     return new GisGeologyStyleConfig(schemeId, displayMode, verticalExaggeration, overrides);
+  }
+
+  private static String normalizeHexColor(String raw, String fallback, String label) {
+    if (raw == null || raw.isBlank()) {
+      return fallback;
+    }
+    String trimmed = raw.trim();
+    if (!HEX_COLOR_PATTERN.matcher(trimmed).matches()) {
+      throw new BizException(ErrorCode.VALIDATION, label + "格式不正确，请填写十六进制颜色（如 #3B82F6）");
+    }
+    if (trimmed.length() == 4) {
+      return ("#"
+              + trimmed.charAt(1)
+              + trimmed.charAt(1)
+              + trimmed.charAt(2)
+              + trimmed.charAt(2)
+              + trimmed.charAt(3)
+              + trimmed.charAt(3))
+          .toUpperCase(Locale.ROOT);
+    }
+    return trimmed.toUpperCase(Locale.ROOT);
+  }
+
+  private static GisWhiteModelStyleConfig normalizeWhiteModelStyle(GisWhiteModelStyleConfig raw) {
+    String colorMode =
+        raw.colorMode() == null || raw.colorMode().isBlank()
+            ? "solid"
+            : raw.colorMode().trim().toLowerCase(Locale.ROOT);
+    if (!WHITE_MODEL_COLOR_MODES.contains(colorMode)) {
+      throw new BizException(ErrorCode.VALIDATION, "白模着色模式仅支持单色或按高度色带");
+    }
+    String solidColor = normalizeHexColor(raw.solidColor(), "#E2E8F0", "单色填充颜色");
+    String defaultColor = normalizeHexColor(raw.defaultColor(), "#CBD5E1", "缺失高度默认颜色");
+    double heightScale = raw.heightScale() == null ? 1.0 : raw.heightScale();
+    if (!Double.isFinite(heightScale) || heightScale <= 0.0) {
+      throw new BizException(ErrorCode.VALIDATION, "高度倍率必须是大于 0 的数值");
+    }
+    double opacity = raw.opacity() == null ? 1.0 : raw.opacity();
+    if (!Double.isFinite(opacity) || opacity < 0.05 || opacity > 1.0) {
+      throw new BizException(ErrorCode.VALIDATION, "不透明度必须在 0.05 到 1 之间");
+    }
+    String heightField =
+        raw.heightField() == null || raw.heightField().isBlank() ? null : raw.heightField().trim();
+    if (heightField != null && !FIELD_NAME_PATTERN.matcher(heightField).matches()) {
+      throw new BizException(ErrorCode.VALIDATION, "高度字段名称格式不正确");
+    }
+    String colorRamp =
+        raw.colorRamp() == null || raw.colorRamp().isBlank() ? "viridis" : raw.colorRamp().trim();
+    boolean reverseRamp = Boolean.TRUE.equals(raw.reverseRamp());
+    List<GisWhiteModelStyleConfig.HeightStop> stops = new ArrayList<>();
+    if (raw.stops() != null) {
+      Double prevHeight = null;
+      for (int i = 0; i < raw.stops().size(); i++) {
+        GisWhiteModelStyleConfig.HeightStop stop = raw.stops().get(i);
+        if (stop == null || stop.height() == null || !Double.isFinite(stop.height())) {
+          throw new BizException(ErrorCode.VALIDATION, "第 " + (i + 1) + " 个高度分段的数值不正确");
+        }
+        if (prevHeight != null && stop.height() <= prevHeight) {
+          throw new BizException(ErrorCode.VALIDATION, "第 " + (i + 1) + " 个高度分段的数值必须大于上一档");
+        }
+        String color = normalizeHexColor(stop.color(), "#3B82F6", "第 " + (i + 1) + " 个高度分段颜色");
+        stops.add(new GisWhiteModelStyleConfig.HeightStop(stop.height(), color));
+        prevHeight = stop.height();
+      }
+    }
+    if ("height_ramp".equals(colorMode)) {
+      if (heightField == null) {
+        throw new BizException(ErrorCode.VALIDATION, "按高度色带着色时请选择高度属性字段");
+      }
+      if (stops.size() < 2) {
+        throw new BizException(ErrorCode.VALIDATION, "按高度色带着色时至少需要 2 个高度分段");
+      }
+    }
+    return new GisWhiteModelStyleConfig(
+        colorMode,
+        solidColor,
+        heightField,
+        heightScale,
+        colorRamp,
+        reverseRamp,
+        List.copyOf(stops),
+        defaultColor,
+        opacity);
   }
 
   private static String resolveServiceVersion(String serviceType, String requestedVersion) {

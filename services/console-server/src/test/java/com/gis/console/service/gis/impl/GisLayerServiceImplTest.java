@@ -17,6 +17,7 @@ import com.gis.console.entity.gis.GisGeologyScheme;
 import com.gis.console.entity.gis.GisLayer;
 import com.gis.console.entity.gis.dto.GisGeologyStyleConfig;
 import com.gis.console.entity.gis.dto.GisLayerSaveRequest;
+import com.gis.console.entity.gis.dto.GisWhiteModelStyleConfig;
 import com.gis.console.entity.gis.vo.GisCatalogFolderNodeView;
 import com.gis.console.entity.gis.vo.GisCatalogResponse;
 import com.gis.console.entity.gis.vo.GisLayerAdminView;
@@ -925,5 +926,136 @@ class GisLayerServiceImplTest {
 
     var authedLegend = service.getPublicLegend("secret-zones", "ok-key");
     assertThat(authedLegend.renderMode()).isEqualTo("single");
+  }
+
+  @Test
+  void persistsAndValidatesWhiteModelStyleOn3dTilesLayer() {
+    GisLayerMapper layerMapper = mock(GisLayerMapper.class);
+    GisDatasetMapper datasetMapper = mock(GisDatasetMapper.class);
+    GisDataset dataset = readyDataset(77L, "model_3d", "models/77/tileset.json");
+    when(datasetMapper.selectById(77L)).thenReturn(dataset);
+    GisLayer stored = new GisLayer();
+    stored.setId(701L);
+    stored.setTenantId(0L);
+    stored.setDatasetId(77L);
+    stored.setSlug("beijing-white-model");
+    stored.setName("北京白模");
+    stored.setServiceType("3dtiles");
+    stored.setServiceVersion("1.0");
+    stored.setStyleVersion(1);
+    stored.setVisibility("public");
+    stored.setMinZoom(0);
+    stored.setMaxZoom(22);
+    stored.setEnabled(true);
+    when(layerMapper.selectById(701L)).thenReturn(stored);
+
+    GisLayerServiceImpl service =
+        new GisLayerServiceImpl(
+            layerMapper,
+            datasetMapper,
+            mock(GisGeologySchemeMapper.class),
+            mock(GisFolderService.class),
+            mock(GisApiKeyService.class),
+            mock(MapnikStyleBuilder.class),
+            mock(ObjectStorageClient.class),
+            new StorageProperties(),
+            new ObjectMapper(),
+            "");
+
+    GisWhiteModelStyleConfig validStyle =
+        new GisWhiteModelStyleConfig(
+            "height_ramp",
+            "#e2e8f0",
+            "height",
+            1.5,
+            "viridis",
+            false,
+            List.of(
+                new GisWhiteModelStyleConfig.HeightStop(0.0, "#440154"),
+                new GisWhiteModelStyleConfig.HeightStop(50.0, "#21918c"),
+                new GisWhiteModelStyleConfig.HeightStop(120.0, "#fde725")),
+            "#cbd5e1",
+            0.9);
+    GisLayerAdminView updated =
+        service.update(
+            701L,
+            new GisLayerSaveRequest(
+                77L,
+                "beijing-white-model",
+                "北京白模",
+                "3dtiles",
+                "1.0",
+                "public",
+                0,
+                22,
+                true,
+                null,
+                null,
+                null,
+                validStyle));
+    assertThat(updated.styleVersion()).isEqualTo(2);
+    assertThat(updated.styleJson())
+        .contains("\"colorMode\":\"height_ramp\"")
+        .contains("\"heightField\":\"height\"")
+        .contains("\"#440154\"")
+        .contains("\"#FDE725\"");
+
+    GisWhiteModelStyleConfig invalidStops =
+        new GisWhiteModelStyleConfig(
+            "height_ramp",
+            "#E2E8F0",
+            "height",
+            1.0,
+            "viridis",
+            false,
+            List.of(
+                new GisWhiteModelStyleConfig.HeightStop(50.0, "#440154"),
+                new GisWhiteModelStyleConfig.HeightStop(50.0, "#FDE725")),
+            "#CBD5E1",
+            1.0);
+    assertThatThrownBy(() ->
+            service.update(
+                701L,
+                new GisLayerSaveRequest(
+                    77L,
+                    "beijing-white-model",
+                    "北京白模",
+                    "3dtiles",
+                    "1.0",
+                    "public",
+                    0,
+                    22,
+                    true,
+                    null,
+                    null,
+                    null,
+                    invalidStops)))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
+
+    GisWhiteModelStyleConfig invalidColor =
+        new GisWhiteModelStyleConfig(
+            "solid", "not-a-color", null, 1.0, "viridis", false, List.of(), "#CBD5E1", 1.0);
+    assertThatThrownBy(() ->
+            service.update(
+                701L,
+                new GisLayerSaveRequest(
+                    77L,
+                    "beijing-white-model",
+                    "北京白模",
+                    "3dtiles",
+                    "1.0",
+                    "public",
+                    0,
+                    22,
+                    true,
+                    null,
+                    null,
+                    null,
+                    invalidColor)))
+        .isInstanceOf(BizException.class)
+        .extracting(e -> ((BizException) e).getErrorCode())
+        .isEqualTo(ErrorCode.VALIDATION);
   }
 }

@@ -417,6 +417,26 @@ export interface GisStyleConfig {
   raster?: GisRasterStyle
 }
 
+export type WhiteModelColorMode = 'solid' | 'height_ramp'
+
+export interface WhiteModelHeightStop {
+  height: number
+  color: string
+}
+
+/** 三维白模（3D Tiles）图层样式配置：单色或按高度色带。 */
+export interface GisWhiteModelStyleConfig {
+  colorMode: WhiteModelColorMode
+  solidColor: string
+  heightField: string | null
+  heightScale: number
+  colorRamp: string
+  reverseRamp: boolean
+  stops: WhiteModelHeightStop[]
+  defaultColor: string
+  opacity: number
+}
+
 /** 单个自动图例项（GET /api/v1/admin/layers/{id}/legend）。 */
 export interface GisLayerLegendItem {
   label: string
@@ -535,6 +555,8 @@ export interface SaveLayerRequest {
   style?: GisStyleConfig
   /** 地质模型图层样式（仅 serviceType = geology_model；写入 style_json，跳过 Mapnik XML） */
   geologyStyle?: GeologyStyleConfig
+  /** 三维白模图层样式（仅 serviceType = 3dtiles；写入 style_json，跳过 Mapnik XML） */
+  whiteModelStyle?: GisWhiteModelStyleConfig
   /** 所属图层文件夹 ID（创建缺省未分类；更新不传保持原目录，传 0 移回根目录） */
   folderId?: number | null
 }

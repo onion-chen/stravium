@@ -43,7 +43,39 @@ public record GisLayerSaveRequest(
     @Schema(description = "是否启用该图层服务") Boolean enabled,
     @Schema(description = "矢量/影像图层渲染样式配置") GisStyleConfig style,
     @Schema(description = "三维地质模型专属样式配置") GisGeologyStyleConfig geologyStyle,
-    @Schema(description = "归属的逻辑文件夹 ID，不传保持原目录或归入根目录") Long folderId) {
+    @Schema(description = "归属的逻辑文件夹 ID，不传保持原目录或归入根目录") Long folderId,
+    @Schema(description = "三维白模（3D Tiles）样式配置（单色或按高度色带）")
+        GisWhiteModelStyleConfig whiteModelStyle) {
+
+  /** 兼容历史 12 参构造（未传 whiteModelStyle 时保留现有白模样式）。 */
+  public GisLayerSaveRequest(
+      Long datasetId,
+      String slug,
+      String name,
+      String serviceType,
+      String serviceVersion,
+      String visibility,
+      Integer minZoom,
+      Integer maxZoom,
+      Boolean enabled,
+      GisStyleConfig style,
+      GisGeologyStyleConfig geologyStyle,
+      Long folderId) {
+    this(
+        datasetId,
+        slug,
+        name,
+        serviceType,
+        serviceVersion,
+        visibility,
+        minZoom,
+        maxZoom,
+        enabled,
+        style,
+        geologyStyle,
+        folderId,
+        null);
+  }
 
   /** 兼容历史 11 参构造（未传 folderId 时保持原目录或归入根目录）。 */
   public GisLayerSaveRequest(

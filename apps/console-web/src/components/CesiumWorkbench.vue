@@ -58,6 +58,11 @@ import {
   resolveGisStyleConfig,
   type ResolvedGisStyleConfig,
 } from '@/utils/gisStyle'
+import {
+  buildCesium3DTileStyleOptions,
+  buildWhiteModelLegend,
+  parseWhiteModelStyleJson,
+} from '@/utils/whiteModelStyle'
 import { getLayerAuthHeaderRecord, getLayerAuthToken, layerFetch } from '@/utils/layerAuth'
 import {
   BUILTIN_FALLBACK_RULES,
@@ -517,6 +522,22 @@ const wfsOpacitySignature = computed(() =>
 const wfsStyleSignature = computed(() =>
   JSON.stringify(visibleWfsLayers.value.map((layer) => [layer.id, layer.styleJson || ''])),
 )
+/** 3D Tiles 白模样式单独触发：就地更新 tileset.style，不重新加载切片 */
+const tilesStyleSignature = computed(() =>
+  JSON.stringify(
+    visible3dLayers.value
+      .filter((layer) => layer.serviceType === '3dtiles')
+      .map((layer) => [layer.id, layer.styleJson || '']),
+  ),
+)
+const activeWhiteModelLegend = computed(() => {
+  for (const layer of visible3dLayers.value) {
+    if (layer.serviceType !== '3dtiles') continue
+    const legend = buildWhiteModelLegend(layer.name, layer.styleJson)
+    if (legend) return legend
+  }
+  return null
+})
 /** 多个 gravity 图层时取第一个可见图层；隐藏/切换/出现会改变签名并触发重载 */
 const activeGravityLayer = computed<WorkbenchLayerItem | null>(
   () => visibleGravityLayers.value[0] ?? null,
@@ -1257,6 +1278,20 @@ function disposeTilesets() {
   loadedTilesetCount.value = 0
 }
 
+function applyTilesetStyle(
+  tileset: import('cesium').Cesium3DTileset,
+  layer: WorkbenchLayerItem,
+) {
+  if (!Cesium) return
+  const parsed = parseWhiteModelStyleJson(layer.styleJson)
+  const spec = buildCesium3DTileStyleOptions(parsed)
+  try {
+    tileset.style = spec ? new Cesium.Cesium3DTileStyle(spec) : undefined
+  } catch {
+    tileset.style = undefined
+  }
+}
+
 async function refreshSceneLayers() {
   if (!Cesium || !viewer || viewer.isDestroyed()) return
   const seq = ++refreshSeq
@@ -1319,6 +1354,7 @@ async function refreshSceneLayers() {
         }
         return
       }
+      applyTilesetStyle(tileset, layer)
       viewer.scene.primitives.add(tileset)
       tilesetMap.set(String(layer.id), { tileset, layer })
       loadedTilesetCount.value = tilesetMap.size
@@ -4132,6 +4168,18 @@ watch(wfsStyleSignature, () => {
   }
   viewer?.scene.requestRender()
 })
+watch(tilesStyleSignature, () => {
+  if (!ready.value) return
+  // 白模样式变化只就地更新 tileset.style，不重新加载 3D Tiles 切片
+  for (const layer of visible3dLayers.value) {
+    if (layer.serviceType !== '3dtiles') continue
+    const entry = tilesetMap.get(String(layer.id))
+    if (!entry) continue
+    entry.layer = layer
+    applyTilesetStyle(entry.tileset, layer)
+  }
+  viewer?.scene.requestRender()
+})
 watch(gravityLayerSignature, () => {
   if (ready.value) void loadActiveGravity()
 })
@@ -5636,6 +5684,28 @@ defineExpose({
       </div>
     </div>
 
+    <!-- 白模按高度色带图例（无重力图例占用时显示在左下角） -->
+    <div
+      v-if="activeWhiteModelLegend && !gravityManifest"
+      class="gis-wm-legend absolute bottom-3 left-3 z-20 rounded-lg border shadow-lg backdrop-blur"
+      data-white-model-legend
+    >
+      <div class="mb-1 flex items-center justify-between gap-3">
+        <span class="truncate text-xs font-semibold">{{ activeWhiteModelLegend.layerName }}</span>
+        <span class="shrink-0 font-mono-code text-[10px] opacity-80">
+          {{ activeWhiteModelLegend.fieldName }}
+        </span>
+      </div>
+      <div
+        class="gis-wm-legend-bar"
+        :style="{ background: activeWhiteModelLegend.gradientCss }"
+      />
+      <div class="mt-1 flex items-center justify-between font-mono-code text-[10px] opacity-85">
+        <span>{{ activeWhiteModelLegend.minLabel }}</span>
+        <span>{{ activeWhiteModelLegend.maxLabel }}</span>
+      </div>
+    </div>
+
     <!-- 底部时间轴播放器（仅 timeVarying=true 且历元数 >1） -->
     <div
       v-if="gravityTimeVarying && gravityManifest"
@@ -6287,6 +6357,21 @@ html.light .gis-gravity-state.is-ready {
   margin: 5px 0 3px;
   border-radius: 4px;
   border: 1px solid var(--gg-border-soft);
+}
+
+.gis-wm-legend {
+  min-width: 196px;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+}
+
+.gis-wm-legend-bar {
+  height: 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
 }
 
 .gis-gravity-legend-scale {

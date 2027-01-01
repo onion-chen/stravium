@@ -18,6 +18,10 @@ import {
   isTilesFeatureLike,
   type SceneFeatureTableData,
 } from '@/utils/sceneFeatures'
+import {
+  buildCesium3DTileStyleOptions,
+  parseWhiteModelStyleJson,
+} from '@/utils/whiteModelStyle'
 
 const props = withDefaults(
   defineProps<{
@@ -104,6 +108,13 @@ const sceneSignature = computed(() =>
       layer.styleVersion,
       layer.name,
     ]),
+  ),
+)
+const tilesStyleSignature = computed(() =>
+  JSON.stringify(
+    visible3dLayers.value
+      .filter((layer) => layer.serviceType === '3dtiles')
+      .map((layer) => [layer.id, layer.styleJson || '']),
   ),
 )
 const hasVisible3dLayers = computed(() => visible3dLayers.value.length > 0)
@@ -432,6 +443,13 @@ async function refreshSceneLayers() {
         }
         return
       }
+      const parsedStyle = parseWhiteModelStyleJson(layer.styleJson)
+      const styleSpec = buildCesium3DTileStyleOptions(parsedStyle)
+      try {
+        tileset.style = styleSpec ? new Cesium.Cesium3DTileStyle(styleSpec) : undefined
+      } catch {
+        tileset.style = undefined
+      }
       viewer.scene.primitives.add(tileset)
       tilesetMap.set(String(layer.id), { tileset, layer })
       loadedTilesetCount.value = tilesetMap.size
@@ -537,6 +555,23 @@ watch(basemapMode, () => {
 })
 watch(sceneSignature, () => {
   if (ready.value) void refreshSceneLayers()
+})
+watch(tilesStyleSignature, () => {
+  if (!ready.value || !Cesium) return
+  for (const layer of visible3dLayers.value) {
+    if (layer.serviceType !== '3dtiles') continue
+    const entry = tilesetMap.get(String(layer.id))
+    if (!entry) continue
+    entry.layer = layer
+    const parsedStyle = parseWhiteModelStyleJson(layer.styleJson)
+    const styleSpec = buildCesium3DTileStyleOptions(parsedStyle)
+    try {
+      entry.tileset.style = styleSpec ? new Cesium.Cesium3DTileStyle(styleSpec) : undefined
+    } catch {
+      entry.tileset.style = undefined
+    }
+  }
+  viewer?.scene.requestRender()
 })
 watch(
   () => props.focusBbox,

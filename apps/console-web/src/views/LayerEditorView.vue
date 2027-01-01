@@ -38,6 +38,7 @@ import { createLayer, getLayer, updateLayer } from '@/api/layers'
 import { listGeologySchemes } from '@/api/geology'
 import MapWorkbench, { type WorkbenchLayerItem } from '@/components/MapWorkbench.vue'
 import LayerStylePanel from '@/components/style/LayerStylePanel.vue'
+import WhiteModelStylePanel from '@/components/style/WhiteModelStylePanel.vue'
 import { ApiError } from '@/types/api'
 import type {
   BboxTuple,
@@ -81,6 +82,12 @@ import {
   toGisStylePayload,
   validateGisStyle,
 } from '@/utils/gisStyle'
+import {
+  cloneWhiteModelStyle,
+  createDefaultWhiteModelStyle,
+  parseWhiteModelStyleJson,
+  validateWhiteModelStyle,
+} from '@/utils/whiteModelStyle'
 
 const CesiumWorkbench = defineAsyncComponent(() => import('@/components/CesiumWorkbench.vue'))
 const GeologyThreeWorkbench = defineAsyncComponent(
@@ -112,6 +119,7 @@ const selectedDatasetDetail = ref<GisDataset | null>(null)
 const savedLayer = ref<GisLayer | null>(null)
 const styleRestoredFromServer = ref(false)
 const geologyStyleRestoredFromServer = ref(false)
+const whiteModelStyleRestoredFromServer = ref(false)
 const geologySchemes = ref<GeologyScheme[]>([])
 const geologySchemeLoading = ref(false)
 const geologySchemeLoadError = ref('')
@@ -132,6 +140,7 @@ const folderCreateError = ref('')
 const submitStyle = ref(false)
 let suppressStyleWatch = false
 let suppressGeologyStyleWatch = false
+let suppressWhiteModelStyleWatch = false
 
 const form = reactive({
   name: '',
@@ -152,6 +161,7 @@ const form = reactive({
     verticalExaggeration: 1,
     layerOverrides: {} as GeologyStyleConfig['layerOverrides'],
   },
+  whiteModelStyle: createDefaultWhiteModelStyle(),
 })
 
 const SLUG_RE = /^[a-z0-9][a-z0-9_-]{1,119}$/
@@ -383,6 +393,7 @@ const serviceVersionOptions = computed(() => {
 
 const isWmsWmts = computed(() => form.serviceType === 'wms_wmts')
 const isGeology = computed(() => form.serviceType === 'geology_model')
+const is3dTiles = computed(() => form.serviceType === '3dtiles')
 const isVectorProtocol = computed(() => form.serviceType === 'mvt' || form.serviceType === 'wfs')
 const selectedDatasetCategory = computed(
   () =>
@@ -394,10 +405,11 @@ const isRasterLayer = computed(
   () => isWmsWmts.value && selectedDatasetCategory.value === 'imagery',
 )
 const hasStyleTab = computed(
-  () => isWmsWmts.value || isGeology.value || isVectorProtocol.value,
+  () => isWmsWmts.value || isGeology.value || isVectorProtocol.value || is3dTiles.value,
 )
 const stylePanelKind = computed(() => {
   if (isGeology.value) return 'geology'
+  if (is3dTiles.value) return 'white_model'
   if (isWmsWmts.value) return 'wms'
   return 'vector'
 })
@@ -472,9 +484,11 @@ const previewLayers = computed<WorkbenchLayerItem[]>(() => {
       styleVersion: savedLayer.value.styleVersion,
       styleJson: isGeology.value
         ? JSON.stringify(form.geologyStyle)
-        : isWmsWmts.value || isVectorProtocol.value
-          ? JSON.stringify(toGisStylePayload(form.style))
-          : savedLayer.value.styleJson,
+        : is3dTiles.value
+          ? JSON.stringify(form.whiteModelStyle)
+          : isWmsWmts.value || isVectorProtocol.value
+            ? JSON.stringify(toGisStylePayload(form.style))
+            : savedLayer.value.styleJson,
       supportedEngines: savedLayer.value.supportedEngines,
       visible: true,
       opacity: 1,
@@ -576,6 +590,16 @@ watch(
   { deep: true },
 )
 
+watch(
+  () => form.whiteModelStyle,
+  () => {
+    if (!suppressWhiteModelStyleWatch && isEdit.value && is3dTiles.value) {
+      submitStyle.value = true
+    }
+  },
+  { deep: true },
+)
+
 // 切换服务类型时，若当前协议版本不受新类型支持则回退其默认版本
 watch(
   () => form.serviceType,
@@ -656,6 +680,17 @@ function resetGeologyStyleDefaults() {
     verticalExaggeration: 1,
     layerOverrides: {},
   })
+}
+
+/** 解析白模图层 styleJson（仅 whiteModelStyle 结构）并回填。 */
+function applySavedWhiteModelStyle(styleJson: string | null | undefined): boolean {
+  const parsed = parseWhiteModelStyleJson(styleJson)
+  if (!parsed) {
+    Object.assign(form.whiteModelStyle, createDefaultWhiteModelStyle(selectedDatasetDetail.value?.metaJson ?? null))
+    return false
+  }
+  Object.assign(form.whiteModelStyle, parsed)
+  return true
 }
 
 /** 解析地质图层 styleJson（仅 geologyStyle 结构）并回填。 */
@@ -765,6 +800,14 @@ async function handleDatasetChange(id: number | null, preserveServiceType = fals
         form.serviceVersion = normalizeServiceVersion(nextServiceType, null)
       }
     }
+    if (form.serviceType === '3dtiles' && !whiteModelStyleRestoredFromServer.value) {
+      suppressWhiteModelStyleWatch = true
+      Object.assign(
+        form.whiteModelStyle,
+        createDefaultWhiteModelStyle(selectedDatasetDetail.value?.metaJson ?? null),
+      )
+      suppressWhiteModelStyleWatch = false
+    }
   }
 }
 
@@ -773,6 +816,7 @@ async function loadLayer() {
   loading.value = true
   suppressStyleWatch = true
   suppressGeologyStyleWatch = true
+  suppressWhiteModelStyleWatch = true
   try {
     const data = await getLayer(layerId.value)
     savedLayer.value = data
@@ -792,6 +836,7 @@ async function loadLayer() {
     form.maxZoom = data.maxZoom ?? 18
     styleRestoredFromServer.value = applySavedStyle(data.styleJson)
     geologyStyleRestoredFromServer.value = applySavedGeologyStyle(data.styleJson)
+    whiteModelStyleRestoredFromServer.value = applySavedWhiteModelStyle(data.styleJson)
     if (
       data.serviceType === 'geology_model' &&
       form.geologyStyle.schemeId === null &&
@@ -807,6 +852,7 @@ async function loadLayer() {
     loading.value = false
     suppressStyleWatch = false
     suppressGeologyStyleWatch = false
+    suppressWhiteModelStyleWatch = false
     submitStyle.value = false
   }
 }
@@ -887,6 +933,14 @@ async function handleSave() {
       return
     }
   }
+  const shouldSendWhiteModelStyle = is3dTiles.value && (!isEdit.value || submitStyle.value)
+  if (shouldSendWhiteModelStyle) {
+    const wmStyleErr = validateWhiteModelStyle(form.whiteModelStyle)
+    if (wmStyleErr) {
+      message.warning(wmStyleErr)
+      return
+    }
+  }
 
   saving.value = true
   try {
@@ -915,6 +969,9 @@ async function handleSave() {
         layerOverrides: cloneGeologyStyle(form.geologyStyle).layerOverrides,
       }
     }
+    if (shouldSendWhiteModelStyle) {
+      payload.whiteModelStyle = cloneWhiteModelStyle(form.whiteModelStyle)
+    }
 
     let result: GisLayer
     if (isEdit.value) {
@@ -931,6 +988,13 @@ async function handleSave() {
         suppressGeologyStyleWatch = true
         applySavedGeologyStyle(result.styleJson)
         suppressGeologyStyleWatch = false
+      }
+      whiteModelStyleRestoredFromServer.value =
+        result.serviceType === '3dtiles' && Boolean(result.styleJson)
+      if (result.serviceType === '3dtiles' && result.styleJson) {
+        suppressWhiteModelStyleWatch = true
+        applySavedWhiteModelStyle(result.styleJson)
+        suppressWhiteModelStyleWatch = false
       }
       submitStyle.value = false
       mapRef.value?.resetTileWarning()
@@ -1324,6 +1388,32 @@ onMounted(async () => {
 
               <div class="text-xs text-slate-400 leading-relaxed">
                 保存后右侧预览会自动刷新，已单独调整过的地层样式会继续保留。
+              </div>
+            </template>
+
+            <template v-else-if="is3dTiles">
+              <div class="layer-style-bar">
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <span class="font-mono-code text-[11px] font-semibold uppercase tracking-widest text-amber-300 shrink-0">
+                    白模样式
+                  </span>
+                  <span v-if="isEdit" class="layer-style-hint-inline">
+                    {{ whiteModelStyleRestoredFromServer ? '已加载上次保存样式' : '当前为默认样式' }}
+                  </span>
+                </div>
+                <div v-if="isEdit" class="flex items-center gap-2 text-xs text-slate-300 shrink-0">
+                  <span>更新白模样式</span>
+                  <NSwitch v-model:value="submitStyle" size="small" />
+                </div>
+              </div>
+
+              <WhiteModelStylePanel
+                :config="form.whiteModelStyle"
+                :dataset="selectedDatasetDetail"
+              />
+
+              <div class="mt-2 text-xs leading-relaxed text-slate-400">
+                可选择单色或按建筑高度套用色带，调整时会实时在右侧三维画布预览，保存后生效。
               </div>
             </template>
             </div>
