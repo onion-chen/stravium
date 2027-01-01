@@ -1,6 +1,7 @@
 package com.gis.console.service.gis.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
@@ -220,15 +221,29 @@ public class ToolboxServiceImpl implements ToolboxService {
     if (!"failed".equals(job.getStatus()) && !"canceled".equals(job.getStatus())) {
       throw new BizException(ErrorCode.VALIDATION, "仅失败或已取消的任务允许重试");
     }
+    String traceId = TraceId.current();
     job.setStatus("pending");
     job.setProgress(0);
+    job.setRetryCount(0);
     job.setErrorMessage(null);
     job.setWorkerId(null);
     job.setLeaseUntil(null);
     job.setStartedAt(null);
     job.setFinishedAt(null);
-    job.setTraceId(TraceId.current());
-    jobMapper.updateById(job);
+    job.setTraceId(traceId);
+    jobMapper.update(
+        null,
+        new LambdaUpdateWrapper<GisJob>()
+            .eq(GisJob::getId, id)
+            .set(GisJob::getStatus, "pending")
+            .set(GisJob::getProgress, 0)
+            .set(GisJob::getRetryCount, 0)
+            .set(GisJob::getErrorMessage, null)
+            .set(GisJob::getWorkerId, null)
+            .set(GisJob::getLeaseUntil, null)
+            .set(GisJob::getStartedAt, null)
+            .set(GisJob::getFinishedAt, null)
+            .set(GisJob::getTraceId, traceId));
     enqueueOutbox(job);
     return toView(job, workspaceService.currentDataDir());
   }

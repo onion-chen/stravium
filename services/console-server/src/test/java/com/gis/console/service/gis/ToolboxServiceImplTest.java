@@ -3,11 +3,15 @@ package com.gis.console.service.gis;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.gis.console.common.BizException;
 import com.gis.console.config.ToolboxProperties;
 import com.gis.console.entity.gis.GisDataset;
@@ -29,6 +33,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +45,12 @@ import tools.jackson.databind.ObjectMapper;
 class ToolboxServiceImplTest {
 
   @TempDir Path tempDir;
+
+  @BeforeAll
+  static void initMybatisPlusCache() {
+    TableInfoHelper.initTableInfo(
+        new MapperBuilderAssistant(new MybatisConfiguration(), ""), GisJob.class);
+  }
 
   private GisJobMapper jobMapper;
   private GisOutboxMapper outboxMapper;
@@ -597,16 +609,22 @@ class ToolboxServiceImplTest {
   }
 
   @Test
+  @SuppressWarnings("unchecked")
   void shouldRetryFailedToolboxJobAndCancelRunningJob() {
     GisJob failed = new GisJob();
     failed.setId(300L);
     failed.setJobType(ToolboxCatalog.TERRAIN_TILES);
     failed.setQueue("heavy");
     failed.setStatus("failed");
+    failed.setRetryCount(3);
+    failed.setErrorMessage("old error");
     when(jobMapper.selectById(300L)).thenReturn(failed);
 
     ToolboxJobView retried = service.retryJob(300L);
     assertThat(retried.status()).isEqualTo("pending");
+    assertThat(failed.getRetryCount()).isZero();
+    assertThat(failed.getErrorMessage()).isNull();
+    verify(jobMapper).update(isNull(), any(LambdaUpdateWrapper.class));
     verify(outboxMapper).insert(any(GisOutbox.class));
 
     ToolboxJobView canceled = service.cancelJob(300L);

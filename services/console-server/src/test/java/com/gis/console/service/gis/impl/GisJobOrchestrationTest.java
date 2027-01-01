@@ -3,10 +3,14 @@ package com.gis.console.service.gis.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
@@ -22,13 +26,21 @@ import com.gis.console.mapper.gis.GisGeologySchemeMapper;
 import com.gis.console.mapper.gis.GisJobMapper;
 import com.gis.console.mapper.gis.GisOutboxMapper;
 import java.util.Map;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import tools.jackson.databind.ObjectMapper;
 
 class GisJobOrchestrationTest {
+
+  @BeforeAll
+  static void initMybatisPlusCache() {
+    TableInfoHelper.initTableInfo(
+        new MapperBuilderAssistant(new MybatisConfiguration(), ""), GisJob.class);
+  }
 
   @AfterEach
   void clearMdc() {
@@ -342,5 +354,38 @@ class GisJobOrchestrationTest {
     assertThat(service.list(1, 10, null, null, null, null, "中国_100%").list()).isEmpty();
     assertThat(service.list(1, 10, null, null, null, null, "#173").list()).isEmpty();
     assertThat(service.list(1, 10, null, null, null, null, "173").list()).isEmpty();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void retryResetsRetryCountAndClearsErrorViaUpdateWrapper() {
+    GisJobMapper jobMapper = mock(GisJobMapper.class);
+    GisOutboxMapper outboxMapper = mock(GisOutboxMapper.class);
+    GisJob failed = new GisJob();
+    failed.setId(2L);
+    failed.setDatasetId(2L);
+    failed.setJobType("ingest_vector");
+    failed.setQueue("heavy");
+    failed.setStatus("failed");
+    failed.setProgress(50);
+    failed.setRetryCount(3);
+    failed.setErrorMessage("old error");
+    when(jobMapper.selectById(2L)).thenReturn(failed);
+
+    GisJobServiceImpl service =
+        new GisJobServiceImpl(
+            jobMapper,
+            outboxMapper,
+            mock(GisDatasetMapper.class),
+            mock(GisGeologySchemeMapper.class),
+            new ObjectMapper());
+
+    GisJobView retried = service.retry(2L);
+    assertThat(retried.status()).isEqualTo("pending");
+    assertThat(retried.progress()).isZero();
+    assertThat(retried.retryCount()).isZero();
+    assertThat(retried.errorMessage()).isNull();
+    verify(jobMapper).update(isNull(), any(LambdaUpdateWrapper.class));
+    verify(outboxMapper).insert(any(GisOutbox.class));
   }
 }
