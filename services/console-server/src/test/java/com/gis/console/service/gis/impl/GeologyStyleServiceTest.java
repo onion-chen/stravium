@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.gis.console.common.BizException;
 import com.gis.console.common.ErrorCode;
 import com.gis.console.entity.gis.GisGeologyScheme;
@@ -21,11 +23,20 @@ import com.gis.console.mapper.gis.GisGeologyTextureMapper;
 import com.gis.console.storage.ObjectStorageClient;
 import com.gis.console.storage.StorageProperties;
 import java.util.List;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import tools.jackson.databind.ObjectMapper;
 
 class GeologyStyleServiceTest {
+
+  @BeforeAll
+  static void initMybatisPlusCache() {
+    MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+    TableInfoHelper.initTableInfo(assistant, GisGeologyScheme.class);
+    TableInfoHelper.initTableInfo(assistant, GisGeologyTexture.class);
+  }
 
   @Test
   void uploadsCustomTextureAndProtectsBuiltinRecords() throws Exception {
