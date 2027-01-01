@@ -308,7 +308,7 @@ const columns: DataTableColumns<GisJob> = [
   {
     title: '重试次数',
     key: 'retryCount',
-    width: 60,
+    width: 88,
     render: (row) => h('span', { class: 'font-mono-code text-xs text-slate-400' }, row.retryCount ?? 0),
   },
   {
@@ -736,7 +736,7 @@ onMounted(async () => {
         :data="items"
         :loading="loading"
         :bordered="false"
-        :scroll-x="1120"
+        :scroll-x="1160"
         size="small"
       >
         <template #empty>
